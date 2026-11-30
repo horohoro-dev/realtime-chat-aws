@@ -97,6 +97,12 @@ Route 53 → CloudFront ＋ WAF
 
 方針（未決定）：Cognito のマネージドログインを使い、Django が OIDC で結果を受け取ります。WebSocket の接続も、同じドメインのセッションの Cookie で認証します。ルームのメンバーかどうかの判定は、Django が DB を見て行います。
 
+方針（決定）：開発用の仮のログイン（`/api/auth/`）と Django の管理画面（`/admin/`）は、dev と prd の URL に含めません。ローカルとテストでだけ使います。
+
+- どちらもユーザー名とパスワードで入る画面で、パスワードの試行回数の制限がありません。公開すると、総当たりを試されます。
+- dev と prd のログインは Cognito で行い、試行回数の制限も Cognito が持つので、仮のログインは要りません。
+- AWS 上のデータを見たり直したりするときは、ECS Exec でタスクの中の `python manage.py shell` を使います。
+
 ### 3.8 WAF と Shield
 
 方針（未決定）：
