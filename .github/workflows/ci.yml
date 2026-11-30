@@ -117,6 +117,89 @@ jobs:
       # 差分があれば、コードを変えたのに make api で api/openapi.yaml を作り直していない
       - run: git diff --exit-code -- ../api/openapi.yaml
 
+  # イメージはビルドして検査するだけで、どこにも push しない
+  backend-image:
+    needs: changes
+    if: needs.changes.outputs.backend == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      IMAGE: realtime-chat-aws-backend:ci
+      # 起動の確認だけに使う固定値。公開されても困らないので Secrets に置かない。
+      # DATABASE_URL の DB はない。GET /api/me/ は、ログインしていなければ DB に接続せずに 403 を返す
+      SECRET_KEY: ci-only-secret-key-for-image-startup-check-not-used-anywhere-else
+      ALLOWED_HOSTS: backend.ci.invalid
+      DATABASE_URL: postgres://ci:ci@db.ci.invalid:5432/ci
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: docker build -t "$IMAGE" backend
+      # trivy-action のタグと版の固定の理由は security-scan を見る
+      - uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          version: v0.76.2
+          scan-type: image
+          image-ref: ${{ env.IMAGE }}
+          scanners: vuln,secret
+          format: json
+          output: trivy-image-results.json
+          # 判定は後のステップで行うので、ここでは見つかっても止めない
+          exit-code: "0"
+      - name: ジョブの概要に結果の表を出す
+        if: always() && hashFiles('trivy-image-results.json') != ''
+        run: >-
+          jq -r --arg title "Trivy のイメージの検査" --arg artifact trivy-image-results
+          -f .github/scripts/trivy-summary.jq trivy-image-results.json >> "$GITHUB_STEP_SUMMARY"
+      - name: 表の形式の結果を作る
+        if: always() && hashFiles('trivy-image-results.json') != ''
+        run: trivy convert --format table --scanners vuln,secret --output trivy-image-results.txt trivy-image-results.json
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always() && hashFiles('trivy-image-results.json') != ''
+        with:
+          name: trivy-image-results
+          path: |
+            trivy-image-results.json
+            trivy-image-results.txt
+          retention-days: 14
+      - name: 脆弱性とシークレットがあれば失敗にする
+        run: |
+          vulns=$(jq '[.Results[]?.Vulnerabilities[]? | select((.Severity == "CRITICAL" or .Severity == "HIGH") and (.FixedVersion // "") != "")] | length' trivy-image-results.json)
+          secrets=$(jq '[.Results[]?.Secrets[]?] | length' trivy-image-results.json)
+          failed=0
+          if [ "$vulns" -gt 0 ]; then
+            echo "::error::修正版のある CRITICAL と HIGH の脆弱性が ${vulns} 件あります"
+            failed=1
+          fi
+          if [ "$secrets" -gt 0 ]; then
+            echo "::error::イメージの中にシークレットが ${secrets} 件見つかりました"
+            failed=1
+          fi
+          if [ "$failed" -ne 0 ]; then
+            echo "::error::ジョブの概要の表を見てください"
+            exit 1
+          fi
+      - name: AWS の環境の設定で Django の検査（check --deploy）を通す
+        run: docker run --rm -e SECRET_KEY -e ALLOWED_HOSTS -e DATABASE_URL "$IMAGE" python manage.py check --deploy --fail-level WARNING
+      - name: 起動して GET /api/me/ が 403 を返すことを確かめる
+        # ALB は TLS を終端して X-Forwarded-Proto を付ける。付けないと SECURE_SSL_REDIRECT で 301 になる
+        run: |
+          docker run -d --name backend -p 8000:8000 -e SECRET_KEY -e ALLOWED_HOSTS -e DATABASE_URL "$IMAGE"
+          status=""
+          for _ in $(seq 1 30); do
+            status=$(curl -s -o /dev/null -w '%{http_code}' \
+              -H 'X-Forwarded-Proto: https' -H "Host: ${ALLOWED_HOSTS}" \
+              http://localhost:8000/api/me/ || true)
+            if [ "$status" = "403" ]; then
+              echo "GET /api/me/ が 403 を返しました"
+              exit 0
+            fi
+            sleep 2
+          done
+          echo "::error::GET /api/me/ が 403 を返しません（最後の応答：${status}）"
+          docker logs backend
+          exit 1
+
   frontend:
     needs: changes
     if: needs.changes.outputs.frontend == 'true'
@@ -279,6 +362,7 @@ jobs:
       - backend-lint
       - backend-test
       - backend-schema
+      - backend-image
       - frontend
       - e2e
       - security-scan

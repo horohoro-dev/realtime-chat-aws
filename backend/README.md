@@ -31,6 +31,33 @@ uv run python manage.py runserver
 | `config/settings/local.py` | 開発者の PC | `manage.py` の既定 |
 | `config/settings/test.py` | 自動テスト | `pyproject.toml` の pytest の設定 |
 | `config/settings/e2e.py` | E2E テスト（Playwright）の Django の開発サーバー。`local.py` に `apps.e2e`（`prepare_e2e` のコマンド）と E2E の DB を足す | `frontend/playwright.config.ts` の `webServer` |
+| `config/settings/deployed.py` | AWS の環境（dev と prd）。`SECRET_KEY`、`ALLOWED_HOSTS`、`DATABASE_URL` を環境変数で渡す。どれかがないと起動しない | `Dockerfile` の `DJANGO_SETTINGS_MODULE` |
+
+## イメージをビルドして起動する
+
+AWS の環境で動かすイメージ（`Dockerfile`）を、手元で確かめる手順です。リポジトリ直下でビルドします。
+
+```bash
+docker build -t realtime-chat-aws-backend backend
+```
+
+環境変数を渡して起動します。値は手元で試すためだけのものにします。`SECRET_KEY` は50文字以上にしないと、`check --deploy` が警告を出します。
+
+```bash
+docker run --rm -p 8000:8000 \
+  -e SECRET_KEY=local-only-secret-key-for-trying-the-image-0123456789 \
+  -e ALLOWED_HOSTS=localhost \
+  -e DATABASE_URL=postgres://postgres:postgres@host.docker.internal:5432/postgres \
+  realtime-chat-aws-backend
+```
+
+イメージの設定は、https でないリクエストを https に転送します（301）。AWS では ALB が TLS を終端し、`X-Forwarded-Proto` のヘッダーを付けます。手元では、このヘッダーを付けてリクエストします。ログインしていなければ 403 が返ります。
+
+```bash
+curl -i -H 'X-Forwarded-Proto: https' http://localhost:8000/api/me/
+```
+
+Linux の Docker Engine で `host.docker.internal` を使うときは、`docker run` に `--add-host=host.docker.internal:host-gateway` を足します。
 
 ## 検査とテスト
 
