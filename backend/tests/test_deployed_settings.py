@@ -88,8 +88,9 @@ def test_blank_allowed_hosts_fails(load_deployed, value):
 
 
 @pytest.fixture
-def build_urls(settings) -> Iterator[Callable[[bool], None]]:
-    """DEV_LOGIN_ENABLED の値で config.urls を組み立て直す。終わると True で組み立て直す。"""
+def build_urls(settings) -> Iterator[Callable[..., None]]:
+    """DEV_LOGIN_ENABLED の値で config.urls を組み立て直す。終わると元の値で組み立て直す。"""
+    original = settings.DEV_LOGIN_ENABLED
 
     def reload_urls() -> None:
         importlib.reload(urls)
@@ -100,7 +101,7 @@ def build_urls(settings) -> Iterator[Callable[[bool], None]]:
         reload_urls()
 
     yield build
-    settings.DEV_LOGIN_ENABLED = True
+    settings.DEV_LOGIN_ENABLED = original
     reload_urls()
 
 
@@ -121,7 +122,8 @@ def test_deployed_urls_exclude_admin_and_login(load_deployed, build_urls):
 
 @pytest.mark.django_db
 @pytest.mark.parametrize("path", ["/admin/login/", "/api/auth/login/"])
-def test_test_settings_include_admin_and_login(build_urls, path):
-    build_urls(dev_login_enabled=True)
+def test_test_settings_include_admin_and_login(settings, build_urls, path):
+    assert settings.DEV_LOGIN_ENABLED is True
+    build_urls(dev_login_enabled=settings.DEV_LOGIN_ENABLED)
 
     assert Client().get(path).status_code == 200

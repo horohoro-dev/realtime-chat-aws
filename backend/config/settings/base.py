@@ -31,7 +31,7 @@ MIDDLEWARE = [
 
 ROOT_URLCONF = "config.urls"
 
-# True のとき、config/urls.py が /admin/ と /api/auth/（ユーザー名とパスワードのログイン）を含める
+# True のとき、/admin/ と /api/auth/（ユーザー名とパスワードのログイン）を URL に含める
 DEV_LOGIN_ENABLED = True
 
 TEMPLATES = [
