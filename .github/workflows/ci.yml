@@ -31,6 +31,7 @@ jobs:
               - 'api/openapi.yaml'
               - 'docker-compose.yml'
               - '.github/workflows/ci.yml'
+              - '.github/scripts/**'
             frontend:
               - 'frontend/**'
               - 'api/openapi.yaml'
@@ -125,7 +126,7 @@ jobs:
     timeout-minutes: 15
     env:
       IMAGE: realtime-chat-aws-backend:ci
-      # 起動の確認だけに使う固定値。公開されても困らないので Secrets に置かない。
+      # 起動の確認だけに使う固定値で、秘密の値ではない。
       # DATABASE_URL の DB はない。GET /api/me/ は、ログインしていなければ DB に接続せずに 403 を返す
       SECRET_KEY: ci-only-secret-key-for-image-startup-check-not-used-anywhere-else
       ALLOWED_HOSTS: backend.ci.invalid

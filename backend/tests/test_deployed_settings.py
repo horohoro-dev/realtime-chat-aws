@@ -42,6 +42,9 @@ def test_reads_values_from_env(load_deployed):
     assert settings.CSRF_TRUSTED_ORIGINS == ["https://example.com", "https://www.example.com"]
     assert settings.DATABASES["default"]["HOST"] == "db.example.com"
     assert settings.DATABASES["default"]["NAME"] == "chat"
+    assert settings.DATABASES["default"]["CONN_MAX_AGE"] == 60
+    assert settings.DATABASES["default"]["CONN_HEALTH_CHECKS"] is True
+    assert settings.DATABASES["default"]["OPTIONS"]["sslmode"] == "require"
 
 
 def test_csrf_trusted_origins_is_optional(load_deployed):

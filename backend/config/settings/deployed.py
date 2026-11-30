@@ -45,7 +45,14 @@ ALLOWED_HOSTS = _require_env_list("ALLOWED_HOSTS")
 
 CSRF_TRUSTED_ORIGINS = _split_comma(os.environ.get("CSRF_TRUSTED_ORIGINS", ""))
 
-DATABASES = {"default": dj_database_url.parse(_require_env("DATABASE_URL"))}
+DATABASES = {
+    "default": dj_database_url.parse(
+        _require_env("DATABASE_URL"),
+        conn_max_age=60,
+        conn_health_checks=True,
+        ssl_require=True,
+    ),
+}
 
 # ALB が TLS を終端し、http でコンテナに転送する。元の通信が https だったかは
 # ALB が付ける X-Forwarded-Proto で判断する
