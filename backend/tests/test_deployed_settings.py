@@ -61,6 +61,22 @@ def test_missing_required_env_fails(load_deployed, missing):
         load_deployed(**env)
 
 
+@pytest.mark.parametrize("sslmode", ["verify-ca", "verify-full"])
+def test_keeps_stricter_sslmode_from_database_url(load_deployed, sslmode):
+    url = f"{REQUIRED_ENV['DATABASE_URL']}?sslmode={sslmode}"
+    settings = load_deployed(**{**REQUIRED_ENV, "DATABASE_URL": url})
+
+    assert settings.DATABASES["default"]["OPTIONS"]["sslmode"] == sslmode
+
+
+@pytest.mark.parametrize("sslmode", ["disable", "allow", "prefer"])
+def test_sslmode_without_tls_fails(load_deployed, sslmode):
+    url = f"{REQUIRED_ENV['DATABASE_URL']}?sslmode={sslmode}"
+
+    with pytest.raises(ImproperlyConfigured, match="sslmode"):
+        load_deployed(**{**REQUIRED_ENV, "DATABASE_URL": url})
+
+
 @pytest.mark.parametrize("value", ["", "  ", ","])
 def test_blank_allowed_hosts_fails(load_deployed, value):
     with pytest.raises(ImproperlyConfigured, match="ALLOWED_HOSTS"):

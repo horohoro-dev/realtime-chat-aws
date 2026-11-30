@@ -45,14 +45,21 @@ ALLOWED_HOSTS = _require_env_list("ALLOWED_HOSTS")
 
 CSRF_TRUSTED_ORIGINS = _split_comma(os.environ.get("CSRF_TRUSTED_ORIGINS", ""))
 
-DATABASES = {
-    "default": dj_database_url.parse(
-        _require_env("DATABASE_URL"),
-        conn_max_age=60,
-        conn_health_checks=True,
-        ssl_require=True,
-    ),
-}
+_TLS_SSLMODES = {"require", "verify-ca", "verify-full"}
+
+
+def _database_config(url: str) -> dict:
+    """DB への接続は TLS を必須にする。DATABASE_URL に sslmode がなければ require にする。"""
+    config = dj_database_url.parse(url, conn_max_age=60, conn_health_checks=True)
+    options = config.setdefault("OPTIONS", {})
+    sslmode = options.setdefault("sslmode", "require")
+    if sslmode not in _TLS_SSLMODES:
+        msg = f"DATABASE_URL の sslmode={sslmode} は TLS を必須にしません"
+        raise ImproperlyConfigured(msg)
+    return config
+
+
+DATABASES = {"default": _database_config(_require_env("DATABASE_URL"))}
 
 # ALB が TLS を終端し、http でコンテナに転送する。元の通信が https だったかは
 # ALB が付ける X-Forwarded-Proto で判断する
