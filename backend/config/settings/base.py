@@ -31,6 +31,9 @@ MIDDLEWARE = [
 
 ROOT_URLCONF = "config.urls"
 
+# True のとき、/admin/ と /api/auth/（ユーザー名とパスワードのログイン）を URL に含める
+DEV_LOGIN_ENABLED = True
+
 TEMPLATES = [
     {
         "BACKEND": "django.template.backends.django.DjangoTemplates",
