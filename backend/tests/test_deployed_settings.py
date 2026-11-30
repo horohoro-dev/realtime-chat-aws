@@ -1,10 +1,14 @@
 import importlib
 import sys
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from types import ModuleType
 
 import pytest
 from django.core.exceptions import ImproperlyConfigured
+from django.test import Client
+from django.urls import clear_url_caches
+
+from config import urls
 
 MODULE = "config.settings.deployed"
 
@@ -81,3 +85,43 @@ def test_sslmode_without_tls_fails(load_deployed, sslmode):
 def test_blank_allowed_hosts_fails(load_deployed, value):
     with pytest.raises(ImproperlyConfigured, match="ALLOWED_HOSTS"):
         load_deployed(**{**REQUIRED_ENV, "ALLOWED_HOSTS": value})
+
+
+@pytest.fixture
+def build_urls(settings) -> Iterator[Callable[[bool], None]]:
+    """DEV_LOGIN_ENABLED の値で config.urls を組み立て直す。終わると True で組み立て直す。"""
+
+    def reload_urls() -> None:
+        importlib.reload(urls)
+        clear_url_caches()
+
+    def build(*, dev_login_enabled: bool) -> None:
+        settings.DEV_LOGIN_ENABLED = dev_login_enabled
+        reload_urls()
+
+    yield build
+    settings.DEV_LOGIN_ENABLED = True
+    reload_urls()
+
+
+def test_deployed_disables_dev_login(load_deployed):
+    assert load_deployed(**REQUIRED_ENV).DEV_LOGIN_ENABLED is False
+
+
+@pytest.mark.django_db
+def test_deployed_urls_exclude_admin_and_login(load_deployed, build_urls):
+    build_urls(dev_login_enabled=load_deployed(**REQUIRED_ENV).DEV_LOGIN_ENABLED)
+    client = Client()
+
+    assert client.get("/admin/").status_code == 404
+    assert client.get("/admin/login/").status_code == 404
+    assert client.get("/api/auth/login/").status_code == 404
+    assert client.get("/api/me/").status_code == 403
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("path", ["/admin/login/", "/api/auth/login/"])
+def test_test_settings_include_admin_and_login(build_urls, path):
+    build_urls(dev_login_enabled=True)
+
+    assert Client().get(path).status_code == 200
