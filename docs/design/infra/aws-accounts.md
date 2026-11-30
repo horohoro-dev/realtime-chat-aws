@@ -60,9 +60,18 @@ Root
 
 ### 5.1 管理アカウントを作る
 
-1. どの組織にも入っていない、新しい AWS アカウントを作る。これが管理アカウントになる。
+1. どの組織にも入っていない、新しい AWS アカウントを作る。これが管理アカウントになる。サインアップの画面では「Sign up for AWS (advanced)」を選ぶ。
 2. ルートユーザーに MFA を付ける。
 3. アカウント名を `realtime-chat-management` にする。
+
+「Sign up for AWS (new)」で作ったアカウントは、このプロジェクトでは使えない。
+
+- リージョンは連絡先の住所の国で決まり、日本ならアジアパシフィック（シドニー）に固定される。東京を選べない。
+- Organizations の管理アカウントに直接入れず、SCP を設定できない。GuardDuty などのサービスも使えない。
+
+使えるようにするには「高度な AWS 機能のアクティブ化」が要るが、元に戻せず、組織から外せないプロジェクトアカウントが残る。詳しくは AWS の文書の「Compare sign-up options」と「Activate advanced AWS features」にある。
+
+誤って「Sign up for AWS (new)」で作ったときは、AWS 設定（settings.aws.com）で、プロジェクト、管理アカウントの順に閉じる（AWS の文書の「Close your account in AWS Settings」）。閉じたアカウントのメールアドレスは、ほかの組織のメールアドレスに使えない。同じアドレスを使いたいときは、閉じる前に AWS 設定でアドレスを変える。
 
 ### 5.2 Organizations を有効にする
 
