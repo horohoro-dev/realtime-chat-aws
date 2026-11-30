@@ -131,6 +131,8 @@ Route 53 → CloudFront ＋ WAF
 
 方針（未決定）：Terraform は、共通のモジュールと環境ごとの設定値（envs/dev、envs/prd）に分けます。
 
+方針（決定）：独自ドメインには、ムームードメインで取得済みのドメインを使います。Cognito のカスタムドメインと、ACM の証明書を使った HTTPS を見せるためです。CloudFront の既定のドメインでは、どちらも使えません。ドメイン名はリポジトリに書かず、Terraform の変数で渡します。
+
 ### 3.11 CI/CD
 
 方針（未決定）：GitHub Actions を使います。
