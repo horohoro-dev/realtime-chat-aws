@@ -13,6 +13,7 @@
 | [roadmap.md](roadmap.md) | Step ごとの作業計画と、各 Step の完了条件 |
 | [design/architecture.md](design/architecture.md) | AWS 構成の全体像と、論点ごとの方針 |
 | [design/step1-app.md](design/step1-app.md) | Step 1 のアプリのモデル、API、画面、仮のログイン |
+| [design/infra/aws-accounts.md](design/infra/aws-accounts.md) | AWS の組織、OU、アカウントの分け方と、最初に人が行う作業 |
 | [adr/](adr/README.md) | 設計の判断の記録（ADR） |
 
 作業が進んだら、次のフォルダを足します。
