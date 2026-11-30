@@ -39,6 +39,9 @@ def _require_env_list(name: str) -> list[str]:
 
 DEBUG = False
 
+# ユーザー名とパスワードのログイン画面は、試行回数の制限がないので公開しない
+DEV_LOGIN_ENABLED = False
+
 SECRET_KEY = _require_env("SECRET_KEY")
 
 ALLOWED_HOSTS = _require_env_list("ALLOWED_HOSTS")

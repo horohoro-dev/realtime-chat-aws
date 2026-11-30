@@ -29,6 +29,7 @@ Step 3 で Cognito に置き換えるまでの仮の仕組みです。画面は�
 - ログインするとセッションの Cookie が付きます。API の認証は DRF の `SessionAuthentication` だけにし、既定で全 API にログインを求めます（`IsAuthenticated`）。
 - 書き込みの API（POST）には CSRF トークンが要ります。フロントエンドは Cookie の `csrftoken` を読み、`X-CSRFToken` のヘッダーで送ります。この処理は `src/api/client.ts` に置きます。
 - 利用者は `make -C backend createsuperuser` と、管理画面（`/admin/`）で作ります。
+- 仮のログイン（`/api/auth/`）と管理画面（`/admin/`）は、`local`、`test`、`e2e` の設定でだけ使えます。AWS の環境の設定（`config.settings.deployed`）では URL に含めず、404 を返します（[構成の全体像](architecture.md)の3.7）。
 - 未ログインで API を呼ぶと 403 が返ります。フロントエンドは `GET /api/me/` が 403 のとき、ログインの画面へのリンクを `Alert` で出します。
 
 利用者のモデルは、最初から独自のもの（`accounts.User`。`AbstractUser` を継承し、項目は足さない）にします。Django の公式の文書が、プロジェクトの開始時に独自の利用者のモデルにすることを勧めているためです。あとから変えると、マイグレーションの作り直しが要ります。Step 3 で Cognito の利用者の ID を持たせるときも、このモデルに項目を足します。

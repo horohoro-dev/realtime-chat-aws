@@ -33,6 +33,8 @@ uv run python manage.py runserver
 | `config/settings/e2e.py` | E2E テスト（Playwright）の Django の開発サーバー。`local.py` に `apps.e2e`（`prepare_e2e` のコマンド）と E2E の DB を足す | `frontend/playwright.config.ts` の `webServer` |
 | `config/settings/deployed.py` | AWS の環境（dev と prd）。`SECRET_KEY`、`ALLOWED_HOSTS`、`DATABASE_URL` を環境変数で渡す。どれかがないと起動しない | `Dockerfile` の `DJANGO_SETTINGS_MODULE` |
 
+`DEV_LOGIN_ENABLED` は、仮のログイン（`/api/auth/`）と管理画面（`/admin/`）を URL に含めるかを決めます。`base.py` の既定は `True` で、`local`、`test`、`e2e` は含めます。`deployed.py` は `False` で、この2つの URL がなく 404 を返します。どちらもユーザー名とパスワードで入る画面で、試行回数の制限がないためです。
+
 ## イメージをビルドして起動する
 
 AWS の環境で動かすイメージ（`Dockerfile`）を、手元で確かめる手順です。リポジトリ直下でビルドします。
