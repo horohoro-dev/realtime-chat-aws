@@ -1,5 +1,9 @@
 # trivy の --format json の結果から、GitHub Actions のジョブの概要に出す Markdown を作る。
 # 使い方: jq -r -f trivy-summary.jq trivy-results.json >> "$GITHUB_STEP_SUMMARY"
+# 任意の引数: --arg title 見出し（既定は「Trivy の検査」）、--arg artifact 結果を置く Artifact の名前（既定は trivy-results）
+
+def title: $ARGS.named.title // "Trivy の検査";
+def artifact: $ARGS.named.artifact // "trivy-results";
 
 def severities: ["CRITICAL", "HIGH", "MEDIUM", "LOW", "UNKNOWN"];
 def severity_rank: . as $s | severities | index($s) // 99;
@@ -12,7 +16,7 @@ def cell: tostring | gsub("\\|"; "\\|") | gsub("[\r\n]+"; " ");
 | [.Results[]? | .Target as $target | .Misconfigurations[]? | select(.Status == "FAIL") | . + {Target: $target}] as $misconfigs
 | [.Results[]?.Target] as $targets
 | (
-    "## Trivy の検査",
+    "## \(title)",
     "",
     "CI を失敗にするのは、修正版のある CRITICAL と HIGH の脆弱性、すべてのシークレット、CRITICAL と HIGH の設定ミスです。",
     "",
@@ -54,7 +58,7 @@ def cell: tostring | gsub("\\|"; "\\|") | gsub("[\r\n]+"; " ");
       | [$vulns[] | select(.Severity == $s)] as $found
       | "| \($s) | \($found | length) | \([$found[] | select(has_fix)] | length) |"),
     "",
-    "すべての結果は Artifact の `trivy-results` からダウンロードできます。",
+    "すべての結果は Artifact の `\(artifact)` からダウンロードできます。",
     "",
     (if ($vulns | length) == 0 then
       "脆弱性は見つかりませんでした。"

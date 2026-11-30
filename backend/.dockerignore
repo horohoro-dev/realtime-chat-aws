@@ -1,0 +1,12 @@
+# イメージに入れるのは Dockerfile が COPY するものだけ。ビルドの文脈から、手元の生成物と秘密情報を外す
+.venv/
+**/__pycache__/
+**/*.py[cod]
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+test-results/
+.env
+.env.*
+Dockerfile
+.dockerignore

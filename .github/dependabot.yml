@@ -1,4 +1,4 @@
-# Terraform のプロバイダと Docker のベースイメージは、infra/ と backend/Dockerfile ができてから足す。
+# Terraform のプロバイダは、infra/ ができてから足す。
 version: 2
 
 updates:
@@ -28,6 +28,20 @@ updates:
       default-days: 7
     groups:
       frontend-minor-and-patch:
+        update-types: [minor, patch]
+
+  # backend/Dockerfile の FROM のタグとダイジェストを更新する
+  - package-ecosystem: docker
+    directory: /backend
+    schedule:
+      interval: weekly
+      day: monday
+      time: "09:00"
+      timezone: Asia/Tokyo
+    cooldown:
+      default-days: 7
+    groups:
+      docker-minor-and-patch:
         update-types: [minor, patch]
 
   - package-ecosystem: github-actions

@@ -58,7 +58,8 @@ realtime-chat-aws/
 │   ├── Makefile                  # mk/python.mk と mk/aws.mk を include。run、migrate、schema など
 │   ├── pyproject.toml、uv.lock   # 依存と、Ruff と pytest の設定
 │   ├── manage.py
-│   ├── config/settings/          # base.py、local.py、test.py、e2e.py
+│   ├── Dockerfile                # AWS で動かすイメージ。gunicorn で起動する。CI の backend-image でビルドと検査をする
+│   ├── config/settings/          # base.py、local.py、test.py、e2e.py、deployed.py（AWS の環境）
 │   ├── apps/                     # （予定）機能ごとの Django のアプリ
 │   └── tests/
 │
