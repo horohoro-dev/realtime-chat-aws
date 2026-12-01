@@ -22,7 +22,7 @@
 | 0 | リポジトリの準備 | なし |
 | 1 | アプリの最小限（ローカルで動く） | なし（docker compose） |
 | 2 | CI | なし（GitHub Actions） |
-| 3 | dev 環境の構築と CD | VPC、NAT、ECS、ALB、RDS、CloudFront、S3、Cognito |
+| 3 | stg 環境の構築と CD | VPC、NAT、ECS、ALB、RDS、CloudFront、S3、Cognito |
 | 4 | prd 環境とセキュリティの土台 | マルチ AZ、WAF、バックアップ、監査 |
 | 5 | リアルタイム化 | ElastiCache、ALB の WebSocket |
 | 6 | 添付ファイル | S3、GuardDuty、EventBridge、Step Functions、Lambda |
@@ -58,22 +58,22 @@
 
 完了条件：PR を出すと全検査が動き、必須チェックが通らないとマージできない。
 
-### Step 3：dev 環境と CD
+### Step 3：stg 環境と CD
 
 - AWS Organizations と5つのアカウント、SCP、IAM Identity Center、組織の CloudTrail
 - Terraform の土台（tfstate の S3、GitHub Actions の OIDC の IAM ロール）
 - VPC、NAT インスタンス、ECS on Fargate、ALB、RDS、CloudFront と S3（画面の配信）、Cognito、Route 53 と ACM
-- CD：main にマージしたら dev へデプロイ。terraform plan の結果を PR に出す
+- CD：develop 向けの PR で stg の terraform plan、develop へのマージで stg の plan、承認、apply（[Terraform の CI/CD](design/cicd/terraform.md)）
 - 夜間と休日の停止
 
-完了条件：dev のドメインで Cognito でログインし、チャットができる。インフラの変更が PR から plan と apply まで流れる。
+完了条件：stg のドメインで Cognito でログインし、チャットができる。インフラの変更が PR から plan と apply まで流れる。
 
 ### Step 4：prd 環境とセキュリティの土台
 
 - prd 環境。同じモジュールを設定値だけ変えて使う
 - マルチ AZ（ECS、NAT インスタンス。RDS をマルチ AZ にするかは Step 4 の前に決める）
 - WAF、AWS Backup、CloudTrail、GuardDuty、Security Hub
-- dev から prd への昇格（承認付きのデプロイ）
+- CD：main 向けの PR で prd の terraform plan、main へのマージで prd の plan、承認、apply（[Terraform の CI/CD](design/cicd/terraform.md)）
 
 完了条件：prd で動く。バックアップから復元を1回試し、手順を Runbook に書いた。
 

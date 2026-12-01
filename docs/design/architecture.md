@@ -1,7 +1,7 @@
 # 構成の全体像
 
 作成日：2026-11-25
-更新日：2026-11-25
+更新日：2026-12-01
 
 この文書は、AWS 構成の全体像と、主な論点に対する方針をまとめたものです。決めた方針は [ADR](../adr/README.md) に理由を残します。「方針（未決定）」と書いた項目は、まだ ADR がない現時点の案です。料金に関する記述は確かめていない見込みで、作る段階で AWS の料金ページで確かめます。
 
@@ -97,10 +97,10 @@ Route 53 → CloudFront ＋ WAF
 
 方針（未決定）：Cognito のマネージドログインを使い、Django が OIDC で結果を受け取ります。WebSocket の接続も、同じドメインのセッションの Cookie で認証します。ルームのメンバーかどうかの判定は、Django が DB を見て行います。
 
-方針（決定）：開発用の仮のログイン（`/api/auth/`）と Django の管理画面（`/admin/`）は、dev と prd の URL に含めません。ローカルとテストでだけ使います。
+方針（決定）：開発用の仮のログイン（`/api/auth/`）と Django の管理画面（`/admin/`）は、stg と prd の URL に含めません。ローカルとテストでだけ使います。
 
 - どちらもユーザー名とパスワードで入る画面で、パスワードの試行回数の制限がありません。公開すると、総当たりを試されます。
-- dev と prd のログインは Cognito で行い、試行回数の制限も Cognito が持つので、仮のログインは要りません。
+- stg と prd のログインは Cognito で行い、試行回数の制限も Cognito が持つので、仮のログインは要りません。
 - AWS 上のデータを見たり直したりするときは、ECS Exec でタスクの中の `python manage.py shell` を使います。
 
 ### 3.8 WAF と Shield
@@ -127,15 +127,15 @@ Route 53 → CloudFront ＋ WAF
 | management | 組織の管理、SCP（組織のアカウントに一律にかける権限の制限）、IAM Identity Center（人がログインする入口） |
 | security | GuardDuty、Security Hub などの検知の結果を集めて見る |
 | log-archive | CloudTrail とアプリのログの写しを、消せない形で保存する |
-| dev | 開発用の環境 |
+| stg | 検証用の環境 |
 | prd | 本番用の環境 |
 
 分ける理由は次のとおりです。
 
-- dev の操作の誤りや権限の漏れが、prd に及ばないようにします。
-- ログを別のアカウントに置くことで、dev や prd の権限を持つ人でも監査の記録を消せないようにします。
+- stg の操作の誤りや権限の漏れが、prd に及ばないようにします。
+- ログを別のアカウントに置くことで、stg や prd の権限を持つ人でも監査の記録を消せないようにします。
 
-方針（未決定）：Terraform は、共通のモジュールと環境ごとの設定値（envs/dev、envs/prd）に分けます。
+方針（未決定）：Terraform は、共通のモジュール（infra/modules/aws）と環境ごとのルート（infra/stg、infra/prd）に分けます。
 
 方針（決定）：独自ドメインには、ムームードメインで取得済みのドメインを使います。Cognito のカスタムドメインと、ACM の証明書を使った HTTPS を見せるためです。CloudFront の既定のドメインでは、どちらも使えません。ドメイン名はリポジトリに書かず、Terraform の変数で渡します。
 
@@ -144,9 +144,11 @@ Route 53 → CloudFront ＋ WAF
 方針（未決定）：GitHub Actions を使います。
 
 - lint、型検査、テスト、ビルドを Matrix で並列に動かす
-- terraform fmt、tflint、Trivy（設定の検査）と、terraform plan の結果の PR への投稿
+- terraform fmt、tflint、Trivy（設定の検査）
 - Trivy の結果を Actions の Artifact に残す
-- コンテナイメージと Lambda のビルド、ECR への登録、dev への自動デプロイ、prd への承認付きのデプロイ
+- コンテナイメージと Lambda のビルド、ECR への登録、stg への自動デプロイ、prd への承認付きのデプロイ
+
+方針（決定）：Terraform の plan と apply は、develop 向けの PR で stg の plan、develop へのマージで stg の plan、承認、apply を動かします。main 向けの PR で prd の plan、main へのマージで prd の plan、承認、apply を動かします。認証、ログ、plan ファイルの扱いは [Terraform の CI/CD](cicd/terraform.md) にあります。
 
 ### 3.12 SLO と障害の試験
 

@@ -27,10 +27,10 @@ IMAGE_TAG ?= $(GIT_COMMIT_HASH)
 # デプロイで使うイメージのタグを記録する Parameter Store の名前
 IMAGE_TAG_PARAMETER = /realtime-chat/$(ENV)/$(SERVICE)/image-tag
 
-aws-login: .check-env ## IAM Identity Center にログインする（例: make aws-login ENV=dev）
+aws-login: .check-env ## IAM Identity Center にログインする（例: make aws-login ENV=stg）
 	aws sso login --profile $(AWS_PROFILE)
 
-docker-login: .check-env ## ECR にログインする（例: make docker-login ENV=dev）
+docker-login: .check-env ## ECR にログインする（例: make docker-login ENV=stg）
 	aws ecr get-login-password --region $(AWS_REGION) \
 		| docker login --username AWS --password-stdin $(IMAGE_REGISTRY)
 
@@ -42,7 +42,7 @@ push-image: .check-env ## イメージを ECR に push する
 	docker push $(IMAGE_REPOSITORY_URI):$(IMAGE_TAG)
 
 # make -j でも、ログイン、ビルド、push の順に1つずつ動かす
-release-image: .check-env ## ビルドして ECR に push する（例: make release-image ENV=dev）
+release-image: .check-env ## ビルドして ECR に push する（例: make release-image ENV=stg）
 	$(MAKE) docker-login AWS_ACCOUNT_ID=$(AWS_ACCOUNT_ID) IMAGE_TAG=$(IMAGE_TAG)
 	$(MAKE) build-image AWS_ACCOUNT_ID=$(AWS_ACCOUNT_ID) IMAGE_TAG=$(IMAGE_TAG)
 	$(MAKE) push-image AWS_ACCOUNT_ID=$(AWS_ACCOUNT_ID) IMAGE_TAG=$(IMAGE_TAG)
