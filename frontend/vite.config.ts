@@ -9,7 +9,7 @@ export default defineConfig({
   plugins: [react(), babel({ presets: [reactCompilerPreset()] }), tailwindcss()],
   // preview.proxy の既定値は server.proxy なので、vite preview も同じように転送する
   server: {
-    // dev と prd と同じく、画面と API を同じオリジンから配信してセッション Cookie と CSRF トークンを使う
+    // stg と prd と同じく、画面と API を同じオリジンから配信してセッション Cookie と CSRF トークンを使う
     proxy: {
       "/api": {
         target: process.env.API_PROXY_TARGET ?? "http://localhost:8000",

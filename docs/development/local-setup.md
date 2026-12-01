@@ -15,11 +15,11 @@
      3. `make -C backend migrate` でマイグレーションを適用します。
    - `POSTGRES_PORT` を変えている場合は、`make db-up` にも同じ `POSTGRES_PORT` を付け、`DATABASE_URL` を同じポートに合わせます（手順3）。
 5. `frontend/` で `make dev` を実行します。
-   - Vite の開発サーバーは、`/api` へのリクエストを `http://localhost:8000` に転送します（`server.proxy`）。dev と prd と同じく、フロントエンドと API を同じオリジンから配信する形にして、セッション Cookie と CSRF トークンをそのまま使うためです。
+   - Vite の開発サーバーは、`/api` へのリクエストを `http://localhost:8000` に転送します（`server.proxy`）。stg と prd と同じく、フロントエンドと API を同じオリジンから配信する形にして、セッション Cookie と CSRF トークンをそのまま使うためです。
    - 転送のときに `Host` のヘッダーを書き換えません（`changeOrigin: false`）。Django の CSRF の検査は、POST の `Origin` と `Host` が同じオリジンかを見るので、書き換えると 403 になります。
-6. ログインの方法は、dev 環境の Cognito ができるまでと、できたあとで変わります。
-   - dev 環境ができるまで：手元だけで使う仮のログインを使います。仮のログインと管理画面は、AWS の環境の設定（`config.settings.deployed`）にはありません。`make -C backend createsuperuser` か管理画面（`/admin/`）で利用者を作り、`/api/auth/login/` でログインします。ログインすると `/api/me/` に移り、ログイン中の利用者が JSON で表示されます。詳しくは [Step 1 の設計](../design/step1-app.md)の2章にあります。
-   - dev 環境ができたあと：IAM Identity Center で dev アカウントにログインし（`aws sso login`）、dev のユーザープールのアプリクライアント `local` のクライアントシークレットを Secrets Manager から取得して、`backend/.env` に書きます。`backend/.env` は `.gitignore` に入れてあり、コミットしません。
+6. ログインの方法は、stg 環境の Cognito ができるまでと、できたあとで変わります。
+   - stg 環境ができるまで：手元だけで使う仮のログインを使います。仮のログインと管理画面は、AWS の環境の設定（`config.settings.deployed`）にはありません。`make -C backend createsuperuser` か管理画面（`/admin/`）で利用者を作り、`/api/auth/login/` でログインします。ログインすると `/api/me/` に移り、ログイン中の利用者が JSON で表示されます。詳しくは [Step 1 の設計](../design/step1-app.md)の2章にあります。
+   - stg 環境ができたあと：IAM Identity Center で stg アカウントにログインし（`aws sso login`）、stg のユーザープールのアプリクライアント `local` のクライアントシークレットを Secrets Manager から取得して、`backend/.env` に書きます。`backend/.env` は `.gitignore` に入れてあり、コミットしません。
    - `backend/.env` には `KEY=VALUE` の形で、`OIDC_ISSUER`、`OIDC_CLIENT_ID`（アプリクライアント `local` の ID）、`OIDC_CLIENT_SECRET`、`COGNITO_DOMAIN`、`COGNITO_USER_POOL_ID` を書きます。`config/settings/local.py` が起動時に読みます。同じ名前の環境変数があれば、そちらを使います。
 7. 検査とテストは、リポジトリ直下の `make lint` と `make test` で動かします。CI と同じコマンドです。
 8. E2E テスト（Playwright）は、リポジトリ直下の `make e2e` で動かします。2人の利用者が別々のブラウザのコンテキストでログインし、同じルームでメッセージを送り合うことを確かめます。
@@ -40,9 +40,9 @@
 | ファイル | 中身 |
 |---|---|
 | `Makefile` | リポジトリ全体の入口。`make lint` などは、各サービスの Makefile の同じ名前の入口を呼ぶ |
-| `mk/common.mk` | すべての Makefile が読み込む。`help`、`ENV` の検査（`dev` か `prd`）、コミットのハッシュ |
+| `mk/common.mk` | すべての Makefile が読み込む。`help`、`ENV` の検査（`stg` か `prd`）、コミットのハッシュ |
 | `mk/python.mk`、`mk/pnpm.mk` | 言語ごとの `setup`、`lint`、`fix`、`test` |
-| `mk/aws.mk` | ECR へのイメージの登録（`release-image ENV=dev`）と、Parameter Store のイメージのタグ。AWS のアカウント ID は書かず、ログイン中のプロファイルから引く |
+| `mk/aws.mk` | ECR へのイメージの登録（`release-image ENV=stg`）と、Parameter Store のイメージのタグ。AWS のアカウント ID は書かず、ログイン中のプロファイルから引く |
 | `backend/Makefile`、`frontend/Makefile` | 上の `.mk` を include し、サービスに固有の入口（`migrate`、`schema`、`gen-api`、`e2e` など）を足す |
 
 サービスを足すときは、次の3つを行います。

@@ -35,7 +35,7 @@
 ## 5. 文書で示すこと
 
 - 構成図と、サービスごとに選んだ理由（[ADR](adr/README.md)）
-- Terraform によるモジュール化と、dev と prd の分離
+- Terraform によるモジュール化と、stg と prd の分離
 - GitHub Actions による CI/CD。terraform plan の結果を PR に出し、脆弱性検査の結果を Artifact に残す
 - マルチ AZ、バックアップ、WAF、最小権限の IAM
 - 監視、アラート、Slack への通知

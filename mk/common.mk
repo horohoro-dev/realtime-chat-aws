@@ -17,7 +17,7 @@ MAKEFLAGS += --no-print-directory
 GIT_COMMIT_HASH ?= $(shell git -C $(REPO_ROOT) rev-parse --short=12 HEAD 2>/dev/null)
 
 # デプロイ先の環境。AWS に触る入口は ENV を必須にする
-ENVS := dev prd
+ENVS := stg prd
 
 # 「## 」の付いた入口だけを一覧にする。include した .mk の入口も出る
 help: ## 入口の一覧を表示する
@@ -28,7 +28,7 @@ help: ## 入口の一覧を表示する
 
 .check-env:
 ifeq ($(filter $(ENV),$(ENVS)),)
-	$(error ENV に $(ENVS) のどれかを指定してください。例: make $(MAKECMDGOALS) ENV=dev)
+	$(error ENV に $(ENVS) のどれかを指定してください。例: make $(MAKECMDGOALS) ENV=stg)
 endif
 
 # $(call require-cmd,uv) のように使う。コマンドがなければ、入れ方の案内を出して止める
