@@ -71,28 +71,3 @@ resource "aws_s3_bucket_policy" "ci_log" {
   # パブリックアクセスのブロックより先にポリシーを付けると、S3 がポリシーの付与を拒むことがある
   depends_on = [module.ci_log]
 }
-
-moved {
-  from = aws_s3_bucket.ci_log
-  to   = module.ci_log.aws_s3_bucket.this[0]
-}
-
-moved {
-  from = aws_s3_bucket_public_access_block.ci_log
-  to   = module.ci_log.aws_s3_bucket_public_access_block.this[0]
-}
-
-moved {
-  from = aws_s3_bucket_ownership_controls.ci_log
-  to   = module.ci_log.aws_s3_bucket_ownership_controls.this[0]
-}
-
-moved {
-  from = aws_s3_bucket_server_side_encryption_configuration.ci_log
-  to   = module.ci_log.aws_s3_bucket_server_side_encryption_configuration.this[0]
-}
-
-moved {
-  from = aws_s3_bucket_lifecycle_configuration.ci_log
-  to   = module.ci_log.aws_s3_bucket_lifecycle_configuration.this[0]
-}
