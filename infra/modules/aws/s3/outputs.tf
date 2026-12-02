@@ -1,7 +1,7 @@
 output "bucket_name" {
-  value = aws_s3_bucket.ci_log.id
+  value = module.ci_log.s3_bucket_id
 }
 
 output "bucket_arn" {
-  value = aws_s3_bucket.ci_log.arn
+  value = module.ci_log.s3_bucket_arn
 }
