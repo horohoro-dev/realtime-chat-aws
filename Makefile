@@ -30,9 +30,16 @@ test-backend: ## バックエンドのテスト（pytest）
 test-frontend: ## フロントエンドのテスト（vitest）
 	$(MAKE) -C frontend test
 
+# tflint は環境のルートを既定のルールで、モジュールを infra/modules/.tflint.hcl のルールで検査する。
+# --recursive は各フォルダの .tflint.hcl を読まないので、モジュールの設定は --config に絶対パスで渡す
+# 環境のルートは、infra の直下のフォルダのうち modules 以外
+TF_ROOTS := $(filter-out infra/modules,$(patsubst %/,%,$(wildcard infra/*/)))
+
 lint-infra: ## インフラの検査（terraform fmt、tflint）。AWS には接続しない
 	@if [ -d infra ]; then \
-		terraform fmt -check -recursive infra && tflint --chdir=infra --recursive; \
+		terraform fmt -check -recursive infra \
+		&& for d in $(TF_ROOTS); do tflint --chdir=$$d || exit 1; done \
+		&& tflint --chdir=infra/modules --recursive --config=$(CURDIR)/infra/modules/.tflint.hcl; \
 	else echo "infra/ がないので lint-infra を飛ばします"; fi
 
 e2e: ## E2E テスト（Playwright）。DB は E2E_DATABASE_URL（既定は localhost:5432 の e2e）
