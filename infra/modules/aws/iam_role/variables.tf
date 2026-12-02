@@ -7,6 +7,15 @@ variable "github_repository" {
   type = string
 }
 
+# GitHub のオーナーとリポジトリの ID。API の repos/<owner>/<repo> の .owner.id と .id で分かる
+variable "github_owner_id" {
+  type = number
+}
+
+variable "github_repository_id" {
+  type = number
+}
+
 # マージのあとに plan を動かすブランチ
 variable "github_branch" {
   type = string

@@ -1,3 +1,11 @@
+# このリポジトリの OIDC トークンの sub は、repo:<owner>@<owner_id>/<repo>@<repo_id>:<文脈> の形になる。
+# ID を含むので、同じ名前で作り直された別のリポジトリのトークンは一致しない
+locals {
+  github_owner      = split("/", var.github_repository)[0]
+  github_repo       = split("/", var.github_repository)[1]
+  github_sub_prefix = "repo:${local.github_owner}@${var.github_owner_id}/${local.github_repo}@${var.github_repository_id}"
+}
+
 /************************************************************
 GitHub Actions OIDC Provider
 ************************************************************/
@@ -9,8 +17,8 @@ resource "aws_iam_openid_connect_provider" "github_actions" {
 /************************************************************
 terraform-plan
 ************************************************************/
-# GitHub の OIDC トークンの sub は、PR のジョブでは repo:<owner>/<repo>:pull_request、
-# Environment を指定しない push のジョブでは repo:<owner>/<repo>:ref:refs/heads/<branch> になる
+# sub の <文脈> は、PR のジョブでは pull_request、
+# Environment を指定しない push のジョブでは ref:refs/heads/<branch> になる
 resource "aws_iam_role" "terraform_plan" {
   name        = "terraform-plan-${var.env}"
   description = "IAM role for terraform plan from GitHub Actions"
@@ -30,8 +38,8 @@ resource "aws_iam_role" "terraform_plan" {
           StringEquals = {
             "token.actions.githubusercontent.com:aud" = "sts.amazonaws.com"
             "token.actions.githubusercontent.com:sub" = [
-              "repo:${var.github_repository}:pull_request",
-              "repo:${var.github_repository}:ref:refs/heads/${var.github_branch}",
+              "${local.github_sub_prefix}:pull_request",
+              "${local.github_sub_prefix}:ref:refs/heads/${var.github_branch}",
             ]
           }
         }
@@ -54,7 +62,7 @@ resource "aws_iam_role_policy_attachment" "terraform_plan" {
 /************************************************************
 terraform-apply
 ************************************************************/
-# Environment を指定したジョブでは、sub が repo:<owner>/<repo>:environment:<env> になる。
+# Environment を指定したジョブでは、sub の <文脈> が environment:<env> になる。
 # Environment の承認を通ったジョブだけが、このロールを引き受けられる
 resource "aws_iam_role" "terraform_apply" {
   name        = "terraform-apply-${var.env}"
@@ -74,7 +82,7 @@ resource "aws_iam_role" "terraform_apply" {
         Condition = {
           StringEquals = {
             "token.actions.githubusercontent.com:aud" = "sts.amazonaws.com"
-            "token.actions.githubusercontent.com:sub" = "repo:${var.github_repository}:environment:${var.env}"
+            "token.actions.githubusercontent.com:sub" = "${local.github_sub_prefix}:environment:${var.env}"
           }
         }
       }
