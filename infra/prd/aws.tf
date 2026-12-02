@@ -3,7 +3,7 @@ module "vpc" {
   env    = local.env
 }
 
-module "ci_log_bucket" {
-  source = "../modules/aws/ci_log_bucket"
+module "s3" {
+  source = "../modules/aws/s3"
   env    = local.env
 }
