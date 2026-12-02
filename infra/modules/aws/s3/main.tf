@@ -9,6 +9,9 @@ module "ci_log" {
   ignore_public_acls      = true
   restrict_public_buckets = true
 
+  attach_deny_insecure_transport_policy = true
+  attach_require_latest_tls_policy      = true
+
   control_object_ownership = true
   object_ownership         = "BucketOwnerEnforced"
 
@@ -43,31 +46,4 @@ module "ci_log" {
       }
     }
   ]
-}
-
-resource "aws_s3_bucket_policy" "ci_log" {
-  bucket = module.ci_log.s3_bucket_id
-  policy = jsonencode({
-    Version = "2012-10-17"
-    Statement = [
-      {
-        Sid       = "DenyInsecureTransport"
-        Effect    = "Deny"
-        Principal = "*"
-        Action    = "s3:*"
-        Resource = [
-          module.ci_log.s3_bucket_arn,
-          "${module.ci_log.s3_bucket_arn}/*",
-        ]
-        Condition = {
-          Bool = {
-            "aws:SecureTransport" = "false"
-          }
-        }
-      }
-    ]
-  })
-
-  # パブリックアクセスのブロックより先にポリシーを付けると、S3 がポリシーの付与を拒むことがある
-  depends_on = [module.ci_log]
 }
