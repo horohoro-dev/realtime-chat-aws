@@ -1,0 +1,42 @@
+# prd の Terraform。main 向けの PR では plan だけ、main へのマージでは plan のあと承認を受けて apply する。
+# 中身は terraform.yml にある。
+#
+# 人が用意するもの:
+#   - リポジトリの Secrets の AWS_ROLE_ARN_TERRAFORM_PLAN_PRD: plan 用のロールの ARN
+#   - Environments の prd と承認者、その Environment の Secrets の AWS_ROLE_ARN_TERRAFORM_APPLY: apply 用のロールの ARN
+name: terraform-prd
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - "infra/prd/**"
+      - "infra/modules/**"
+      - "infra/.terraform-version"
+      - ".github/workflows/terraform-prd.yml"
+      - ".github/workflows/terraform.yml"
+  push:
+    branches: [main]
+    paths:
+      - "infra/prd/**"
+      - "infra/modules/**"
+      - "infra/.terraform-version"
+      - ".github/workflows/terraform-prd.yml"
+      - ".github/workflows/terraform.yml"
+
+# 同じ state を同時に触らないよう、prd の実行は1つずつ動かす
+concurrency:
+  group: terraform-prd
+  cancel-in-progress: false
+
+permissions:
+  id-token: write
+  contents: read
+
+jobs:
+  terraform:
+    uses: ./.github/workflows/terraform.yml
+    with:
+      environment: prd
+    secrets:
+      AWS_ROLE_ARN_TERRAFORM_PLAN: ${{ secrets.AWS_ROLE_ARN_TERRAFORM_PLAN_PRD }}

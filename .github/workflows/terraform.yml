@@ -1,0 +1,153 @@
+# Terraform の plan と apply。環境ごとのワークフロー（terraform-stg.yml、terraform-prd.yml）から呼ぶ。
+# PR では plan だけ、push では plan のあと、環境と同じ名前の Environment の承認を受けて apply する。
+# 公開リポジトリなので、Terraform の出力は Actions のログに出さず、S3 に置く（docs/design/cicd/terraform.md）。
+#
+# 呼び出し元が用意するもの:
+#   - permissions の id-token: write と contents: read
+#   - concurrency（同じ環境の実行を1つずつ動かす）
+#   - secrets の AWS_ROLE_ARN_TERRAFORM_PLAN: その環境の plan 用のロールの ARN
+# apply 用のロールの ARN は、Environment の Secrets の AWS_ROLE_ARN_TERRAFORM_APPLY を使う
+name: terraform
+
+on:
+  workflow_call:
+    inputs:
+      environment:
+        description: 環境の名前（stg、prd）。infra/<environment> を動かし、同じ名前の Environment で承認を受ける
+        type: string
+        required: true
+    secrets:
+      AWS_ROLE_ARN_TERRAFORM_PLAN:
+        required: true
+      # 呼び出し元からは渡さない。environment を指定した apply のジョブでは、
+      # GitHub が Environment の Secrets の同じ名前の値を使う
+      AWS_ROLE_ARN_TERRAFORM_APPLY:
+        required: false
+
+permissions:
+  id-token: write
+  contents: read
+
+env:
+  AWS_REGION: ap-northeast-1
+  TF_ENV: ${{ inputs.environment }}
+  CI_BUCKET: rc-terraform-ci-${{ inputs.environment }}
+  RUN_KEY: ${{ github.run_id }}-${{ github.run_attempt }}
+  TF_IN_AUTOMATION: "true"
+
+jobs:
+  plan:
+    # フォークからの PR には OIDC のトークンも Secrets も渡らないので動かさない
+    if: github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: infra/${{ inputs.environment }}
+    outputs:
+      has-changes: ${{ steps.plan.outputs.has-changes }}
+      plan-key: ${{ steps.plan.outputs.plan-key }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Terraform の版を読む
+        id: version
+        run: echo "terraform=$(cat ../.terraform-version)" >> "$GITHUB_OUTPUT"
+      - uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
+        with:
+          terraform_version: ${{ steps.version.outputs.terraform }}
+          # ラッパーは Terraform の出力をステップの出力に入れる
+          terraform_wrapper: false
+      - uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
+        with:
+          role-to-assume: ${{ secrets.AWS_ROLE_ARN_TERRAFORM_PLAN }}
+          aws-region: ${{ env.AWS_REGION }}
+          mask-aws-account-id: true
+      - name: terraform plan
+        id: plan
+        env:
+          LOG_KEY: logs/${{ inputs.environment }}/${{ env.RUN_KEY }}/plan.log
+          PLAN_KEY: plans/${{ inputs.environment }}/${{ env.RUN_KEY }}/tfplan
+          IS_PUSH: ${{ github.event_name == 'push' }}
+        run: |
+          # -detailed-exitcode の終了コードは、0 が差分なし、2 が差分あり、それ以外が失敗
+          set +e
+          {
+            terraform init -input=false -no-color \
+              && terraform plan -input=false -no-color -lock-timeout=5m -detailed-exitcode -out=tfplan
+          } > plan.log 2>&1
+          status=$?
+          set -e
+
+          aws s3 cp --quiet plan.log "s3://${CI_BUCKET}/${LOG_KEY}"
+          echo "ログ: s3://${CI_BUCKET}/${LOG_KEY}"
+
+          if [ "$status" -ne 0 ] && [ "$status" -ne 2 ]; then
+            echo "::error::${TF_ENV} の terraform init か plan が失敗しました（終了コード ${status}）。ログは S3 にあります"
+            exit 1
+          fi
+
+          grep -E '^(Plan: |No changes\.)' plan.log || true
+
+          has_changes=false
+          if [ "$status" -eq 2 ]; then
+            has_changes=true
+          fi
+          echo "has-changes=${has_changes}" >> "$GITHUB_OUTPUT"
+
+          if [ "$IS_PUSH" = "true" ] && [ "$has_changes" = "true" ]; then
+            aws s3 cp --quiet tfplan "s3://${CI_BUCKET}/${PLAN_KEY}"
+            echo "plan ファイル: s3://${CI_BUCKET}/${PLAN_KEY}"
+            echo "plan-key=${PLAN_KEY}" >> "$GITHUB_OUTPUT"
+          fi
+
+  apply:
+    needs: plan
+    if: github.event_name == 'push' && needs.plan.outputs.has-changes == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    # 承認者が承認するまで始まらない。apply 用のロールは、この Environment のジョブだけが引き受けられる
+    environment: ${{ inputs.environment }}
+    defaults:
+      run:
+        working-directory: infra/${{ inputs.environment }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Terraform の版を読む
+        id: version
+        run: echo "terraform=$(cat ../.terraform-version)" >> "$GITHUB_OUTPUT"
+      - uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
+        with:
+          terraform_version: ${{ steps.version.outputs.terraform }}
+          terraform_wrapper: false
+      - uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
+        with:
+          role-to-assume: ${{ secrets.AWS_ROLE_ARN_TERRAFORM_APPLY }}
+          aws-region: ${{ env.AWS_REGION }}
+          mask-aws-account-id: true
+      - name: terraform apply
+        env:
+          LOG_KEY: logs/${{ inputs.environment }}/${{ env.RUN_KEY }}/apply.log
+          # apply のジョブだけをやり直すと run_attempt が変わるので、plan のジョブが置いたキーを使う
+          PLAN_KEY: ${{ needs.plan.outputs.plan-key }}
+        run: |
+          aws s3 cp --quiet "s3://${CI_BUCKET}/${PLAN_KEY}" tfplan
+
+          set +e
+          {
+            terraform init -input=false -no-color \
+              && terraform apply -input=false -no-color -lock-timeout=5m tfplan
+          } > apply.log 2>&1
+          status=$?
+          set -e
+
+          aws s3 cp --quiet apply.log "s3://${CI_BUCKET}/${LOG_KEY}"
+          echo "ログ: s3://${CI_BUCKET}/${LOG_KEY}"
+
+          if [ "$status" -ne 0 ]; then
+            echo "::error::${TF_ENV} の terraform init か apply が失敗しました（終了コード ${status}）。ログは S3 にあります"
+            exit 1
+          fi
