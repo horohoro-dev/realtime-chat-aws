@@ -26,6 +26,7 @@ Terraform の plan と apply を GitHub Actions で動かす仕組みの方針�
 
 - マージのあとの apply は、そのマージで作った plan ファイル（tfplan）をそのまま使います。承認した人が見た plan と、実際に反映する内容を一致させるためです。
 - plan を作ってから apply までの間に state が変わると、Terraform は保存した plan の apply を拒みます。そのときは、もう一度マージ後のワークフローを動かし直します。
+- マージのあとの plan に差分がなければ、apply のジョブは動かしません。承認を求めることもありません。
 
 ## 3. 認証
 
@@ -33,6 +34,16 @@ Terraform の plan と apply を GitHub Actions で動かす仕組みの方針�
 - IAM ロールは、環境ごとに plan 用と apply 用の2つを作ります。plan 用は読み取りの権限、apply 用は変更の権限を持ちます。
 - apply 用のロールの信頼ポリシーは、トークンの `sub`（どのリポジトリのどの実行から来たかを表す値）を `environment:stg` または `environment:prd` に限ります。GitHub の Environments（4章）を通ったジョブだけが apply 用のロールを引き受けられます。
 - `aws-actions/configure-aws-credentials` は `mask-aws-account-id: true` にし、アカウント ID をログで伏せます。
+- ロールの ARN にはアカウント ID が入るので、ワークフローに書かず、GitHub の Secrets に置きます。
+
+| Secret | 置き場所 | 値 |
+|---|---|---|
+| `AWS_ROLE_ARN_TERRAFORM_PLAN_STG` | リポジトリの Secrets | stg の plan 用のロールの ARN |
+| `AWS_ROLE_ARN_TERRAFORM_PLAN_PRD` | リポジトリの Secrets | prd の plan 用のロールの ARN |
+| `AWS_ROLE_ARN_TERRAFORM_APPLY` | Environment の stg と prd の Secrets | その環境の apply 用のロールの ARN |
+
+- plan のジョブは Environment を通らないので、plan 用の ARN は、環境の名前を付けてリポジトリの Secrets に置きます。
+- ARN の値は、`infra/stg` や `infra/prd` で `terraform output` を実行すると分かります。
 - `backend.tf` には名前付きのプロファイルを書きません。ローカルでは環境変数 `AWS_PROFILE` で環境を切り替えます。
 
 ## 4. 承認
@@ -57,11 +68,14 @@ Terraform の plan と apply を GitHub Actions で動かす仕組みの方針�
 
 - S3 のバケットは、環境ごとに、その環境のアカウントに1つずつ作ります。tfstate のバケットとは分けます。
 - キーは実行ごとに分け、上書きしません。実行を表す値には `<run_id>-<run_attempt>` を使います。`run_id` はワークフローの実行の番号で、`run_attempt` は同じ実行をやり直した回数です。
+- キーには環境の名前（`stg`、`prd`）も入れ、どの環境の実行かをキーで分かるようにします。
 
 | 接頭辞 | 置くもの | キーの例 | 保持期間 |
 |---|---|---|---|
-| `plans/` | tfplan | `plans/<run_id>-<run_attempt>/tfplan` | 7日 |
-| `logs/` | init、plan、apply の出力 | `logs/<run_id>-<run_attempt>/plan.log` | 90日 |
+| `plans/` | tfplan | `plans/stg/<run_id>-<run_attempt>/tfplan` | 7日 |
+| `logs/` | init と plan、init と apply の出力 | `logs/stg/<run_id>-<run_attempt>/plan.log`、`apply.log` | 90日 |
+
+- tfplan を S3 に置くのは、マージのあとの plan で差分があったときだけです。PR の plan の tfplan は apply に使わないので置きません。
 
 - 保持期間は、S3 のライフサイクルのルールで、期間を過ぎたオブジェクトを消して守ります。
 - apply のジョブは、plan のジョブがジョブの出力で渡したキーから tfplan を取ります。apply のジョブだけをやり直すと `run_attempt` が変わるので、自分の `run_attempt` からキーを作りません。
@@ -78,3 +92,5 @@ Terraform の plan と apply を GitHub Actions で動かす仕組みの方針�
 | prd | `infra/prd/**`、`infra/modules/**`、`infra/.terraform-version`、prd のワークフローのファイル |
 
 - plan のジョブは、ブランチ保護の必須チェックにしません。`paths` に当たらない PR では plan が動かず、必須チェックにすると、その PR をマージできなくなるためです。
+- 同じ環境のワークフローは、`concurrency` のグループ（`terraform-stg`、`terraform-prd`）で1つずつ動かし、実行中のものは取り消しません。PR の plan も同じグループに入るので、承認を待っている apply があると、PR の plan はその後ろで待ちます。
+- GitHub の `concurrency` で待てる実行は、グループごとに1つだけです。待っている実行があるところに新しい実行が来ると、待っていたほうは取り消されます。取り消された PR の plan は、Actions の画面から動かし直します。
