@@ -93,12 +93,21 @@ Terraform の plan と apply を GitHub Actions で動かす仕組みの方針�
 
 - フォークからの PR では動かしません。PR の head のリポジトリがこのリポジトリと同じときだけ動かします。
 - `pull_request_target` は使いません。フォークのコードに、このリポジトリの権限を渡してしまうためです。
+- ワークフローは、環境ごとのファイルと、2つの環境が使う共通のファイルに分けます。
+
+| ファイル | 中身 |
+|---|---|
+| `.github/workflows/terraform.yml` | plan と apply のジョブ。`workflow_call` で、環境の名前を受け取る |
+| `.github/workflows/terraform-stg.yml` | stg の動くきっかけ、`concurrency`、plan 用のロールの Secret を決め、`terraform.yml` を呼ぶ |
+| `.github/workflows/terraform-prd.yml` | prd の動くきっかけ、`concurrency`、plan 用のロールの Secret を決め、`terraform.yml` を呼ぶ |
+
+- apply 用のロールの ARN は、呼び出し元から渡しません。`terraform.yml` の apply のジョブは `environment` を指定するので、その Environment の Secrets の `AWS_ROLE_ARN_TERRAFORM_APPLY` が使われます。
 - ワークフローの `paths` で、環境ごとに動く範囲を絞ります。
 
 | 環境 | 動くきっかけになるファイル |
 |---|---|
-| stg | `infra/stg/**`、`infra/modules/**`、`infra/.terraform-version`、stg のワークフローのファイル |
-| prd | `infra/prd/**`、`infra/modules/**`、`infra/.terraform-version`、prd のワークフローのファイル |
+| stg | `infra/stg/**`、`infra/modules/**`、`infra/.terraform-version`、`terraform-stg.yml`、`terraform.yml` |
+| prd | `infra/prd/**`、`infra/modules/**`、`infra/.terraform-version`、`terraform-prd.yml`、`terraform.yml` |
 
 - plan のジョブは、ブランチ保護の必須チェックにしません。`paths` に当たらない PR では plan が動かず、必須チェックにすると、その PR をマージできなくなるためです。
 - 同じ環境のワークフローは、`concurrency` のグループ（`terraform-stg`、`terraform-prd`）で1つずつ動かし、実行中のものは取り消しません。PR の plan も同じグループに入るので、承認を待っている apply があると、PR の plan はその後ろで待ちます。
