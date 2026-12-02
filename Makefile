@@ -32,7 +32,8 @@ test-frontend: ## フロントエンドのテスト（vitest）
 
 # tflint は環境のルートを既定のルールで、モジュールを infra/modules/.tflint.hcl のルールで検査する。
 # --recursive は各フォルダの .tflint.hcl を読まないので、モジュールの設定は --config に絶対パスで渡す
-TF_ROOTS := infra/stg infra/prd
+# 環境のルートは、infra の直下のフォルダのうち modules 以外
+TF_ROOTS := $(filter-out infra/modules,$(patsubst %/,%,$(wildcard infra/*/)))
 
 lint-infra: ## インフラの検査（terraform fmt、tflint）。AWS には接続しない
 	@if [ -d infra ]; then \
