@@ -7,3 +7,13 @@ module "s3" {
   source = "../modules/aws/s3"
   env    = local.env
 }
+
+module "iam_role" {
+  source            = "../modules/aws/iam_role"
+  env               = local.env
+  github_repository = "horohoro-dev/realtime-chat-aws"
+  github_branch     = "main"
+  tfstate_bucket    = "rc-terraform-prd"
+  tfstate_key       = "main.tfstate"
+  ci_bucket_arn     = module.s3.bucket_arn
+}
