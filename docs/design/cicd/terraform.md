@@ -33,6 +33,15 @@ Terraform の plan と apply を GitHub Actions で動かす仕組みの方針�
 - GitHub Actions の OIDC（GitHub が発行するトークンで AWS の IAM ロールを引き受ける仕組み）を使います。アクセスキーは使いません。
 - IAM ロールは、環境ごとに plan 用と apply 用の2つを作ります。plan 用は読み取りの権限、apply 用は変更の権限を持ちます。
 - apply 用のロールの信頼ポリシーは、トークンの `sub`（どのリポジトリのどの実行から来たかを表す値）を `environment:stg` または `environment:prd` に限ります。GitHub の Environments（4章）を通ったジョブだけが apply 用のロールを引き受けられます。
+- このリポジトリのトークンの `sub` は、`repo:horohoro-dev@<オーナーの ID>/realtime-chat-aws@<リポジトリの ID>:<文脈>` の形です。名前のあとに GitHub の ID が付くので、信頼ポリシーにも ID を入れます。ID は API の `repos/horohoro-dev/realtime-chat-aws` の `.owner.id` と `.id` で分かり、秘密の値ではありません。
+
+| ジョブ | `sub` の `<文脈>` |
+|---|---|
+| PR の plan | `pull_request` |
+| マージのあとの plan | `ref:refs/heads/develop`（prd は `main`） |
+| apply | `environment:stg`（prd は `environment:prd`） |
+
+- 信頼ポリシーと合わずにロールを引き受けられないときは、CloudTrail の `AssumeRoleWithWebIdentity` のイベントの `userIdentity.userName` で、実際に届いた `sub` を確かめます。
 - `aws-actions/configure-aws-credentials` は `mask-aws-account-id: true` にし、アカウント ID をログで伏せます。
 - ロールの ARN にはアカウント ID が入るので、ワークフローに書かず、GitHub の Secrets に置きます。
 
