@@ -47,8 +47,3 @@ module "ci_log" {
     }
   ]
 }
-
-moved {
-  from = aws_s3_bucket_policy.ci_log
-  to   = module.ci_log.aws_s3_bucket_policy.this[0]
-}
