@@ -31,7 +31,7 @@ uv run python manage.py runserver
 | `config/settings/local.py` | 開発者の PC | `manage.py` の既定 |
 | `config/settings/test.py` | 自動テスト | `pyproject.toml` の pytest の設定 |
 | `config/settings/e2e.py` | E2E テスト（Playwright）の Django の開発サーバー。`local.py` に `apps.e2e`（`prepare_e2e` のコマンド）と E2E の DB を足す | `frontend/playwright.config.ts` の `webServer` |
-| `config/settings/deployed.py` | AWS の環境（dev と prd）。`SECRET_KEY`、`ALLOWED_HOSTS`、`DATABASE_URL` を環境変数で渡す。どれかがないと起動しない | `Dockerfile` の `DJANGO_SETTINGS_MODULE` |
+| `config/settings/deployed.py` | AWS の環境（stg と prd）。`SECRET_KEY`、`ALLOWED_HOSTS`、`DATABASE_URL` を環境変数で渡す。どれかがないと起動しない | `Dockerfile` の `DJANGO_SETTINGS_MODULE` |
 
 `DEV_LOGIN_ENABLED` は、仮のログイン（`/api/auth/`）と管理画面（`/admin/`）を URL に含めるかを決めます。`base.py` の既定は `True` で、`local`、`test`、`e2e` は含めます。`deployed.py` は `False` で、この2つの URL がなく 404 を返します。どちらもユーザー名とパスワードで入る画面で、試行回数の制限がないためです。
 

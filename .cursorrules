@@ -1,0 +1,12 @@
+## Commit Message Rules
+When generating a Git commit message for this repository:
+- Always write the commit message in Japanese (日本語).
+- Use the format: `<type>: <summary>`
+  - type は英語のまま（add / update / refactor / import / fix など）
+  - summary は日本語で簡潔に書く
+- Keep the subject line short (around 50 characters).
+- Add a body only when necessary, also in Japanese.
+
+Example:
+- add: bastion用セキュリティグループとアウトバウンドルールを追加
+- import: alb用セキュリティグループをimport
