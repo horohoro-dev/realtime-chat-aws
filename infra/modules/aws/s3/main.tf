@@ -1,3 +1,28 @@
+module "terraform_state" {
+  source  = "terraform-aws-modules/s3-bucket/aws"
+  version = "5.17.0"
+
+  bucket = "rc-terraform-${var.env}"
+
+  versioning = {
+    enabled = true
+  }
+
+  server_side_encryption_configuration = {
+    rule = {
+      apply_server_side_encryption_by_default = {
+        sse_algorithm = "AES256"
+      }
+      bucket_key_enabled       = true
+      blocked_encryption_types = ["SSE-C"]
+    }
+  }
+
+  tags = {
+    Name = "cp-shogo-yamamoto-config-${var.env}"
+  }
+}
+
 module "ci_log" {
   source  = "terraform-aws-modules/s3-bucket/aws"
   version = "5.17.0"
