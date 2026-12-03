@@ -48,6 +48,6 @@ module "route53" {
 }
 
 import {
-  to = module.s3.terraform_state_bucket_name
+  to = module.s3.module.terraform_state.aws_s3_bucket.this[0]
   id = "rc-terraform-stg"
 }

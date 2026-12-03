@@ -19,7 +19,7 @@ module "terraform_state" {
   }
 
   tags = {
-    Name = "cp-shogo-yamamoto-config-${var.env}"
+    Name = "rc-terraform-${var.env}"
   }
 }
 
