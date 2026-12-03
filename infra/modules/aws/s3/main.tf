@@ -2,6 +2,10 @@
 resource "aws_s3_bucket" "terraform_state" {
   bucket = "rc-terraform-${var.env}"
 
+  tags = {
+    Name = "rc-terraform-${var.env}"
+  }
+
   lifecycle {
     prevent_destroy = true
   }
