@@ -1,8 +1,10 @@
 /************************************************************
-tfstate Read and Write
+tfstate Read and Lock
 ************************************************************/
-resource "aws_iam_policy" "tfstate_read_write" {
-  name = "tfstate-read-write-${var.env}"
+# plan は state を書かないので、state 本体は読むだけにする。
+# ロックファイル（use_lockfile）は、plan のあいだ作って消すので、書き込みと削除を許す
+resource "aws_iam_policy" "tfstate_read_lock" {
+  name = "tfstate-read-lock-${var.env}"
   policy = jsonencode({
     Version = "2012-10-17"
     Statement = [
@@ -17,13 +19,17 @@ resource "aws_iam_policy" "tfstate_read_write" {
         Effect = "Allow"
         Action = [
           "s3:GetObject",
+        ]
+        Resource = "arn:aws:s3:::${var.tfstate_bucket}/${var.tfstate_key}"
+      },
+      {
+        Effect = "Allow"
+        Action = [
+          "s3:GetObject",
           "s3:PutObject",
           "s3:DeleteObject",
         ]
-        Resource = [
-          "arn:aws:s3:::${var.tfstate_bucket}/${var.tfstate_key}",
-          "arn:aws:s3:::${var.tfstate_bucket}/${var.tfstate_key}.tflock",
-        ]
+        Resource = "arn:aws:s3:::${var.tfstate_bucket}/${var.tfstate_key}.tflock"
       }
     ]
   })
