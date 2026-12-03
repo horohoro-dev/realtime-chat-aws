@@ -1,5 +1,6 @@
 locals {
   env       = "prd"
+  region    = "ap-northeast-1"
   base_host = "horohoro-dev-rc.com"
   public_subnet_ids = {
     "1a" = module.subnet.id_public_1a

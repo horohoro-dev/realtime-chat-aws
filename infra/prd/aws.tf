@@ -61,22 +61,14 @@ module "route53" {
   }
 }
 
-import {
-  to = module.s3.aws_s3_bucket.terraform_state
-  id = "rc-terraform-prd"
+module "acm_ap_northeast_1" {
+  source      = "../modules/aws/acm"
+  domain_name = "*.${local.base_host}"
+  region      = local.region
 }
 
-import {
-  to = module.s3.aws_s3_bucket_versioning.terraform_state
-  id = "rc-terraform-prd"
-}
-
-import {
-  to = module.s3.aws_s3_bucket_server_side_encryption_configuration.terraform_state
-  id = "rc-terraform-prd"
-}
-
-import {
-  to = module.s3.aws_s3_bucket_public_access_block.terraform_state
-  id = "rc-terraform-prd"
+module "acm_us_east_1" {
+  source      = "../modules/aws/acm"
+  domain_name = "*.${local.base_host}"
+  region      = "us-east-1"
 }
