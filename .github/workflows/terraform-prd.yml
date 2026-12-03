@@ -38,5 +38,5 @@ jobs:
     uses: ./.github/workflows/terraform.yml
     with:
       environment: prd
-    secrets:
-      AWS_ROLE_ARN_TERRAFORM_PLAN: ${{ secrets.AWS_ROLE_ARN_TERRAFORM_PLAN_PRD }}
+      plan-role-secret: AWS_ROLE_ARN_TERRAFORM_PLAN_PRD
+    secrets: inherit
