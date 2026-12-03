@@ -79,6 +79,8 @@ Terraform の plan と apply を GitHub Actions で動かす仕組みの方針�
 このリポジトリは公開されていて、Actions のログは誰でも読めます。Terraform の出力には、リソースの ID や設定値が含まれます。そのため、Terraform の出力は Actions のログに出しません。
 
 - `terraform init`、`plan`、`apply` の標準出力と標準エラーは、すべてファイルに書き出します。そのファイルを S3 に置きます（6章）。
+  - S3 に上げる処理は、terraform を動かすステップとは別の、失敗や取り消しのときも動くステップ（`if: always()`）にします。途中で止まった apply は AWS を一部だけ変えていることがあり、そのときのログが手がかりになるためです。
+  - terraform を動かすステップには、ジョブより短い時間の上限（plan は15分、apply は25分）を付けます。ステップが時間切れで止まっても、ログを上げるステップが動く時間を残すためです。
 - Actions のログに出してよいのは、plan の件数の行（`Plan: 1 to add, 0 to change, 0 to destroy.` の形）と、S3 に置いたファイルの場所だけです。
 - plan のジョブの Job Summary には、plan の件数の行と、変わるリソースの一覧を表で出します。承認する人が、何が作られ、何が消えるかを Actions の画面で確かめられるようにするためです。
   - 一覧に出すのは、操作（create、update、delete、replace、move、import など）、リソースのアドレス、移動元のアドレスだけです。`terraform show -json` の結果から `.github/scripts/terraform-plan-summary.jq` で取り出し、値（`change.before`、`change.after`）は読みません。
@@ -121,7 +123,9 @@ Terraform の plan と apply を GitHub Actions で動かす仕組みの方針�
 | `.github/scripts/terraform-plan-summary.jq` | `terraform show -json` の結果から、Job Summary に出す変わるリソースの一覧を作る（5章） |
 
 - 呼び出し元は `secrets: inherit` で、Secrets を `terraform.yml` に渡します。
-- `workflow_call` の `secrets` で名前を宣言した Secret は、呼び出し元から渡した値だけになり、Environment の Secrets の値は入りません。そのため `terraform.yml` では Secret を宣言しません。
+- `terraform.yml` では、`workflow_call` の `secrets` で Secret を宣言しません。宣言しなければ、`environment` を指定した apply のジョブは、その Environment の Secrets の値を読めます。
+  - stg では、宣言して呼び出し元から渡さなかった Secret が、`environment` を指定した apply のジョブで空になりました。
+  - 宣言して呼び出し元から値を渡した場合は、Environment に同じ名前の Secret があれば、そちらの値を使います（[GitHub のドキュメント](https://docs.github.com/en/actions/how-tos/reuse-automations/reuse-workflows)）。この形は確かめていません。
 - plan のジョブは、受け取った名前の Secret（`AWS_ROLE_ARN_TERRAFORM_PLAN_STG` など）を読みます。
 - apply のジョブは `environment` を指定するので、その Environment の Secrets の `AWS_ROLE_ARN_TERRAFORM_APPLY` を読みます。
 - ワークフローの `paths` で、環境ごとに動く範囲を絞ります。
