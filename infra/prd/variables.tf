@@ -1,6 +1,11 @@
 locals {
   env       = "prd"
+  region    = "ap-northeast-1"
   base_host = "horohoro-dev-rc.com"
+  # 画面と API（CloudFront）、Cognito のカスタムドメイン、ALB（CloudFront のオリジン）のホスト名
+  app_host  = local.base_host
+  auth_host = "auth.${local.base_host}"
+  alb_host  = "alb.${local.base_host}"
   public_subnet_ids = {
     "1a" = module.subnet.id_public_1a
     "1c" = module.subnet.id_public_1c
