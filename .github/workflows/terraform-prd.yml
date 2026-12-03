@@ -15,6 +15,7 @@ on:
       - "infra/.terraform-version"
       - ".github/workflows/terraform-prd.yml"
       - ".github/workflows/terraform.yml"
+      - ".github/scripts/terraform-plan-summary.jq"
   push:
     branches: [main]
     paths:
@@ -23,6 +24,7 @@ on:
       - "infra/.terraform-version"
       - ".github/workflows/terraform-prd.yml"
       - ".github/workflows/terraform.yml"
+      - ".github/scripts/terraform-plan-summary.jq"
 
 # 同じ state を同時に触らないよう、prd の実行は1つずつ動かす
 concurrency:
