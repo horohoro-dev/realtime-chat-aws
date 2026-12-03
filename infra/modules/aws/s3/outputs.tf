@@ -7,9 +7,9 @@ output "ci_bucket_arn" {
 }
 
 output "terraform_state_bucket_name" {
-  value = module.terraform_state.s3_bucket_id
+  value = aws_s3_bucket.terraform_state.id
 }
 
 output "terraform_state_bucket_arn" {
-  value = module.terraform_state.s3_bucket_arn
+  value = aws_s3_bucket.terraform_state.arn
 }
