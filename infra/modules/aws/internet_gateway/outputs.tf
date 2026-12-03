@@ -1,3 +1,3 @@
-output "id_realtime_chat_igw" {
-  value = aws_internet_gateway.realtime_chat_igw.id
+output "id_realtime_chat" {
+  value = aws_internet_gateway.realtime_chat.id
 }

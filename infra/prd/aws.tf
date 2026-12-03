@@ -26,9 +26,17 @@ module "subnet" {
   vpc_id = module.vpc.id_realtime_chat
 }
 
-
 module "internet_gateway" {
   source = "../modules/aws/internet_gateway"
   env    = local.env
   vpc_id = module.vpc.id_realtime_chat
+}
+
+module "route_table" {
+  source              = "../modules/aws/route_table"
+  env                 = local.env
+  vpc_id              = module.vpc.id_realtime_chat
+  public_subnet_ids   = local.public_subnet_ids
+  private_subnet_ids  = local.private_subnet_ids
+  internet_gateway_id = module.internet_gateway.id_realtime_chat
 }
