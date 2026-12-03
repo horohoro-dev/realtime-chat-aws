@@ -1,3 +1,3 @@
-output "id_realtime_chat" {
+output "realtime_chat_id" {
   value = aws_vpc.realtime_chat.id
 }

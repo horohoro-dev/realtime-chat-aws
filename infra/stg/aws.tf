@@ -17,11 +17,52 @@ module "iam_role" {
   github_branch        = "develop"
   tfstate_bucket       = "rc-terraform-stg"
   tfstate_key          = "main.tfstate"
-  ci_bucket_arn        = module.s3.bucket_arn
+  ci_bucket_arn        = module.s3.ci_bucket_arn
 }
 
 module "subnet" {
   source = "../modules/aws/subnet"
   env    = local.env
-  vpc_id = module.vpc.id_realtime_chat
+  vpc_id = module.vpc.realtime_chat_id
+}
+
+module "internet_gateway" {
+  source = "../modules/aws/internet_gateway"
+  env    = local.env
+  vpc_id = module.vpc.realtime_chat_id
+}
+
+module "route_table" {
+  source              = "../modules/aws/route_table"
+  env                 = local.env
+  vpc_id              = module.vpc.realtime_chat_id
+  public_subnet_ids   = local.public_subnet_ids
+  private_subnet_ids  = local.private_subnet_ids
+  internet_gateway_id = module.internet_gateway.realtime_chat_id
+}
+
+module "route53" {
+  source    = "../modules/aws/route53"
+  env       = local.env
+  zone_name = local.base_host
+}
+
+import {
+  to = module.s3.aws_s3_bucket.terraform_state
+  id = "rc-terraform-stg"
+}
+
+import {
+  to = module.s3.aws_s3_bucket_versioning.terraform_state
+  id = "rc-terraform-stg"
+}
+
+import {
+  to = module.s3.aws_s3_bucket_server_side_encryption_configuration.terraform_state
+  id = "rc-terraform-stg"
+}
+
+import {
+  to = module.s3.aws_s3_bucket_public_access_block.terraform_state
+  id = "rc-terraform-stg"
 }
