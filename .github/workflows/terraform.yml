@@ -3,7 +3,8 @@
 # 公開リポジトリなので、Terraform の出力は Actions のログに出さず、S3 に置く（docs/design/cicd/terraform.md）。
 #
 # 呼び出し元が用意するもの:
-#   - terraform.yml を呼ぶジョブの permissions の id-token: write と contents: read
+#   - terraform.yml を呼ぶジョブの permissions の id-token: write、contents: read、pull-requests: write
+#     （pull-requests: write は、plan と apply の結果を PR にコメントするのに使う）
 #   - concurrency（同じ環境の実行を1つずつ動かす）
 #   - secrets: inherit
 # Secret は workflow_call で宣言せず、secrets: inherit で受け取る。apply のジョブは environment を指定するので、
@@ -42,6 +43,7 @@ jobs:
     permissions:
       id-token: write
       contents: read
+      pull-requests: write
     defaults:
       run:
         working-directory: infra/${{ inputs.environment }}
@@ -116,31 +118,16 @@ jobs:
           fi
           aws s3 cp --quiet plan.log "s3://${CI_BUCKET}/${LOG_KEY}"
           echo "ログ: s3://${CI_BUCKET}/${LOG_KEY}"
-      # 公開リポジトリなので、Summary に出すのは件数の行と、変わるリソースのアドレスと操作だけにする。
+      # 公開リポジトリなので、出すのは件数の行と、変わるリソースのアドレスと操作と、S3 のログの場所だけにする。
       # アドレスはコードに書いてある名前と for_each のキーから成り、ID や設定の値を含まない
-      - name: 変わるリソースの一覧を Job Summary に出す
-        run: |
-          {
-            echo "## ${TF_ENV} の plan"
-            echo
-            grep -E '^(Plan: |No changes\.)' plan.log | sed 's/^/    /' || true
-            echo
-          } >> "$GITHUB_STEP_SUMMARY"
-
-          # show と jq のエラーの文には plan の値が入りうるので、ログに出さない
-          if ! terraform show -json tfplan > plan.json 2> /dev/null \
-            || ! rows=$(jq -r -f "${GITHUB_WORKSPACE}/.github/scripts/terraform-plan-summary.jq" plan.json 2> /dev/null); then
-            echo "変わるリソースの一覧を作れませんでした。ログは S3 にあります。" >> "$GITHUB_STEP_SUMMARY"
-            exit 0
-          fi
-
-          if [ -n "$rows" ]; then
-            {
-              echo "| 操作 | リソース | 移動元 |"
-              echo "|---|---|---|"
-              echo "$rows"
-            } >> "$GITHUB_STEP_SUMMARY"
-          fi
+      - name: plan の結果を Job Summary、ログ、PR のコメントに出す
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT_NAME: ${{ github.event_name }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          COMMIT_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: bash "${GITHUB_WORKSPACE}/.github/scripts/terraform-report.sh" plan
 
   apply:
     needs: plan
@@ -152,6 +139,7 @@ jobs:
     permissions:
       id-token: write
       contents: read
+      pull-requests: write
     defaults:
       run:
         working-directory: infra/${{ inputs.environment }}
@@ -211,3 +199,11 @@ jobs:
           fi
           aws s3 cp --quiet apply.log "s3://${CI_BUCKET}/${LOG_KEY}"
           echo "ログ: s3://${CI_BUCKET}/${LOG_KEY}"
+      - name: apply の結果を Job Summary、ログ、PR のコメントに出す
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT_NAME: ${{ github.event_name }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          COMMIT_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: bash "${GITHUB_WORKSPACE}/.github/scripts/terraform-report.sh" apply
