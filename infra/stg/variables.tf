@@ -1,6 +1,6 @@
 locals {
   env       = "stg"
-  base_host = "stg.horohoro-dev.com"
+  base_host = "stg.horohoro-dev-rc.com"
   public_subnet_ids = {
     "1a" = module.subnet.id_public_1a
     "1c" = module.subnet.id_public_1c
