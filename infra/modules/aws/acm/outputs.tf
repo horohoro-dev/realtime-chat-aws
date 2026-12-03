@@ -1,11 +1,4 @@
+# 検証が終わって発行された証明書の ARN
 output "arn" {
-  value = aws_acm_certificate.main.arn
-}
-
-output "validation_record_name" {
-  value = tolist(aws_acm_certificate.main.domain_validation_options)[0].resource_record_name
-}
-
-output "validation_record_value" {
-  value = tolist(aws_acm_certificate.main.domain_validation_options)[0].resource_record_value
+  value = aws_acm_certificate_validation.main.certificate_arn
 }

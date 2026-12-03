@@ -63,12 +63,15 @@ module "route53" {
 
 module "acm_ap_northeast_1" {
   source      = "../modules/aws/acm"
-  domain_name = "*.${local.base_host}"
   region      = local.region
+  domain_name = local.alb_host
+  zone_id     = module.route53.zone_id_realtime_chat
 }
 
 module "acm_us_east_1" {
-  source      = "../modules/aws/acm"
-  domain_name = "*.${local.base_host}"
-  region      = "us-east-1"
+  source                    = "../modules/aws/acm"
+  region                    = "us-east-1"
+  domain_name               = local.app_host
+  subject_alternative_names = [local.auth_host]
+  zone_id                   = module.route53.zone_id_realtime_chat
 }
