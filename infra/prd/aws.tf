@@ -61,22 +61,17 @@ module "route53" {
   }
 }
 
-import {
-  to = module.s3.aws_s3_bucket.terraform_state
-  id = "rc-terraform-prd"
+module "acm_ap_northeast_1" {
+  source      = "../modules/aws/acm"
+  region      = local.region
+  domain_name = local.alb_host
+  zone_id     = module.route53.zone_id_realtime_chat
 }
 
-import {
-  to = module.s3.aws_s3_bucket_versioning.terraform_state
-  id = "rc-terraform-prd"
-}
-
-import {
-  to = module.s3.aws_s3_bucket_server_side_encryption_configuration.terraform_state
-  id = "rc-terraform-prd"
-}
-
-import {
-  to = module.s3.aws_s3_bucket_public_access_block.terraform_state
-  id = "rc-terraform-prd"
+module "acm_us_east_1" {
+  source                    = "../modules/aws/acm"
+  region                    = "us-east-1"
+  domain_name               = local.app_host
+  subject_alternative_names = [local.auth_host]
+  zone_id                   = module.route53.zone_id_realtime_chat
 }
