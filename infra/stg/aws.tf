@@ -40,3 +40,9 @@ module "route_table" {
   private_subnet_ids  = local.private_subnet_ids
   internet_gateway_id = module.internet_gateway.id_realtime_chat
 }
+
+module "route53" {
+  source    = "../modules/aws/route53"
+  env       = local.env
+  zone_name = local.base_host
+}
