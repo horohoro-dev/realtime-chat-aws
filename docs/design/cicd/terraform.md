@@ -97,11 +97,14 @@ Terraform の plan と apply を GitHub Actions で動かす仕組みの方針�
 
 | ファイル | 中身 |
 |---|---|
-| `.github/workflows/terraform.yml` | plan と apply のジョブ。`workflow_call` で、環境の名前を受け取る |
-| `.github/workflows/terraform-stg.yml` | stg の動くきっかけ、`concurrency`、plan 用のロールの Secret を決め、`terraform.yml` を呼ぶ |
-| `.github/workflows/terraform-prd.yml` | prd の動くきっかけ、`concurrency`、plan 用のロールの Secret を決め、`terraform.yml` を呼ぶ |
+| `.github/workflows/terraform.yml` | plan と apply のジョブ。`workflow_call` で、環境の名前と、plan 用のロールの ARN を入れた Secret の名前を受け取る |
+| `.github/workflows/terraform-stg.yml` | stg の動くきっかけ、`concurrency`、plan 用のロールの Secret の名前を決め、`terraform.yml` を呼ぶ |
+| `.github/workflows/terraform-prd.yml` | prd の動くきっかけ、`concurrency`、plan 用のロールの Secret の名前を決め、`terraform.yml` を呼ぶ |
 
-- apply 用のロールの ARN は、呼び出し元から渡しません。`terraform.yml` の apply のジョブは `environment` を指定するので、その Environment の Secrets の `AWS_ROLE_ARN_TERRAFORM_APPLY` が使われます。
+- 呼び出し元は `secrets: inherit` で、Secrets を `terraform.yml` に渡します。
+- `workflow_call` の `secrets` で名前を宣言した Secret は、呼び出し元から渡した値だけになり、Environment の Secrets の値は入りません。そのため `terraform.yml` では Secret を宣言しません。
+- plan のジョブは、受け取った名前の Secret（`AWS_ROLE_ARN_TERRAFORM_PLAN_STG` など）を読みます。
+- apply のジョブは `environment` を指定するので、その Environment の Secrets の `AWS_ROLE_ARN_TERRAFORM_APPLY` を読みます。
 - ワークフローの `paths` で、環境ごとに動く範囲を絞ります。
 
 | 環境 | 動くきっかけになるファイル |

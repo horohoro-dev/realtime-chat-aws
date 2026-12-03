@@ -38,5 +38,5 @@ jobs:
     uses: ./.github/workflows/terraform.yml
     with:
       environment: stg
-    secrets:
-      AWS_ROLE_ARN_TERRAFORM_PLAN: ${{ secrets.AWS_ROLE_ARN_TERRAFORM_PLAN_STG }}
+      plan-role-secret: AWS_ROLE_ARN_TERRAFORM_PLAN_STG
+    secrets: inherit

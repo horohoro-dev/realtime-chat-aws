@@ -5,8 +5,10 @@
 # 呼び出し元が用意するもの:
 #   - permissions の id-token: write と contents: read
 #   - concurrency（同じ環境の実行を1つずつ動かす）
-#   - secrets の AWS_ROLE_ARN_TERRAFORM_PLAN: その環境の plan 用のロールの ARN
-# apply 用のロールの ARN は、Environment の Secrets の AWS_ROLE_ARN_TERRAFORM_APPLY を使う
+#   - secrets: inherit
+# workflow_call で名前を宣言した Secret は、呼び出し元から渡した値だけになり、Environment の Secrets の値は入らない。
+# そのため Secret は宣言せず、secrets: inherit で受け取る。apply のジョブは environment を指定するので、
+# その Environment の Secrets の AWS_ROLE_ARN_TERRAFORM_APPLY を読める
 name: terraform
 
 on:
@@ -16,13 +18,10 @@ on:
         description: 環境の名前（stg、prd）。infra/<environment> を動かし、同じ名前の Environment で承認を受ける
         type: string
         required: true
-    secrets:
-      AWS_ROLE_ARN_TERRAFORM_PLAN:
+      plan-role-secret:
+        description: plan 用のロールの ARN を入れたリポジトリの Secret の名前
+        type: string
         required: true
-      # 呼び出し元からは渡さない。environment を指定した apply のジョブでは、
-      # GitHub が Environment の Secrets の同じ名前の値を使う
-      AWS_ROLE_ARN_TERRAFORM_APPLY:
-        required: false
 
 permissions:
   id-token: write
@@ -61,7 +60,7 @@ jobs:
           terraform_wrapper: false
       - uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
         with:
-          role-to-assume: ${{ secrets.AWS_ROLE_ARN_TERRAFORM_PLAN }}
+          role-to-assume: ${{ secrets[inputs.plan-role-secret] }}
           aws-region: ${{ env.AWS_REGION }}
           mask-aws-account-id: true
       - name: terraform plan
