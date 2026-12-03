@@ -45,6 +45,20 @@ module "route53" {
   source    = "../modules/aws/route53"
   env       = local.env
   zone_name = local.base_host
+  records = {
+    # stg のゾーンへの委任。値は stg の output name_servers_realtime_chat で、
+    # stg のゾーンを作り直すと変わるので、そのときはここも書き換える
+    stg_delegation = {
+      name = "stg.${local.base_host}"
+      type = "NS"
+      values = [
+        "ns-1495.awsdns-58.org",
+        "ns-462.awsdns-57.com",
+        "ns-1865.awsdns-41.co.uk",
+        "ns-969.awsdns-57.net",
+      ]
+    }
+  }
 }
 
 import {

@@ -45,20 +45,6 @@ module "route53" {
   source    = "../modules/aws/route53"
   env       = local.env
   zone_name = local.base_host
-  records = {
-    # stg サブドメインの委任
-    # 値は stg アカウントの stg.horohoro-dev.com ホストゾーンの NS（stg の module.route53.name_servers）
-    stg_ns = {
-      name = "stg.${local.base_host}"
-      type = "NS"
-      values = [
-        "ns-1495.awsdns-58.org",
-        "ns-462.awsdns-57.com",
-        "ns-1865.awsdns-41.co.uk",
-        "ns-969.awsdns-57.net"
-      ]
-    }
-  }
 }
 
 import {
