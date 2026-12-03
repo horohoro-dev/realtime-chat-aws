@@ -2,7 +2,7 @@
 
 作成日：2026-12-01
 
-Terraform の plan と apply を GitHub Actions で動かす仕組みの方針です。環境は stg と prd の2つで、それぞれ別の AWS アカウントにあります（[構成の全体像](../architecture.md)の 3.10）。
+Terraform の plan と apply を GitHub Actions で動かす仕組みの方針です。環境は stg と prd の2つで、それぞれ別の AWS アカウントにあります（[構成の全体像](../architecture.md)の 3.10）。ほかの案と比べてこの形を選んだ理由は、[ADR-0002](../adr/0002-terraform-cicd-github-actions.md) にあります。
 
 ## 1. 対象
 
