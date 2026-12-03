@@ -19,3 +19,9 @@ module "iam_role" {
   tfstate_key          = "main.tfstate"
   ci_bucket_arn        = module.s3.bucket_arn
 }
+
+module "subnet" {
+  source = "../modules/aws/subnet"
+  env    = local.env
+  vpc_id = module.vpc.id_realtime_chat
+}
