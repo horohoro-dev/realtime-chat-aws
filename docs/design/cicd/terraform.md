@@ -32,6 +32,14 @@ Terraform の plan と apply を GitHub Actions で動かす仕組みの方針�
 
 - GitHub Actions の OIDC（GitHub が発行するトークンで AWS の IAM ロールを引き受ける仕組み）を使います。アクセスキーは使いません。
 - IAM ロールは、環境ごとに plan 用と apply 用の2つを作ります。plan 用は読み取りの権限、apply 用は変更の権限を持ちます。
+- plan 用のロールは、PR のジョブからも引き受けられます。そのため、state を書き換えられないようにします。
+
+| ロール | 権限 |
+|---|---|
+| plan 用 | `ReadOnlyAccess`、state 本体（`main.tfstate`）の読み取り、ロックファイル（`main.tfstate.tflock`）の読み書きと削除、CI のバケットの `plans/` と `logs/` への書き込み |
+| apply 用 | `AdministratorAccess` |
+
+- apply 用のロールは、信頼ポリシーで Environment を通ったジョブに限ります。ブランチや承認者は、信頼ポリシーでは区別できません。Environment の承認者、使えるブランチ、管理者の bypass の設定が、apply 用のロールを守る境目になります（4章）。
 - apply 用のロールの信頼ポリシーは、トークンの `sub`（どのリポジトリのどの実行から来たかを表す値）を `environment:stg` または `environment:prd` に限ります。GitHub の Environments（4章）を通ったジョブだけが apply 用のロールを引き受けられます。
 - このリポジトリのトークンの `sub` は、`repo:horohoro-dev@<オーナーの ID>/realtime-chat-aws@<リポジトリの ID>:<文脈>` の形です。名前のあとに GitHub の ID が付くので、信頼ポリシーにも ID を入れます。ID は API の `repos/horohoro-dev/realtime-chat-aws` の `.owner.id` と `.id` で分かり、秘密の値ではありません。
 
@@ -54,10 +62,15 @@ Terraform の plan と apply を GitHub Actions で動かす仕組みの方針�
 - plan のジョブは Environment を通らないので、plan 用の ARN は、環境の名前を付けてリポジトリの Secrets に置きます。
 - ARN の値は、`infra/stg` や `infra/prd` で `terraform output` を実行すると分かります。
 - `backend.tf` には名前付きのプロファイルを書きません。ローカルでは環境変数 `AWS_PROFILE` で環境を切り替えます。
+- `backend.tf` は `use_lockfile = true` にし、S3 のロックファイルで state をロックします。GitHub Actions の `concurrency` は CI の実行どうししか順番にしないので、ローカルからの apply と CI の apply が重なったときは、このロックで防ぎます。
+- `id-token: write` は、ロールを引き受けるジョブ（plan、apply と、それを呼ぶジョブ）にだけ付けます。ワークフロー全体の既定は `contents: read` です。
 
 ## 4. 承認
 
-- GitHub の Environments に stg と prd を作り、それぞれに承認者を設定します。
+- GitHub の Environments に stg と prd を作り、それぞれに次を設定します。
+  - 承認者（Required reviewers）
+  - 使えるブランチ（stg は develop、prd は main）
+  - 管理者が承認を飛ばせる設定（Allow administrators to bypass）を外す
 - apply のジョブは、その環境の Environment を指定します。承認者が承認するまで、apply のジョブは始まりません。
 - PR の plan のジョブは Environment を指定しません。
 
@@ -88,6 +101,7 @@ Terraform の plan と apply を GitHub Actions で動かす仕組みの方針�
 
 - 保持期間は、S3 のライフサイクルのルールで、期間を過ぎたオブジェクトを消して守ります。
 - apply のジョブは、plan のジョブがジョブの出力で渡したキーから tfplan を取ります。apply のジョブだけをやり直すと `run_attempt` が変わるので、自分の `run_attempt` からキーを作りません。
+- plan 用のロールは PR のジョブも引き受けられ、`plans/` に書き込めるので、S3 の tfplan は置き換えられえます。そこで plan のジョブは、tfplan の SHA-256 をジョブの出力で渡します。apply のジョブは、S3 から取った tfplan の SHA-256 がそれと一致するときだけ apply します。ジョブの出力は、PR のジョブからは変えられません。
 
 ## 7. 動かす範囲
 

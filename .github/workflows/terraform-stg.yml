@@ -30,11 +30,13 @@ concurrency:
   cancel-in-progress: false
 
 permissions:
-  id-token: write
   contents: read
 
 jobs:
   terraform:
+    permissions:
+      id-token: write
+      contents: read
     uses: ./.github/workflows/terraform.yml
     with:
       environment: stg

@@ -50,9 +50,9 @@ resource "aws_iam_role" "terraform_plan" {
 
 resource "aws_iam_role_policy_attachment" "terraform_plan" {
   for_each = {
-    read_only_access   = "arn:aws:iam::aws:policy/ReadOnlyAccess"
-    tfstate_read_write = aws_iam_policy.tfstate_read_write.arn
-    ci_log_write       = aws_iam_policy.ci_log_write.arn
+    read_only_access  = "arn:aws:iam::aws:policy/ReadOnlyAccess"
+    tfstate_read_lock = aws_iam_policy.tfstate_read_lock.arn
+    ci_log_write      = aws_iam_policy.ci_log_write.arn
   }
 
   role       = aws_iam_role.terraform_plan.name

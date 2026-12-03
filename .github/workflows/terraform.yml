@@ -3,7 +3,7 @@
 # 公開リポジトリなので、Terraform の出力は Actions のログに出さず、S3 に置く（docs/design/cicd/terraform.md）。
 #
 # 呼び出し元が用意するもの:
-#   - permissions の id-token: write と contents: read
+#   - terraform.yml を呼ぶジョブの permissions の id-token: write と contents: read
 #   - concurrency（同じ環境の実行を1つずつ動かす）
 #   - secrets: inherit
 # workflow_call で名前を宣言した Secret は、呼び出し元から渡した値だけになり、Environment の Secrets の値は入らない。
@@ -24,7 +24,6 @@ on:
         required: true
 
 permissions:
-  id-token: write
   contents: read
 
 env:
@@ -40,12 +39,16 @@ jobs:
     if: github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-24.04
     timeout-minutes: 20
+    permissions:
+      id-token: write
+      contents: read
     defaults:
       run:
         working-directory: infra/${{ inputs.environment }}
     outputs:
       has-changes: ${{ steps.plan.outputs.has-changes }}
       plan-key: ${{ steps.plan.outputs.plan-key }}
+      plan-sha256: ${{ steps.plan.outputs.plan-sha256 }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -95,10 +98,13 @@ jobs:
           fi
           echo "has-changes=${has_changes}" >> "$GITHUB_OUTPUT"
 
+          # plan 用のロールは PR のジョブも引き受けられ、plans/ に書き込めるので、S3 の tfplan は置き換えられうる。
+          # apply のジョブは、このハッシュと一致する tfplan だけを apply する。ジョブの出力は PR のジョブから変えられない
           if [ "$IS_PUSH" = "true" ] && [ "$has_changes" = "true" ]; then
             aws s3 cp --quiet tfplan "s3://${CI_BUCKET}/${PLAN_KEY}"
             echo "plan ファイル: s3://${CI_BUCKET}/${PLAN_KEY}"
             echo "plan-key=${PLAN_KEY}" >> "$GITHUB_OUTPUT"
+            echo "plan-sha256=$(sha256sum tfplan | cut -d ' ' -f 1)" >> "$GITHUB_OUTPUT"
           fi
 
   apply:
@@ -108,6 +114,9 @@ jobs:
     timeout-minutes: 30
     # 承認者が承認するまで始まらない。apply 用のロールは、この Environment のジョブだけが引き受けられる
     environment: ${{ inputs.environment }}
+    permissions:
+      id-token: write
+      contents: read
     defaults:
       run:
         working-directory: infra/${{ inputs.environment }}
@@ -132,8 +141,14 @@ jobs:
           LOG_KEY: logs/${{ inputs.environment }}/${{ env.RUN_KEY }}/apply.log
           # apply のジョブだけをやり直すと run_attempt が変わるので、plan のジョブが置いたキーを使う
           PLAN_KEY: ${{ needs.plan.outputs.plan-key }}
+          PLAN_SHA256: ${{ needs.plan.outputs.plan-sha256 }}
         run: |
           aws s3 cp --quiet "s3://${CI_BUCKET}/${PLAN_KEY}" tfplan
+
+          if [ -z "$PLAN_SHA256" ] || [ "$(sha256sum tfplan | cut -d ' ' -f 1)" != "$PLAN_SHA256" ]; then
+            echo "::error::S3 の tfplan が、plan のジョブが作ったものと一致しません。apply しません"
+            exit 1
+          fi
 
           set +e
           {
