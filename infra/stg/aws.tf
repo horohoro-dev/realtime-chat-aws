@@ -46,3 +46,8 @@ module "route53" {
   env       = local.env
   zone_name = local.base_host
 }
+
+import {
+  to = module.s3.terraform_state_bucket_name
+  id = "rc-terraform-stg"
+}
