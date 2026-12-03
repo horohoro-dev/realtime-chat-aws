@@ -106,6 +106,31 @@ jobs:
             echo "plan-key=${PLAN_KEY}" >> "$GITHUB_OUTPUT"
             echo "plan-sha256=$(sha256sum tfplan | cut -d ' ' -f 1)" >> "$GITHUB_OUTPUT"
           fi
+      # 公開リポジトリなので、Summary に出すのは件数の行と、変わるリソースのアドレスと操作だけにする。
+      # アドレスはコードに書いてある名前と for_each のキーから成り、ID や設定の値を含まない
+      - name: 変わるリソースの一覧を Job Summary に出す
+        run: |
+          {
+            echo "## ${TF_ENV} の plan"
+            echo
+            grep -E '^(Plan: |No changes\.)' plan.log | sed 's/^/    /' || true
+            echo
+          } >> "$GITHUB_STEP_SUMMARY"
+
+          # show と jq のエラーの文には plan の値が入りうるので、ログに出さない
+          if ! terraform show -json tfplan > plan.json 2> /dev/null \
+            || ! rows=$(jq -r -f "${GITHUB_WORKSPACE}/.github/scripts/terraform-plan-summary.jq" plan.json 2> /dev/null); then
+            echo "変わるリソースの一覧を作れませんでした。ログは S3 にあります。" >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+
+          if [ -n "$rows" ]; then
+            {
+              echo "| 操作 | リソース | 移動元 |"
+              echo "|---|---|---|"
+              echo "$rows"
+            } >> "$GITHUB_STEP_SUMMARY"
+          fi
 
   apply:
     needs: plan
