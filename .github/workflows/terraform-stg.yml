@@ -16,6 +16,7 @@ on:
       - ".github/workflows/terraform-stg.yml"
       - ".github/workflows/terraform.yml"
       - ".github/scripts/terraform-plan-summary.jq"
+      - ".github/scripts/terraform-report.sh"
   push:
     branches: [develop]
     paths:
@@ -25,6 +26,7 @@ on:
       - ".github/workflows/terraform-stg.yml"
       - ".github/workflows/terraform.yml"
       - ".github/scripts/terraform-plan-summary.jq"
+      - ".github/scripts/terraform-report.sh"
 
 # 同じ state を同時に触らないよう、stg の実行は1つずつ動かす
 concurrency:
@@ -39,6 +41,7 @@ jobs:
     permissions:
       id-token: write
       contents: read
+      pull-requests: write
     uses: ./.github/workflows/terraform.yml
     with:
       environment: stg
