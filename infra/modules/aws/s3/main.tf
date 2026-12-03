@@ -19,6 +19,8 @@ resource "aws_s3_bucket_versioning" "terraform_state" {
   }
 }
 
+# 暗号化は SSE-S3 で、保存時には暗号化される。CI の土台として手で作ったバケットの設定に合わせ、KMS の CMK は使わない
+#trivy:ignore:AWS-0132
 resource "aws_s3_bucket_server_side_encryption_configuration" "terraform_state" {
   bucket = aws_s3_bucket.terraform_state.id
 
