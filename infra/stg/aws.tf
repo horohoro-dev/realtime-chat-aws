@@ -52,10 +52,10 @@ module "route53" {
       name = "stg.${local.base_host}"
       type = "NS"
       values = [
-        "ns-295.awsdns-36.com",
-        "ns-1860.awsdns-40.co.uk",
-        "ns-922.awsdns-51.net",
-        "ns-1196.awsdns-21.org"
+        "ns-493.awsdns-61.com",
+        "ns-1708.awsdns-21.co.uk",
+        "ns-1444.awsdns-52.org",
+        "ns-834.awsdns-40.net"
       ]
     }
   }
