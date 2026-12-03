@@ -2,7 +2,7 @@
 
 作成日：2026-12-01
 
-Terraform の plan と apply を GitHub Actions で動かす仕組みの方針です。環境は stg と prd の2つで、それぞれ別の AWS アカウントにあります（[構成の全体像](../architecture.md)の 3.10）。
+Terraform の plan と apply を GitHub Actions で動かす仕組みの方針です。環境は stg と prd の2つで、それぞれ別の AWS アカウントにあります（[構成の全体像](../architecture.md)の 3.10）。ほかの案と比べてこの形を選んだ理由は、[ADR-0002](../adr/0002-terraform-cicd-github-actions.md) にあります。
 
 ## 1. 対象
 
@@ -79,7 +79,13 @@ Terraform の plan と apply を GitHub Actions で動かす仕組みの方針�
 このリポジトリは公開されていて、Actions のログは誰でも読めます。Terraform の出力には、リソースの ID や設定値が含まれます。そのため、Terraform の出力は Actions のログに出しません。
 
 - `terraform init`、`plan`、`apply` の標準出力と標準エラーは、すべてファイルに書き出します。そのファイルを S3 に置きます（6章）。
+  - S3 に上げる処理は、terraform を動かすステップとは別の、失敗や取り消しのときも動くステップ（`if: always()`）にします。途中で止まった apply は AWS を一部だけ変えていることがあり、そのときのログが手がかりになるためです。
+  - terraform を動かすステップには、ジョブより短い時間の上限（plan は15分、apply は25分）を付けます。ステップが時間切れで止まっても、ログを上げるステップが動く時間を残すためです。
 - Actions のログに出してよいのは、plan の件数の行（`Plan: 1 to add, 0 to change, 0 to destroy.` の形）と、S3 に置いたファイルの場所だけです。
+- plan のジョブの Job Summary には、plan の件数の行と、変わるリソースの一覧を表で出します。承認する人が、何が作られ、何が消えるかを Actions の画面で確かめられるようにするためです。
+  - 一覧に出すのは、操作（create、update、delete、replace、move、import など）、リソースのアドレス、移動元のアドレスだけです。`terraform show -json` の結果から `.github/scripts/terraform-plan-summary.jq` で取り出し、値（`change.before`、`change.after`）は読みません。
+  - アドレスは、コードに書いてあるリソースの名前と、`for_each` や `count` のキーから成ります。そのため、`for_each` のキーに秘密の値や公開しない値（アカウント ID など）を使いません。
+  - `terraform show` や `jq` のエラーの文には plan の値が入りうるので、ログにも Summary にも出しません。一覧を作れないときは、Summary にその旨だけを出し、ジョブは失敗にしません。
 - `hashicorp/setup-terraform` は `terraform_wrapper: false` にします。ラッパーは Terraform の出力をステップの出力に入れるためです。
 - `TF_LOG` は設定しません。デバッグのログには、より多くの値が出るためです。
 - 失敗したときは、権限のある人が S3 のログを読みます。
@@ -114,17 +120,20 @@ Terraform の plan と apply を GitHub Actions で動かす仕組みの方針�
 | `.github/workflows/terraform.yml` | plan と apply のジョブ。`workflow_call` で、環境の名前と、plan 用のロールの ARN を入れた Secret の名前を受け取る |
 | `.github/workflows/terraform-stg.yml` | stg の動くきっかけ、`concurrency`、plan 用のロールの Secret の名前を決め、`terraform.yml` を呼ぶ |
 | `.github/workflows/terraform-prd.yml` | prd の動くきっかけ、`concurrency`、plan 用のロールの Secret の名前を決め、`terraform.yml` を呼ぶ |
+| `.github/scripts/terraform-plan-summary.jq` | `terraform show -json` の結果から、Job Summary に出す変わるリソースの一覧を作る（5章） |
 
 - 呼び出し元は `secrets: inherit` で、Secrets を `terraform.yml` に渡します。
-- `workflow_call` の `secrets` で名前を宣言した Secret は、呼び出し元から渡した値だけになり、Environment の Secrets の値は入りません。そのため `terraform.yml` では Secret を宣言しません。
+- `terraform.yml` では、`workflow_call` の `secrets` で Secret を宣言しません。宣言しなければ、`environment` を指定した apply のジョブは、その Environment の Secrets の値を読めます。
+  - stg では、宣言して呼び出し元から渡さなかった Secret が、`environment` を指定した apply のジョブで空になりました。
+  - 宣言して呼び出し元から値を渡した場合は、Environment に同じ名前の Secret があれば、そちらの値を使います（[GitHub のドキュメント](https://docs.github.com/en/actions/how-tos/reuse-automations/reuse-workflows)）。この形は確かめていません。
 - plan のジョブは、受け取った名前の Secret（`AWS_ROLE_ARN_TERRAFORM_PLAN_STG` など）を読みます。
 - apply のジョブは `environment` を指定するので、その Environment の Secrets の `AWS_ROLE_ARN_TERRAFORM_APPLY` を読みます。
 - ワークフローの `paths` で、環境ごとに動く範囲を絞ります。
 
 | 環境 | 動くきっかけになるファイル |
 |---|---|
-| stg | `infra/stg/**`、`infra/modules/**`、`infra/.terraform-version`、`terraform-stg.yml`、`terraform.yml` |
-| prd | `infra/prd/**`、`infra/modules/**`、`infra/.terraform-version`、`terraform-prd.yml`、`terraform.yml` |
+| stg | `infra/stg/**`、`infra/modules/**`、`infra/.terraform-version`、`terraform-stg.yml`、`terraform.yml`、`terraform-plan-summary.jq` |
+| prd | `infra/prd/**`、`infra/modules/**`、`infra/.terraform-version`、`terraform-prd.yml`、`terraform.yml`、`terraform-plan-summary.jq` |
 
 - plan のジョブは、ブランチ保護の必須チェックにしません。`paths` に当たらない PR では plan が動かず、必須チェックにすると、その PR をマージできなくなるためです。
 - 同じ環境のワークフローは、`concurrency` のグループ（`terraform-stg`、`terraform-prd`）で1つずつ動かし、実行中のものは取り消しません。PR の plan も同じグループに入るので、承認を待っている apply があると、PR の plan はその後ろで待ちます。
