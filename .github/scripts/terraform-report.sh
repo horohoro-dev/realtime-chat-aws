@@ -9,7 +9,8 @@
 #   TF_ENV、CI_BUCKET、RUN_KEY: terraform.yml の env
 #   GH_TOKEN: PR にコメントするトークン（pull-requests: write）
 #   EVENT_NAME、PR_NUMBER: pull_request のときは PR の番号。push のときは、その commit が入った PR を探す
-#   GITHUB_REPOSITORY、GITHUB_SHA、GITHUB_SERVER_URL、GITHUB_RUN_ID、GITHUB_STEP_SUMMARY、GITHUB_WORKSPACE: Actions が渡す
+#   COMMIT_SHA: 報告に書く commit。pull_request の GITHUB_SHA は PR をマージした仮の commit なので、PR の head を渡す
+#   GITHUB_REPOSITORY、GITHUB_SERVER_URL、GITHUB_RUN_ID、GITHUB_STEP_SUMMARY、GITHUB_WORKSPACE: Actions が渡す
 set -uo pipefail
 
 kind="$1"
@@ -73,7 +74,7 @@ report=$(mktemp)
   echo "aws s3 cp ${log_uri} -"
   echo '```'
   echo
-  echo "commit \`${GITHUB_SHA:0:7}\`、[実行](${run_url})"
+  echo "commit \`${COMMIT_SHA:0:7}\`、[実行](${run_url})"
 } > "$report"
 
 cat "$report" >> "$GITHUB_STEP_SUMMARY"
@@ -84,7 +85,7 @@ echo "----- ここまで -----"
 
 pr="${PR_NUMBER:-}"
 if [ "$EVENT_NAME" = "push" ]; then
-  pr=$(gh api "repos/${GITHUB_REPOSITORY}/commits/${GITHUB_SHA}/pulls" \
+  pr=$(gh api "repos/${GITHUB_REPOSITORY}/commits/${COMMIT_SHA}/pulls" \
     --jq '[.[] | select(.merged_at != null)][0].number // empty' 2> /dev/null || true)
 fi
 if [ -z "$pr" ]; then
