@@ -42,6 +42,11 @@ module "route_table" {
   public_subnet_ids   = local.public_subnet_ids
   private_subnet_ids  = local.private_subnet_ids
   internet_gateway_id = module.internet_gateway.realtime_chat_id
+  # stg は NAT インスタンスを 1a に1台だけ置き、1c のプライベートサブネットもそこから外に出す
+  nat_network_interface_ids = {
+    "1a" = module.ec2.primary_network_interface_id_nat_1a
+    "1c" = module.ec2.primary_network_interface_id_nat_1a
+  }
 }
 
 module "route53" {
