@@ -1,4 +1,4 @@
-# Terraform の plan と apply。環境ごとのワークフロー（terraform-stg.yml、terraform-prd.yml）から呼ぶ。
+# Terraform の plan と apply。環境ごとのワークフロー（terraform-prd.yml）から呼ぶ。
 # PR では plan だけ、push では plan のあと、環境と同じ名前の Environment の承認を受けて apply する。
 # 公開リポジトリなので、Terraform の出力は Actions のログに出さず、S3 に置く（docs/design/cicd/terraform.md）。
 #
