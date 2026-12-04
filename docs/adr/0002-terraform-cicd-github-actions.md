@@ -1,6 +1,6 @@
 # ADR-0002 Terraform の plan と apply を GitHub Actions で動かし、出力の全文を S3 に置く
 
-- 状態：決定
+- 状態：置き換え（[ADR-0003](0003-terraform-hcp-terraform.md)）
 - 日付：2026-12-03
 
 ## 背景
