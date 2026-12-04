@@ -3,24 +3,12 @@ module "vpc" {
   env    = local.env
 }
 
-module "s3" {
-  source = "../modules/aws/s3"
-  env    = local.env
-}
-
 module "iam_role" {
-  source               = "../modules/aws/iam_role"
-  env                  = local.env
-  github_repository    = local.github_repository
-  github_owner_id      = local.github_owner_id
-  github_repository_id = local.github_repository_id
-  github_branch        = local.github_branch
-  tfstate_bucket       = local.tfstate_bucket
-  tfstate_key          = local.tfstate_key
-  ci_bucket_arn        = module.s3.ci_bucket_arn
-  hcp_organization     = local.hcp_organization
-  hcp_project          = local.hcp_project
-  hcp_workspace        = local.hcp_workspace
+  source           = "../modules/aws/iam_role"
+  env              = local.env
+  hcp_organization = local.hcp_organization
+  hcp_project      = local.hcp_project
+  hcp_workspace    = local.hcp_workspace
 }
 
 module "subnet" {

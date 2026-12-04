@@ -61,7 +61,7 @@
 ### Step 3：stg 環境と CD
 
 - AWS Organizations と5つのアカウント、SCP、IAM Identity Center、組織の CloudTrail
-- Terraform の土台（tfstate の S3、GitHub Actions の OIDC の IAM ロール）
+- Terraform の土台（HCP Terraform のワークスペース、HCP Terraform の OIDC の IAM ロール）
 - VPC、NAT インスタンス、ECS on Fargate、ALB、RDS、CloudFront と S3（画面の配信）、Cognito、Route 53 と ACM
 - CD：develop 向けの PR で stg の terraform plan、develop へのマージで stg の plan、承認、apply（[Terraform の CI/CD](design/cicd/terraform.md)）
 - 夜間と休日の停止
