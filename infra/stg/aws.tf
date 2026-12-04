@@ -81,8 +81,3 @@ module "ec2" {
     security_group_id    = module.security_group.nat_id
   }
 }
-
-import {
-  to = module.ec2.aws_instance.nat_1a
-  id = "i-0e6a8ef6197aa337e"
-}
