@@ -10,6 +10,11 @@ resource "aws_instance" "nat_1a" {
     volume_size           = 8
     volume_type           = "gp3"
   }
+  metadata_options {
+    http_endpoint               = "enabled"
+    http_tokens                 = "required"
+    http_put_response_hop_limit = 2
+  }
   tags = {
     Name = "rc-nat-1a-${var.env}"
   }
