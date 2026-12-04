@@ -64,3 +64,10 @@ module "acm_us_east_1" {
   subject_alternative_names = [local.auth_host]
   zone_id                   = module.route53.zone_id_realtime_chat
 }
+
+module "security_group" {
+  source                     = "../modules/aws/security_group"
+  env                        = local.env
+  vpc_id                     = module.vpc.realtime_chat_id
+  private_subnet_cidr_blocks = local.private_subnet_cidr_blocks
+}
