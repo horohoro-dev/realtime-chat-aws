@@ -14,3 +14,14 @@ variable "nat_1a" {
     security_group_id    = string
   })
 }
+
+# null のときは 1c に NAT インスタンスを置かない
+variable "nat_1c" {
+  type = object({
+    ami_id               = string
+    subnet_id            = string
+    iam_instance_profile = string
+    security_group_id    = string
+  })
+  default = null
+}

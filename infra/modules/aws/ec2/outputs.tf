@@ -4,3 +4,12 @@ output "primary_network_interface_id_nat_1a" {
 output "nat_1a_id" {
   value = aws_instance.nat_1a.id
 }
+
+# 1c に NAT インスタンスを置かないときは null
+output "primary_network_interface_id_nat_1c" {
+  value = try(aws_instance.nat_1c[0].primary_network_interface_id, null)
+}
+
+output "nat_1c_id" {
+  value = try(aws_instance.nat_1c[0].id, null)
+}
