@@ -71,3 +71,18 @@ module "security_group" {
   vpc_id                     = module.vpc.realtime_chat_id
   private_subnet_cidr_blocks = local.private_subnet_cidr_blocks
 }
+
+module "ec2" {
+  source           = "../modules/aws/ec2"
+  env              = local.env
+  public_subnet_id = module.subnet.id_public_1a
+  nat_1a = {
+    iam_instance_profile = module.iam_role.instance_profile_rc_nat
+    security_group_id    = module.security_group.nat_id
+  }
+}
+
+import {
+  to = module.ec2.aws_instance.nat_1a
+  id = "i-0e6a8ef6197aa337e"
+}
