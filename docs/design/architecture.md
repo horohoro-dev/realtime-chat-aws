@@ -150,7 +150,7 @@ Route 53 → CloudFront ＋ WAF
 - Trivy の結果を Actions の Artifact に残す
 - コンテナイメージと Lambda のビルド、ECR への登録、stg への自動デプロイ、prd への承認付きのデプロイ
 
-方針（決定）：Terraform の plan と apply は、develop 向けの PR で stg の plan、develop へのマージで stg の plan、承認、apply を動かします。main 向けの PR で prd の plan、main へのマージで prd の plan、承認、apply を動かします。認証、ログ、plan ファイルの扱いは [Terraform の CI/CD](cicd/terraform.md) に、この形を選んだ理由は [ADR-0002](../adr/0002-terraform-cicd-github-actions.md) にあります。
+方針（決定）：Terraform の plan と apply は、GitHub Actions ではなく HCP Terraform の VCS 連携で動かします。develop 向けの PR で stg の plan、develop へのマージで stg の plan、承認、apply を動かします。main 向けの PR で prd の plan、main へのマージで prd の plan、承認、apply を動かします。ワークスペースの設定と認証は [Terraform の CI/CD](cicd/terraform.md) に、この形を選んだ理由は [ADR-0003](../adr/0003-terraform-hcp-terraform.md) にあります。
 
 ### 3.12 SLO と障害の試験
 

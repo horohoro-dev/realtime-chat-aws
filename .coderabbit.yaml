@@ -60,7 +60,7 @@ reviews:
         公開リポジトリのワークフローです。
         既定の権限は contents: read にし、id-token: write と pull-requests: write は要るジョブにだけ付けること、
         pull_request_target を使わないこと、アクションの版をコミットハッシュで固定すること、
-        set -x を使わないこと、Terraform は .github/workflows/terraform.yml を通してだけ実行することを確認してください。
+        set -x を使わないこと、Terraform の plan と apply をワークフローで動かさないこと（HCP Terraform で動かす）を確認してください。
     - path: "docs/**"
       instructions: |
         日本語の設計文書です。docs/README.md の用語表と同じ語を使っているか、
