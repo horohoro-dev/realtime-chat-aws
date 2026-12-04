@@ -9,6 +9,7 @@ resource "aws_instance" "nat_1a" {
     delete_on_termination = true
     volume_size           = 8
     volume_type           = "gp3"
+    encrypted             = true
   }
   metadata_options {
     http_endpoint               = "enabled"
