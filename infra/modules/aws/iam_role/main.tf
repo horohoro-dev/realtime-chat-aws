@@ -6,6 +6,13 @@ locals {
   github_sub_prefix = "repo:${local.github_owner}@${var.github_owner_id}/${local.github_repo}@${var.github_repository_id}"
 }
 
+# HCP Terraform の OIDC トークンの sub は、
+# organization:<組織>:project:<プロジェクト>:workspace:<ワークスペース>:run_phase:<plan|apply> の形になる。
+# PR の speculative plan も run_phase は plan になる。HCP Terraform はフォークからの PR では plan を動かさない
+locals {
+  hcp_sub_prefix = "organization:${var.hcp_organization}:project:${var.hcp_project}:workspace:${var.hcp_workspace}"
+}
+
 /************************************************************
 GitHub Actions OIDC Provider
 ************************************************************/
@@ -96,5 +103,90 @@ resource "aws_iam_role_policy_attachment" "terraform_apply" {
   }
 
   role       = aws_iam_role.terraform_apply.name
+  policy_arn = each.value
+}
+
+/************************************************************
+HCP Terraform OIDC Provider
+************************************************************/
+resource "aws_iam_openid_connect_provider" "hcp_terraform" {
+  url            = "https://app.terraform.io"
+  client_id_list = ["aws.workload.identity"]
+}
+
+/************************************************************
+hcp-terraform-plan
+************************************************************/
+resource "aws_iam_role" "hcp_terraform_plan" {
+  name        = "hcp-terraform-plan-${var.env}"
+  description = "IAM role for terraform plan from HCP Terraform"
+  tags = {
+    Name = "hcp-terraform-plan-${var.env}"
+  }
+  assume_role_policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [
+      {
+        Action = "sts:AssumeRoleWithWebIdentity"
+        Effect = "Allow"
+        Principal = {
+          Federated = aws_iam_openid_connect_provider.hcp_terraform.arn
+        }
+        Condition = {
+          StringEquals = {
+            "app.terraform.io:aud" = "aws.workload.identity"
+            "app.terraform.io:sub" = "${local.hcp_sub_prefix}:run_phase:plan"
+          }
+        }
+      }
+    ]
+  })
+}
+
+resource "aws_iam_role_policy_attachment" "hcp_terraform_plan" {
+  for_each = {
+    read_only_access = "arn:aws:iam::aws:policy/ReadOnlyAccess"
+  }
+
+  role       = aws_iam_role.hcp_terraform_plan.name
+  policy_arn = each.value
+}
+
+/************************************************************
+hcp-terraform-apply
+************************************************************/
+# apply の run は、ワークスペースで人が Confirm & Apply を押したあとにだけ動く
+resource "aws_iam_role" "hcp_terraform_apply" {
+  name        = "hcp-terraform-apply-${var.env}"
+  description = "IAM role for terraform apply from HCP Terraform"
+  tags = {
+    Name = "hcp-terraform-apply-${var.env}"
+  }
+  assume_role_policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [
+      {
+        Action = "sts:AssumeRoleWithWebIdentity"
+        Effect = "Allow"
+        Principal = {
+          Federated = aws_iam_openid_connect_provider.hcp_terraform.arn
+        }
+        Condition = {
+          StringEquals = {
+            "app.terraform.io:aud" = "aws.workload.identity"
+            "app.terraform.io:sub" = "${local.hcp_sub_prefix}:run_phase:apply"
+          }
+        }
+      }
+    ]
+  })
+}
+
+resource "aws_iam_role_policy_attachment" "hcp_terraform_apply" {
+  for_each = {
+    administrator_access = "arn:aws:iam::aws:policy/AdministratorAccess"
+  }
+
+  role       = aws_iam_role.hcp_terraform_apply.name
   policy_arn = each.value
 }

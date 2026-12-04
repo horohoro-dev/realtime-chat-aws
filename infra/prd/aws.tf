@@ -11,13 +11,16 @@ module "s3" {
 module "iam_role" {
   source               = "../modules/aws/iam_role"
   env                  = local.env
-  github_repository    = "horohoro-dev/realtime-chat-aws"
-  github_owner_id      = 246857510
-  github_repository_id = 1471770363
-  github_branch        = "main"
-  tfstate_bucket       = "rc-terraform-prd"
-  tfstate_key          = "main.tfstate"
+  github_repository    = local.github_repository
+  github_owner_id      = local.github_owner_id
+  github_repository_id = local.github_repository_id
+  github_branch        = local.github_branch
+  tfstate_bucket       = local.tfstate_bucket
+  tfstate_key          = local.tfstate_key
   ci_bucket_arn        = module.s3.ci_bucket_arn
+  hcp_organization     = local.hcp_organization
+  hcp_project          = local.hcp_project
+  hcp_workspace        = local.hcp_workspace
 }
 
 module "subnet" {
