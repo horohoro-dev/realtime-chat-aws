@@ -20,6 +20,14 @@ module "iam_role" {
   ci_bucket_arn        = module.s3.ci_bucket_arn
 }
 
+module "hcp_terraform_role" {
+  source           = "../modules/aws/hcp_terraform_role"
+  env              = local.env
+  hcp_organization = "horohoro-dev"
+  hcp_project      = "realtime-chat"
+  hcp_workspace    = "realtime-chat-stg"
+}
+
 module "subnet" {
   source = "../modules/aws/subnet"
   env    = local.env

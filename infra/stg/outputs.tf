@@ -6,6 +6,14 @@ output "role_arn_terraform_apply" {
   value = module.iam_role.role_arn_terraform_apply
 }
 
+output "role_arn_hcp_terraform_plan" {
+  value = module.hcp_terraform_role.role_arn_plan
+}
+
+output "role_arn_hcp_terraform_apply" {
+  value = module.hcp_terraform_role.role_arn_apply
+}
+
 output "name_servers_realtime_chat" {
   value = module.route53.name_servers_realtime_chat
 }
