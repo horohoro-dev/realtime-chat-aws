@@ -27,3 +27,10 @@ hcp-terraform-apply
 output "role_arn_hcp_terraform_apply" {
   value = aws_iam_role.hcp_terraform_apply.arn
 }
+
+/************************************************************
+NATインスタンス
+************************************************************/
+output "instance_profile_rc_nat" {
+  value = aws_iam_instance_profile.rc_nat.name
+}
