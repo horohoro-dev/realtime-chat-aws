@@ -75,9 +75,14 @@ module "security_group" {
 module "ec2" {
   source           = "../modules/aws/ec2"
   env              = local.env
-  public_subnet_id = module.subnet.id_public_1c
+  public_subnet_id = module.subnet.id_public_1a
   nat_1a = {
     iam_instance_profile = module.iam_role.instance_profile_rc_nat
     security_group_id    = module.security_group.nat_id
   }
+}
+
+import {
+  to = module.ec2.aws_instance.nat_1a
+  id = "i-050737ea9abee79d6"
 }
