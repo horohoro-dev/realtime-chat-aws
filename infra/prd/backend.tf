@@ -1,8 +1,12 @@
+# state は HCP Terraform のワークスペースに置く。plan と apply は、そのワークスペースの VCS 連携で動く。
+# ワークスペースの設定（作業フォルダ、ブランチ、AWS の認証の変数）は HCP の画面にある（docs/design/cicd/terraform.md）
 terraform {
-  backend "s3" {
-    bucket       = "rc-terraform-prd"
-    key          = "main.tfstate"
-    region       = "ap-northeast-1"
-    use_lockfile = true
+  cloud {
+    organization = "horohoro-dev"
+
+    workspaces {
+      project = "realtime-chat"
+      name    = "realtime-chat-prd"
+    }
   }
 }

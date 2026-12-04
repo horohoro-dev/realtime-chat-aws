@@ -36,7 +36,7 @@
 
 - 構成図と、サービスごとに選んだ理由（[ADR](adr/README.md)）
 - Terraform によるモジュール化と、stg と prd の分離
-- GitHub Actions による CI/CD。脆弱性検査の結果を Artifact に残す。Terraform の plan と apply は、公開リポジトリでも値が漏れないよう、Actions には plan の件数と変わるリソースの一覧だけを出し、出力の全文は S3 に置く（[ADR-0002](adr/0002-terraform-cicd-github-actions.md)）
+- GitHub Actions による CI/CD。脆弱性検査の結果を Artifact に残す。Terraform の plan と apply は HCP Terraform の VCS 連携で動かし、値を含む plan の全文は HCP の組織の人だけが見られるようにする（[ADR-0003](adr/0003-terraform-hcp-terraform.md)）
 - マルチ AZ、バックアップ、WAF、最小権限の IAM
 - 監視、アラート、Slack への通知
 - SLO の目標値と根拠、わざと起こした障害の記録（ポストモーテム）と Runbook
