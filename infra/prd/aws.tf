@@ -18,6 +18,9 @@ module "iam_role" {
   tfstate_bucket       = "rc-terraform-prd"
   tfstate_key          = "main.tfstate"
   ci_bucket_arn        = module.s3.ci_bucket_arn
+  hcp_organization     = "horohoro-dev"
+  hcp_project          = "realtime-chat"
+  hcp_workspace        = "realtime-chat-prd"
 }
 
 module "subnet" {
