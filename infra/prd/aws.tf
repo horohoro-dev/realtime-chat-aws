@@ -102,5 +102,5 @@ import {
 
 import {
   to = module.ec2.aws_instance.nat_1c[0]
-  id = "NAT_1C_INSTANCE_ID"
+  id = "i-08db1cbea26209f3b"
 }
