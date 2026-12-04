@@ -190,3 +190,37 @@ resource "aws_iam_role_policy_attachment" "hcp_terraform_apply" {
   role       = aws_iam_role.hcp_terraform_apply.name
   policy_arn = each.value
 }
+
+/************************************************************
+EC2 NATインスタンスへSession ManagerでアクセスするためのIAMロール
+************************************************************/
+resource "aws_iam_role" "rc_nat" {
+  name        = "rc-nat-${var.env}"
+  description = "Allows the NAT instance to connect to AWS Systems Manager Session Manager without using SSH."
+  assume_role_policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [
+      {
+        Action = "sts:AssumeRole"
+        Effect = "Allow"
+        Principal = {
+          Service = "ec2.amazonaws.com"
+        }
+      }
+    ]
+  })
+}
+
+resource "aws_iam_role_policy_attachment" "rc_nat" {
+  for_each = {
+    ssm_managed_instance_core = "arn:aws:iam::aws:policy/AmazonSSMManagedInstanceCore"
+  }
+
+  role       = aws_iam_role.rc_nat.name
+  policy_arn = each.value
+}
+
+resource "aws_iam_instance_profile" "rc_nat" {
+  name = "rc-nat-${var.env}"
+  role = aws_iam_role.rc_nat.name
+}
