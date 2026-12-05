@@ -31,6 +31,10 @@ module "iam_role" {
     # API のタスク定義は、デプロイの後に DB への接続を確かめる1回だけのタスクで使う
     ecs_run_task_families = [local.ecs.task_family_db_migrator, local.ecs.task_family_api]
     log_group_arns        = [module.cloudwatch_log_group.arn_ecs_db_migrator, module.cloudwatch_log_group.arn_ecs_api]
+    # 画面のファイルの配置と、CloudFront のキャッシュの削除
+    frontend_bucket_arn         = module.s3.arn_frontend
+    cloudfront_distribution_arn = module.cloudfront.distribution_arn
+    frontend_parameter_prefix   = module.parameter_store.frontend_prefix
   }
 }
 
@@ -215,5 +219,9 @@ module "parameter_store" {
     "db-app-user"                         = local.rds.app_username
     "db-master-user-secret-arn"           = module.rds.master_user_secret_arn
     "django-secret-key-secret-arn"        = module.secrets_manager.arn_django_secret_key
+  }
+  frontend = {
+    "bucket-name"                = module.s3.bucket_frontend
+    "cloudfront-distribution-id" = module.cloudfront.distribution_id
   }
 }
