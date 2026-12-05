@@ -1,41 +1,5 @@
-resource "aws_ecr_repository" "main" {
-  name                 = var.name
-  image_tag_mutability = "IMMUTABLE"
-
-  image_scanning_configuration {
-    scan_on_push = true
-  }
-
-  tags = {
-    Name = var.name
-  }
-}
-
-resource "aws_ecr_lifecycle_policy" "main" {
-  repository = aws_ecr_repository.main.name
-  policy = jsonencode({
-    rules = [
-      {
-        rulePriority = 1
-        description  = "Expire untagged images after 1 day"
-        selection = {
-          tagStatus   = "untagged"
-          countType   = "sinceImagePushed"
-          countUnit   = "days"
-          countNumber = 1
-        }
-        action = { type = "expire" }
-      },
-      {
-        rulePriority = 2
-        description  = "Keep the latest ${var.keep_image_count} images"
-        selection = {
-          tagStatus   = "any"
-          countType   = "imageCountMoreThan"
-          countNumber = var.keep_image_count
-        }
-        action = { type = "expire" }
-      },
-    ]
-  })
+# リポジトリの名前は rc-<サービス>-<env>。mk/aws.mk の IMAGE_REPOSITORY_URI と合わせる
+module "backend" {
+  source = "../ecr_unit"
+  name   = "rc-backend-${var.env}"
 }

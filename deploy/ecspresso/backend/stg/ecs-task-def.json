@@ -59,7 +59,8 @@
           "name": "DB_PASSWORD",
           "valueFrom": "{{ ssm `/realtime-chat/stg/ecspresso/db-master-user-secret-arn` }}:password::"
         }
-      ]
+      ],
+      "stopTimeout": 120
     }
   ],
   "cpu": "256",

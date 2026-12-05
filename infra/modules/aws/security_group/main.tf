@@ -26,3 +26,114 @@ resource "aws_vpc_security_group_egress_rule" "nat" {
   cidr_ipv4         = "0.0.0.0/0"
   ip_protocol       = "-1"
 }
+
+/************************************************************
+ALBのSG
+************************************************************/
+data "aws_ec2_managed_prefix_list" "cloudfront_origin_facing" {
+  count = var.app_enabled ? 1 : 0
+  name  = "com.amazonaws.global.cloudfront.origin-facing"
+}
+
+resource "aws_security_group" "alb" {
+  count       = var.app_enabled ? 1 : 0
+  name        = "rc-alb-${var.env}"
+  description = "ALB that accepts traffic only from CloudFront"
+  vpc_id      = var.vpc_id
+
+  tags = {
+    Name = "rc-alb-${var.env}"
+  }
+}
+
+resource "aws_vpc_security_group_ingress_rule" "alb_https_from_cloudfront" {
+  count             = var.app_enabled ? 1 : 0
+  security_group_id = aws_security_group.alb[0].id
+  description       = "HTTPS from CloudFront origin-facing servers"
+  prefix_list_id    = data.aws_ec2_managed_prefix_list.cloudfront_origin_facing[0].id
+  ip_protocol       = "tcp"
+  from_port         = 443
+  to_port           = 443
+}
+
+resource "aws_vpc_security_group_egress_rule" "alb_to_backend" {
+  count                        = var.app_enabled ? 1 : 0
+  security_group_id            = aws_security_group.alb[0].id
+  description                  = "HTTP to backend ECS tasks"
+  referenced_security_group_id = aws_security_group.backend[0].id
+  ip_protocol                  = "tcp"
+  from_port                    = 8000
+  to_port                      = 8000
+}
+
+/************************************************************
+バックエンドのECSタスクのSG
+************************************************************/
+resource "aws_security_group" "backend" {
+  count       = var.app_enabled ? 1 : 0
+  name        = "rc-backend-${var.env}"
+  description = "Backend ECS tasks"
+  vpc_id      = var.vpc_id
+
+  tags = {
+    Name = "rc-backend-${var.env}"
+  }
+}
+
+resource "aws_vpc_security_group_ingress_rule" "backend_from_alb" {
+  count                        = var.app_enabled ? 1 : 0
+  security_group_id            = aws_security_group.backend[0].id
+  description                  = "HTTP from ALB"
+  referenced_security_group_id = aws_security_group.alb[0].id
+  ip_protocol                  = "tcp"
+  from_port                    = 8000
+  to_port                      = 8000
+}
+
+# ECR、Secrets Manager、CloudWatch Logs などの AWS の API に、NAT インスタンスを通して HTTPS でつなぐ。
+# VPC エンドポイントを置いていないので、送信先のアドレスを限れない
+#trivy:ignore:AWS-0104
+resource "aws_vpc_security_group_egress_rule" "backend_https" {
+  count             = var.app_enabled ? 1 : 0
+  security_group_id = aws_security_group.backend[0].id
+  description       = "HTTPS to AWS APIs through the NAT instance"
+  cidr_ipv4         = "0.0.0.0/0"
+  ip_protocol       = "tcp"
+  from_port         = 443
+  to_port           = 443
+}
+
+resource "aws_vpc_security_group_egress_rule" "backend_to_rds" {
+  count                        = var.app_enabled ? 1 : 0
+  security_group_id            = aws_security_group.backend[0].id
+  description                  = "PostgreSQL to RDS"
+  referenced_security_group_id = aws_security_group.rds[0].id
+  ip_protocol                  = "tcp"
+  from_port                    = 5432
+  to_port                      = 5432
+}
+
+/************************************************************
+RDSのSG
+************************************************************/
+# RDS から外へは接続しないので、送信の許可はない
+resource "aws_security_group" "rds" {
+  count       = var.app_enabled ? 1 : 0
+  name        = "rc-rds-${var.env}"
+  description = "RDS PostgreSQL"
+  vpc_id      = var.vpc_id
+
+  tags = {
+    Name = "rc-rds-${var.env}"
+  }
+}
+
+resource "aws_vpc_security_group_ingress_rule" "rds_from_backend" {
+  count                        = var.app_enabled ? 1 : 0
+  security_group_id            = aws_security_group.rds[0].id
+  description                  = "PostgreSQL from backend ECS tasks"
+  referenced_security_group_id = aws_security_group.backend[0].id
+  ip_protocol                  = "tcp"
+  from_port                    = 5432
+  to_port                      = 5432
+}

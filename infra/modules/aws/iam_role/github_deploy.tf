@@ -2,7 +2,8 @@
 GitHub Actions のデプロイ用のロール
 ************************************************************/
 # アプリのデプロイ（イメージの push、ecspresso での ECS の更新）にだけ使う。
-# Terraform の apply は HCP Terraform のロールで行い、このロールには Terraform の権限を付けない
+# Terraform の apply は HCP Terraform のロールで行い、このロールには Terraform の権限を付けない。
+# タスク定義に渡す ECS のロール（ecs.tf）が要るので、github_deploy を渡すときは ecs も渡す
 
 locals {
   github_deploy_enabled = var.github_deploy != null
@@ -160,7 +161,7 @@ resource "aws_iam_role_policy" "github_deploy" {
         Sid      = "PassTaskRoles"
         Effect   = "Allow"
         Action   = "iam:PassRole"
-        Resource = var.github_deploy.pass_role_arns
+        Resource = [aws_iam_role.ecs_task_execution[0].arn, aws_iam_role.ecs_task_backend[0].arn]
         Condition = {
           StringEquals = { "iam:PassedToService" = "ecs-tasks.amazonaws.com" }
         }

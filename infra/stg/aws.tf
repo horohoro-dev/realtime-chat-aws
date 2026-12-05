@@ -9,18 +9,20 @@ module "iam_role" {
   hcp_organization = local.hcp_organization
   hcp_project      = local.hcp_project
   hcp_workspace    = local.hcp_workspace
+  ecs = {
+    task_secret_arns = [module.rds.master_user_secret_arn, module.secrets_manager.arn_django_secret_key]
+  }
   github_deploy = {
     repository                 = local.github_repository
     branch                     = local.deploy_branch
-    ecr_repository_arn         = module.ecr_backend.arn
+    ecr_repository_arn         = module.ecr.arn_backend
     image_tag_parameter_name   = local.image_tag_parameter_name_backend
-    ecspresso_parameter_prefix = module.ecs.ssm_parameter_prefix
+    ecspresso_parameter_prefix = module.parameter_store.ecspresso_prefix
     ecs_cluster_arn            = module.ecs.cluster_arn
     ecs_cluster_name           = module.ecs.cluster_name
     ecs_service_names          = [local.ecs.service_name_backend]
     ecs_run_task_families      = [local.ecs.task_family_db_migrator]
-    pass_role_arns             = [module.ecs.task_execution_role_arn, module.ecs.backend_task_role_arn]
-    log_group_arns             = module.ecs.log_group_arns
+    log_group_arns             = [module.cloudwatch_log_group.arn_ecs_db_migrator]
   }
 }
 
@@ -87,6 +89,7 @@ module "security_group" {
   env                        = local.env
   vpc_id                     = module.vpc.realtime_chat_id
   private_subnet_cidr_blocks = local.private_subnet_cidr_blocks
+  app_enabled                = true
 }
 
 module "ec2" {
@@ -103,7 +106,7 @@ module "rds" {
   source                                = "../modules/aws/rds"
   env                                   = local.env
   subnet_ids                            = values(local.private_subnet_ids)
-  vpc_id                                = module.vpc.realtime_chat_id
+  security_group_ids                    = [module.security_group.rds_id]
   instance_class                        = local.rds.instance_class
   multi_az                              = local.rds.multi_az
   allocated_storage                     = local.rds.allocated_storage
@@ -117,32 +120,52 @@ module "rds" {
   deletion_protection                   = local.rds.deletion_protection
 }
 
-module "ecr_backend" {
-  source           = "../modules/aws/ecr"
-  name             = "rc-backend-${local.env}"
-  keep_image_count = local.ecr.keep_image_count
+module "ecr" {
+  source = "../modules/aws/ecr"
+  env    = local.env
 }
 
 module "alb" {
-  source            = "../modules/aws/alb"
-  env               = local.env
-  vpc_id            = module.vpc.realtime_chat_id
-  public_subnet_ids = values(local.public_subnet_ids)
-  certificate_arn   = module.acm_ap_northeast_1.arn
+  source             = "../modules/aws/alb"
+  env                = local.env
+  vpc_id             = module.vpc.realtime_chat_id
+  public_subnet_ids  = values(local.public_subnet_ids)
+  security_group_ids = [module.security_group.alb_id]
+  certificate_arn    = module.acm_ap_northeast_1.arn
 }
 
 module "ecs" {
-  source                     = "../modules/aws/ecs"
-  env                        = local.env
-  vpc_id                     = module.vpc.realtime_chat_id
-  private_subnet_ids         = local.private_subnet_ids
-  alb_security_group_id      = module.alb.security_group_id
-  target_group_arn_backend   = module.alb.target_group_arn_backend
-  ecr_repository_url_backend = module.ecr_backend.repository_url
-  rds_security_group_id      = module.rds.security_group_id
-  rds_master_user_secret_arn = module.rds.master_user_secret_arn
-  db_host                    = module.rds.address
-  db_port                    = module.rds.port
-  db_name                    = module.rds.db_name
-  log_retention_days         = local.ecs.log_retention_days
+  source             = "../modules/aws/ecs"
+  env                = local.env
+  container_insights = local.ecs.container_insights
+}
+
+module "cloudwatch_log_group" {
+  source                = "../modules/aws/cloudwatch_log_group"
+  env                   = local.env
+  ecs_retention_in_days = local.ecs.log_retention_in_days
+}
+
+module "secrets_manager" {
+  source = "../modules/aws/secrets_manager"
+  env    = local.env
+}
+
+module "parameter_store" {
+  source = "../modules/aws/parameter_store"
+  env    = local.env
+  ecspresso = {
+    "ecr-repository-url-backend"   = module.ecr.repository_url_backend
+    "private-subnet-id-1a"         = module.subnet.id_private_1a
+    "private-subnet-id-1c"         = module.subnet.id_private_1c
+    "sg-id-backend"                = module.security_group.backend_id
+    "tg-arn-backend"               = module.alb.target_group_arn_backend
+    "task-execution-role-arn"      = module.iam_role.role_arn_ecs_task_execution
+    "task-role-arn-backend"        = module.iam_role.role_arn_ecs_task_backend
+    "db-host"                      = module.rds.address
+    "db-port"                      = tostring(module.rds.port)
+    "db-name"                      = module.rds.db_name
+    "db-master-user-secret-arn"    = module.rds.master_user_secret_arn
+    "django-secret-key-secret-arn" = module.secrets_manager.arn_django_secret_key
+  }
 }

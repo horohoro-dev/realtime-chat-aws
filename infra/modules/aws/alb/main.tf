@@ -1,35 +1,12 @@
-data "aws_ec2_managed_prefix_list" "cloudfront_origin_facing" {
-  name = "com.amazonaws.global.cloudfront.origin-facing"
-}
-
-resource "aws_security_group" "main" {
-  name        = "rc-alb-${var.env}"
-  description = "ALB that accepts traffic only from CloudFront"
-  vpc_id      = var.vpc_id
-
-  tags = {
-    Name = "rc-alb-${var.env}"
-  }
-}
-
-resource "aws_vpc_security_group_ingress_rule" "https_from_cloudfront" {
-  security_group_id = aws_security_group.main.id
-  description       = "HTTPS from CloudFront origin-facing servers"
-  prefix_list_id    = data.aws_ec2_managed_prefix_list.cloudfront_origin_facing.id
-  ip_protocol       = "tcp"
-  from_port         = 443
-  to_port           = 443
-}
-
 # CloudFront のオリジンにするので、インターネットに向けた ALB にする。
-# 受信は SG で CloudFront のオリジン向けのアドレスだけに絞る
+# 受信は SG（security_group モジュールの alb）で、CloudFront のオリジン向けのアドレスだけに絞る
 #trivy:ignore:AWS-0053
 resource "aws_lb" "main" {
   name                       = "rc-alb-${var.env}"
   load_balancer_type         = "application"
   internal                   = false
   subnets                    = var.public_subnet_ids
-  security_groups            = [aws_security_group.main.id]
+  security_groups            = var.security_group_ids
   drop_invalid_header_fields = true
 
   tags = {

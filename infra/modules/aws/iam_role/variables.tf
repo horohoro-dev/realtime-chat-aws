@@ -33,10 +33,22 @@ variable "github_deploy" {
     ecs_service_names = list(string)
     # 1回だけのタスク（run-task）として動かせるタスク定義のファミリー
     ecs_run_task_families = list(string)
-    # タスク定義に渡せる、タスクの実行ロールとタスクロール
-    pass_role_arns = list(string)
     # 1回だけのタスクのログを読むロググループ
     log_group_arns = list(string)
+  })
+  default = null
+
+  validation {
+    condition     = var.github_deploy == null || var.ecs != null
+    error_message = "デプロイ用のロールは ECS のロールを PassRole するので、github_deploy を渡すときは ecs も渡す"
+  }
+}
+
+# null のときは、ECS のタスクの実行ロールとタスクロールを作らない
+variable "ecs" {
+  type = object({
+    # タスクの実行ロールが読める Secrets Manager のシークレット（タスクの環境変数に入れるもの）
+    task_secret_arns = list(string)
   })
   default = null
 }

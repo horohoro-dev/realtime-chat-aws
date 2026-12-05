@@ -8,22 +8,33 @@
 
 | 管理するもの | 道具 | 場所 |
 |---|---|---|
-| ECR、ALB、ECS のクラスター、SG、IAM ロール、ロググループ、シークレット、Parameter Store の値 | Terraform | `infra/modules/aws/`（`ecr`、`alb`、`ecs`、`iam_role`） |
 | ECS のタスク定義とサービス | [ecspresso](https://github.com/kayac/ecspresso) | `deploy/ecspresso/<アプリ>/<env>/` |
+| それ以外の AWS のリソース | Terraform | `infra/modules/aws/` の、AWS のコンソールのサービスごとのモジュール（下の表） |
+
+| モジュール | 作るもの |
+|---|---|
+| `ecr`（中身は `ecr_unit`） | ECR のリポジトリとライフサイクルポリシー。リポジトリ1つ分の設定を `ecr_unit` にまとめ、`ecr` がアプリごとに呼ぶ |
+| `alb` | ALB、ターゲットグループ、リスナー |
+| `ecs` | ECS のクラスター（キャパシティプロバイダー、ECS Exec のログ、Container Insights） |
+| `security_group` | ALB、バックエンドのタスク、RDS の SG |
+| `iam_role` | タスクの実行ロール、バックエンドのタスクロール、デプロイ用のロール |
+| `cloudwatch_log_group` | タスクのロググループ |
+| `secrets_manager` | Django の `SECRET_KEY` のシークレット |
+| `parameter_store` | ecspresso が読む値（`/realtime-chat/<env>/ecspresso/*`） |
 
 - タスク定義には、デプロイのたびに変わるイメージのタグが入ります。タスク定義を ecspresso に任せるので、イメージのタグを Terraform のコードに書かずに済み、Terraform の plan がタグを戻そうとすることもありません。
 - ecspresso の定義は、環境ごとの値を Terraform が置いた Parameter Store から `{{ ssm }}` で読みます。リポジトリにはアカウント ID やリソースの ID を書きません。
 
 | Parameter Store の名前 | 中身 | 書くもの |
 |---|---|---|
-| `/realtime-chat/<env>/ecspresso/*` | サブネット、SG、ターゲットグループ、ロール、DB の接続先、シークレットの ARN | Terraform（`infra/modules/aws/ecs`） |
+| `/realtime-chat/<env>/ecspresso/*` | サブネット、SG、ターゲットグループ、ロール、DB の接続先、シークレットの ARN | Terraform（`infra/modules/aws/parameter_store`） |
 | `/realtime-chat/<env>/backend/image-tag` | デプロイするイメージのタグ（commit の SHA の先頭12文字） | デプロイのワークフロー、または `make update-image-tag` |
 
 ## 2. ecspresso の定義
 
 | フォルダ | 使い方 | 中身 |
 |---|---|---|
-| `deploy/ecspresso/backend/stg/` | `ecspresso deploy` | API のサービス。stg は FARGATE_SPOT、タスク数 1、ECS Exec を有効にする |
+| `deploy/ecspresso/backend/stg/` | `ecspresso deploy` | API のサービス。stg は FARGATE_SPOT、タスク数 1、ECS Exec を有効にする。FARGATE_SPOT はタスクを止める2分前に SIGTERM を送るので、コンテナの `stopTimeout` を上限の120秒にして、処理中のリクエストを終える時間を取る |
 | `deploy/ecspresso/db-migrator/stg/` | `ecspresso run` | `python manage.py migrate` を1回だけのタスクとして動かす。中断されないよう FARGATE で動かす |
 
 どちらも同じイメージを使います。DB の利用者名とパスワードは、RDS が管理するマスターのシークレットの JSON のキー（`username`、`password`）から、ECS が環境変数 `DB_USER`、`DB_PASSWORD` に入れます。Django の `SECRET_KEY` は、Terraform が作った Secrets Manager のシークレットから入れます。

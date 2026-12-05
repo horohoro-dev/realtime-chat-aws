@@ -1,7 +1,7 @@
-output "arn" {
-  value = aws_ecr_repository.main.arn
+output "arn_backend" {
+  value = module.backend.arn
 }
 
-output "repository_url" {
-  value = aws_ecr_repository.main.repository_url
+output "repository_url_backend" {
+  value = module.backend.repository_url
 }

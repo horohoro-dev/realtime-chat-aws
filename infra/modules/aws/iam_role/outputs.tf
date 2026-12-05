@@ -35,3 +35,14 @@ GitHub Actions のデプロイ用のロール
 output "role_arn_github_deploy" {
   value = try(aws_iam_role.github_deploy[0].arn, null)
 }
+
+/************************************************************
+ECSのタスク
+************************************************************/
+output "role_arn_ecs_task_execution" {
+  value = try(aws_iam_role.ecs_task_execution[0].arn, null)
+}
+
+output "role_arn_ecs_task_backend" {
+  value = try(aws_iam_role.ecs_task_backend[0].arn, null)
+}
