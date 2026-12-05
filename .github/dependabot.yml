@@ -9,9 +9,10 @@ updates:
       day: monday
       time: "09:00"
       timezone: Asia/Tokyo
-    # 公開されて間もない版は、乗っ取りなどの問題が見つかる前のことがあるので、7日待ってから PR にする
+    # 公開されて間もない版は、乗っ取りなどの問題が見つかる前のことがあるので、14日待ってから PR にする。
+    # pinact run -u の待つ期間（.pinact.yaml の min_age）と同じ日数にする
     cooldown:
-      default-days: 7
+      default-days: 14
     groups:
       backend-minor-and-patch:
         update-types: [minor, patch]
@@ -25,7 +26,7 @@ updates:
       time: "09:00"
       timezone: Asia/Tokyo
     cooldown:
-      default-days: 7
+      default-days: 14
     groups:
       frontend-minor-and-patch:
         update-types: [minor, patch]
@@ -39,7 +40,7 @@ updates:
       time: "09:00"
       timezone: Asia/Tokyo
     cooldown:
-      default-days: 7
+      default-days: 14
     groups:
       docker-minor-and-patch:
         update-types: [minor, patch]
@@ -52,7 +53,7 @@ updates:
       time: "09:00"
       timezone: Asia/Tokyo
     cooldown:
-      default-days: 7
+      default-days: 14
     groups:
       actions-minor-and-patch:
         update-types: [minor, patch]
