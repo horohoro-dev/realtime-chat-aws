@@ -123,3 +123,32 @@ resource "aws_iam_instance_profile" "rc_nat" {
   name = "rc-nat-${var.env}"
   role = aws_iam_role.rc_nat.name
 }
+
+/************************************************************
+RDSの拡張モニタリングで、OSの指標をCloudWatch Logsに送るためのIAMロール
+************************************************************/
+resource "aws_iam_role" "rds_monitoring" {
+  name        = "rc-rds-monitoring-${var.env}"
+  description = "Allows RDS to send Enhanced Monitoring metrics to CloudWatch Logs."
+  assume_role_policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [
+      {
+        Action = "sts:AssumeRole"
+        Effect = "Allow"
+        Principal = {
+          Service = "monitoring.rds.amazonaws.com"
+        }
+      }
+    ]
+  })
+}
+
+resource "aws_iam_role_policy_attachment" "rds_monitoring" {
+  for_each = {
+    rds_enhanced_monitoring_role = "arn:aws:iam::aws:policy/service-role/AmazonRDSEnhancedMonitoringRole"
+  }
+
+  role       = aws_iam_role.rds_monitoring.name
+  policy_arn = each.value
+}
