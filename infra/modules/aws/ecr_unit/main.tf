@@ -14,22 +14,12 @@ resource "aws_ecr_repository" "main" {
 resource "aws_ecr_lifecycle_policy" "main" {
   repository = aws_ecr_repository.main.name
   policy = jsonencode({
+    # 優先度の高いルールが選んだイメージは、後のルールでは消えない。
+    # デプロイしたイメージ（deployed- のタグ）は、ルール1で数を決めて残す。
+    # 数は push した日時の新しい順に数える。後からタグを足しても push の日時は変わらない
     rules = [
       {
         rulePriority = 1
-        description  = "Expire untagged images after 1 day"
-        selection = {
-          tagStatus   = "untagged"
-          countType   = "sinceImagePushed"
-          countUnit   = "days"
-          countNumber = 1
-        }
-        action = { type = "expire" }
-      },
-      # 優先度の高いルールが選んだイメージは、後のルールでは消えない。
-      # デプロイしたイメージ（deployed- のタグ）は、ここで数を決めて残す
-      {
-        rulePriority = 2
         description  = "Keep the latest ${var.keep_deployed_image_count} deployed images"
         selection = {
           tagStatus     = "tagged"
@@ -40,7 +30,7 @@ resource "aws_ecr_lifecycle_policy" "main" {
         action = { type = "expire" }
       },
       {
-        rulePriority = 3
+        rulePriority = 2
         description  = "Keep the latest ${var.keep_image_count} images"
         selection = {
           tagStatus   = "any"

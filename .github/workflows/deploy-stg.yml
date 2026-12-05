@@ -4,7 +4,8 @@
 # 3. マイグレーションと、API が接続する DB の利用者の権限付与を、1回だけのタスクとして動かす。
 #    失敗したら、サービスを更新せずに止める
 # 4. ecspresso で ECS のサービスを更新し、安定するまで待つ
-# 5. デプロイしたイメージに deployed-<タグ> のタグを足す
+# 5. API のタスク定義で、API の利用者で DB に接続できることを確かめる
+# 6. デプロイしたイメージに deployed-<タグ> のタグを足す
 #
 # AWS には GitHub Actions の OIDC で、ロール github-deploy-stg を引き受けて入る。
 # ロールの ARN は、リポジトリの Secrets の AWS_DEPLOY_ROLE_ARN_STG に置く（値は infra/stg の output role_arn_github_deploy）。
@@ -97,6 +98,14 @@ jobs:
       # ecspresso deploy は、サービスがないときは作り、安定するまで待つ
       - name: サービスを更新する
         run: ecspresso deploy --config backend/ecspresso/api/stg/ecspresso.yml
+
+      # ALB のヘルスチェックは DB を使わないので、API の利用者で DB に接続できることをここで確かめる。
+      # --skip-task-definition は、サービスが今使っているタスク定義を、サービスと同じネットワークで動かす。
+      # migrate --check は DB を読むだけで、適用していないマイグレーションがあれば失敗する
+      - name: API の利用者で DB に接続できることを確かめる
+        run: |
+          ecspresso run --config backend/ecspresso/api/stg/ecspresso.yml --skip-task-definition \
+            --overrides '{"containerOverrides":[{"name":"app","command":["python","manage.py","migrate","--check"]}]}'
 
       # ECR のライフサイクルポリシーは、deployed- のタグのイメージを、ほかのイメージとは別に数個残す。
       # 同じイメージにタグを足すだけなので、イメージを push し直さない

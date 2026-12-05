@@ -5,7 +5,7 @@ variable "name" {
 
 variable "keep_image_count" {
   type        = number
-  description = "新しいほうから残すイメージの数。これより古いものはライフサイクルポリシーで消える。動いているタスクのイメージと、戻す先のイメージが残る数にする"
+  description = "デプロイしたイメージとは別に、新しいほうから残すイメージの数（タグのないイメージを含む）。これより古いものはライフサイクルポリシーで消える"
 }
 
 variable "keep_deployed_image_count" {

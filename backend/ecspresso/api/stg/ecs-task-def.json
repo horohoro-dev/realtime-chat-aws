@@ -68,7 +68,7 @@
     }
   ],
   "cpu": "256",
-  "executionRoleArn": "{{ ssm `/realtime-chat/stg/ecspresso/task-execution-role-arn` }}",
+  "executionRoleArn": "{{ ssm `/realtime-chat/stg/ecspresso/task-execution-role-arn-api` }}",
   "family": "rc-api-stg",
   "memory": "512",
   "networkMode": "awsvpc",

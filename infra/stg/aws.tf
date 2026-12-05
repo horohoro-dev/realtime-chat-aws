@@ -10,10 +10,12 @@ module "iam_role" {
   hcp_project      = local.hcp_project
   hcp_workspace    = local.hcp_workspace
   ecs = {
-    task_secret_arns    = [module.rds.master_user_secret_arn, module.secrets_manager.arn_django_secret_key]
-    ecr_repository_arns = [module.ecr.arn_backend]
-    log_group_arns      = [module.cloudwatch_log_group.arn_ecs_api, module.cloudwatch_log_group.arn_ecs_db_migrator]
-    api_db_users        = [{ resource_id = module.rds.resource_id, username = local.rds.app_username }]
+    ecr_repository_arns          = [module.ecr.arn_backend]
+    api_task_secret_arns         = [module.secrets_manager.arn_django_secret_key]
+    api_log_group_arns           = [module.cloudwatch_log_group.arn_ecs_api]
+    db_migrator_task_secret_arns = [module.rds.master_user_secret_arn, module.secrets_manager.arn_django_secret_key]
+    db_migrator_log_group_arns   = [module.cloudwatch_log_group.arn_ecs_db_migrator]
+    api_db_users                 = [{ resource_id = module.rds.resource_id, username = local.rds.app_username }]
   }
   github_deploy = {
     repository                 = local.github_repository
@@ -26,8 +28,9 @@ module "iam_role" {
     ecs_cluster_arn            = module.ecs.cluster_arn
     ecs_cluster_name           = module.ecs.cluster_name
     ecs_service_names          = [local.ecs.service_name_api]
-    ecs_run_task_families      = [local.ecs.task_family_db_migrator]
-    log_group_arns             = [module.cloudwatch_log_group.arn_ecs_db_migrator]
+    # API のタスク定義は、デプロイの後に DB への接続を確かめる1回だけのタスクで使う
+    ecs_run_task_families = [local.ecs.task_family_db_migrator, local.ecs.task_family_api]
+    log_group_arns        = [module.cloudwatch_log_group.arn_ecs_db_migrator, module.cloudwatch_log_group.arn_ecs_api]
   }
 }
 
@@ -162,19 +165,20 @@ module "parameter_store" {
   source = "../modules/aws/parameter_store"
   env    = local.env
   ecspresso = {
-    "ecr-repository-url-backend"   = module.ecr.repository_url_backend
-    "private-subnet-id-1a"         = module.subnet.id_private_1a
-    "private-subnet-id-1c"         = module.subnet.id_private_1c
-    "sg-id-api"                    = module.security_group.api_id
-    "sg-id-db-migrator"            = module.security_group.db_migrator_id
-    "tg-arn-api"                   = module.alb.target_group_arn_api
-    "task-execution-role-arn"      = module.iam_role.role_arn_ecs_task_execution
-    "task-role-arn-api"            = module.iam_role.role_arn_ecs_task_api
-    "db-host"                      = module.rds.address
-    "db-port"                      = tostring(module.rds.port)
-    "db-name"                      = module.rds.db_name
-    "db-app-user"                  = local.rds.app_username
-    "db-master-user-secret-arn"    = module.rds.master_user_secret_arn
-    "django-secret-key-secret-arn" = module.secrets_manager.arn_django_secret_key
+    "ecr-repository-url-backend"          = module.ecr.repository_url_backend
+    "private-subnet-id-1a"                = module.subnet.id_private_1a
+    "private-subnet-id-1c"                = module.subnet.id_private_1c
+    "sg-id-api"                           = module.security_group.api_id
+    "sg-id-db-migrator"                   = module.security_group.db_migrator_id
+    "tg-arn-api"                          = module.alb.target_group_arn_api
+    "task-execution-role-arn-api"         = module.iam_role.role_arn_ecs_task_execution
+    "task-execution-role-arn-db-migrator" = module.iam_role.role_arn_ecs_task_execution_db_migrator
+    "task-role-arn-api"                   = module.iam_role.role_arn_ecs_task_api
+    "db-host"                             = module.rds.address
+    "db-port"                             = tostring(module.rds.port)
+    "db-name"                             = module.rds.db_name
+    "db-app-user"                         = local.rds.app_username
+    "db-master-user-secret-arn"           = module.rds.master_user_secret_arn
+    "django-secret-key-secret-arn"        = module.secrets_manager.arn_django_secret_key
   }
 }
