@@ -148,6 +148,7 @@ Route 53 → CloudFront ＋ WAF
 - lint、型検査、テスト、ビルドを Matrix で並列に動かす
 - terraform fmt、tflint、Trivy（設定の検査）
 - Trivy の結果を Actions の Artifact に残す
+- ワークフローを変えた PR で、pinact でアクションが SHA で固定され、版のコメントがその SHA と合っているかを確かめる
 - コンテナイメージと Lambda のビルド、ECR への登録、stg への自動デプロイ、prd への承認付きのデプロイ
 
 方針（決定）：Terraform の plan と apply は、GitHub Actions ではなく HCP Terraform の VCS 連携で動かします。develop 向けの PR で stg の plan、develop へのマージで stg の plan、承認、apply を動かします。main 向けの PR で prd の plan、main へのマージで prd の plan、承認、apply を動かします。ワークスペースの設定と認証は [Terraform の CI/CD](cicd/terraform.md) に、この形を選んだ理由は [ADR-0003](../adr/0003-terraform-hcp-terraform.md) にあります。

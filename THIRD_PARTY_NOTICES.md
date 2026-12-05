@@ -17,3 +17,4 @@
   - `scripts/modern-screenshot.umd.js` は、npm の modern-screenshot 4.7.0 の `dist/index.js` そのものです。ライセンスの全文は `scripts/modern-screenshot.LICENSE` にあります。
   - `reference/ios.md` と `reference/android.md` は、impeccable の上流が platform-design-skills をもとに書き直したものです。ライセンスの全文は `reference/platform-design-skills.LICENSE` にあります。
 - [kayac/ecspresso](https://github.com/kayac/ecspresso)（MIT、KAYAC Inc.）は CI とデプロイでコマンドとして使い、ファイルはこのリポジトリに含めていません。
+- [suzuki-shunsuke/pinact](https://github.com/suzuki-shunsuke/pinact)（MIT、Shunsuke Suzuki）は CI でコマンドとして使い、ファイルはこのリポジトリに含めていません。
