@@ -26,8 +26,9 @@ class MemberSerializer(serializers.ModelSerializer):
 
     def validate(self, attrs):
         username = attrs.pop("username")
-        # 無効にされた利用者はログインできないので、いない利用者と同じに扱う
-        user = User.objects.filter(username=username, is_active=True).first()
+        # 無効にされた利用者はログインできないので、いない利用者と同じに扱う。
+        # 利用者名を決めていない利用者の username は仮の値なので、探せないようにする
+        user = User.objects.filter(username=username, is_active=True, username_chosen=True).first()
         if user is None:
             raise serializers.ValidationError({"username": ["この利用者名の利用者はいません。"]})
         if Membership.objects.filter(room=self.context["room"], user=user).exists():

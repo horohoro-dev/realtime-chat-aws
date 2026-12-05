@@ -1,14 +1,21 @@
+import { LogOut } from "lucide-react";
 import type { ReactNode } from "react";
 import { Outlet, useLocation } from "react-router";
-import { useMe } from "../api/queries/me.ts";
+import { useLogout, useMe } from "../api/queries/me.ts";
+import type { components } from "../api/schema.d.ts";
 import { LinkRouterProvider } from "../components/LinkRouterProvider.tsx";
 import { Alert } from "../components/ui/Alert.tsx";
 import { Avatar } from "../components/ui/Avatar.tsx";
+import { Button } from "../components/ui/Button.tsx";
 import { Link } from "../components/ui/Link.tsx";
 import { RoomMark } from "../components/ui/RoomMark.tsx";
+import { UsernamePage } from "../pages/UsernamePage.tsx";
 
+type Me = components["schemas"]["Me"];
+
+// ログインの入口。バックエンドが、環境に合ったログインの画面に飛ばす
 function loginUrl(next: string) {
-  return `/api/auth/login/?next=${encodeURIComponent(next)}`;
+  return `/api/login/?next=${encodeURIComponent(next)}`;
 }
 
 function CenteredPanel({ children }: { children: ReactNode }) {
@@ -45,7 +52,36 @@ function SignedOut() {
   );
 }
 
-function AppBar({ username }: { username: string | undefined }) {
+function LogoutButton() {
+  const logout = useLogout();
+
+  function handlePress() {
+    logout.mutate();
+  }
+
+  return (
+    <div className="flex shrink-0 items-center gap-2">
+      {logout.isError ? (
+        <p role="alert" className="text-xs text-white">
+          ログアウトできませんでした
+        </p>
+      ) : null}
+      <Button
+        variant="onDark"
+        size="sm"
+        isPending={logout.isPending || logout.isSuccess}
+        onPress={handlePress}
+      >
+        <LogOut aria-hidden="true" className="size-4" />
+        ログアウト
+      </Button>
+    </div>
+  );
+}
+
+// me が undefined なら読み込み中か失敗、null なら未ログイン。username が null なら利用者名を決める前
+function AppBar({ me }: { me: Me | null | undefined }) {
+  const username = me?.username ?? null;
   return (
     <div className="bg-kachi flex h-12 shrink-0 items-center justify-between gap-4 px-4 py-2 text-white">
       <h1 className="text-[0.9375rem] font-bold tracking-wide">
@@ -54,13 +90,18 @@ function AppBar({ username }: { username: string | undefined }) {
           チャット
         </Link>
       </h1>
-      {username === undefined ? null : (
-        <p className="flex min-w-0 items-center gap-2 text-sm text-white/85">
-          <Avatar username={username} size="sm" />
-          <span className="sr-only min-w-0 sm:not-sr-only">
-            <span className="block truncate">{username} でログイン中</span>
-          </span>
-        </p>
+      {me === undefined || me === null ? null : (
+        <div className="flex min-w-0 items-center gap-3">
+          {username === null ? null : (
+            <p className="flex min-w-0 items-center gap-2 text-sm text-white/85">
+              <Avatar username={username} size="sm" />
+              <span className="sr-only min-w-0 sm:not-sr-only">
+                <span className="block truncate">{username} でログイン中</span>
+              </span>
+            </p>
+          )}
+          <LogoutButton />
+        </div>
       )}
     </div>
   );
@@ -91,12 +132,15 @@ function Workspace() {
   if (me.data === null) {
     return <SignedOut />;
   }
+  if (me.data.username === null) {
+    return <UsernamePage />;
+  }
   return <Outlet context={me.data} />;
 }
 
 function SignedInBar() {
   const me = useMe();
-  return <AppBar username={me.data?.username} />;
+  return <AppBar me={me.data} />;
 }
 
 export function RootLayout() {

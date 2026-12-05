@@ -13,7 +13,7 @@ describe("ログインの確認", () => {
     const link = await screen.findByRole("link", { name: "ログインする" });
     expect(link).toHaveAttribute(
       "href",
-      `/api/auth/login/?next=${encodeURIComponent("/rooms/new?from=top#form")}`,
+      `/api/login/?next=${encodeURIComponent("/rooms/new?from=top#form")}`,
     );
     expect(screen.getByRole("status")).toContainElement(link);
     expect(screen.queryByRole("heading", { level: 2 })).not.toBeInTheDocument();
@@ -26,6 +26,15 @@ describe("ログインの確認", () => {
 
     expect(await screen.findByText("alice でログイン中")).toBeInTheDocument();
     expect(screen.getByRole("heading", { level: 2 })).toHaveTextContent("新しいルーム");
+  });
+
+  it("未ログインなら、ログアウトのボタンを出さない", async () => {
+    server.use(http.get("/api/me/", () => new HttpResponse(null, { status: 403 })));
+
+    renderRoute("/");
+
+    await screen.findByRole("link", { name: "ログインする" });
+    expect(screen.queryByRole("button", { name: "ログアウト" })).not.toBeInTheDocument();
   });
 
   it("403 以外の失敗なら、エラーの Alert を出す", async () => {

@@ -146,7 +146,7 @@ describe("ルームの一覧", () => {
 
     expect(await screen.findByRole("link", { name: "ログインする" })).toHaveAttribute(
       "href",
-      `/api/auth/login/?next=${encodeURIComponent("/")}`,
+      `/api/login/?next=${encodeURIComponent("/")}`,
     );
     expect(screen.queryByRole("heading", { level: 2 })).not.toBeInTheDocument();
     expect(receiveMe).toHaveBeenCalledTimes(2);

@@ -18,6 +18,14 @@ REQUIRED_ENV = {
     "DATABASE_URL": "postgres://app:password@db.example.com:5432/chat",
 }
 
+COGNITO_ENV = {
+    "APP_ORIGIN": "https://example.com/",
+    "COGNITO_ISSUER": "https://cognito-idp.ap-northeast-1.amazonaws.com/ap-northeast-1_test",
+    "COGNITO_DOMAIN_URL": "https://auth.example.com/",
+    "COGNITO_CLIENT_ID": "test-client-id",
+    "COGNITO_CLIENT_SECRET": "test-client-secret",
+}
+
 DB_PARTS_ENV = {
     "DB_HOST": "db.example.com",
     "DB_NAME": "chat",
@@ -45,6 +53,7 @@ def load_deployed(monkeypatch: pytest.MonkeyPatch) -> Callable[..., ModuleType]:
     def load(**env: str) -> ModuleType:
         for name in [
             *REQUIRED_ENV,
+            *COGNITO_ENV,
             *DB_PARTS_ENV,
             *IAM_AUTH_ENV,
             "DB_PORT",
@@ -74,6 +83,33 @@ def test_reads_values_from_env(load_deployed):
     assert settings.DATABASES["default"]["CONN_MAX_AGE"] == 60
     assert settings.DATABASES["default"]["CONN_HEALTH_CHECKS"] is True
     assert settings.DATABASES["default"]["OPTIONS"]["sslmode"] == "require"
+
+
+def test_reads_cognito_settings_from_env(load_deployed):
+    settings = load_deployed(**REQUIRED_ENV, **COGNITO_ENV)
+
+    assert settings.DEV_LOGIN_ENABLED is False
+    assert settings.COGNITO == {
+        "APP_ORIGIN": "https://example.com",
+        "ISSUER": "https://cognito-idp.ap-northeast-1.amazonaws.com/ap-northeast-1_test",
+        "DOMAIN_URL": "https://auth.example.com",
+        "CLIENT_ID": "test-client-id",
+        "CLIENT_SECRET": "test-client-secret",
+    }
+
+
+def test_cognito_settings_are_none_without_cognito_env(load_deployed):
+    settings = load_deployed(**REQUIRED_ENV)
+
+    assert settings.COGNITO is None
+
+
+@pytest.mark.parametrize("missing", list(COGNITO_ENV))
+def test_partial_cognito_env_fails(load_deployed, missing):
+    env = {name: value for name, value in COGNITO_ENV.items() if name != missing}
+
+    with pytest.raises(ImproperlyConfigured, match=missing):
+        load_deployed(**REQUIRED_ENV, **env)
 
 
 def test_csrf_trusted_origins_is_optional(load_deployed):

@@ -17,10 +17,11 @@
 5. `frontend/` で `make dev` を実行します。
    - Vite の開発サーバーは、`/api` へのリクエストを `http://localhost:8000` に転送します（`server.proxy`）。stg と prd と同じく、フロントエンドと API を同じオリジンから配信する形にして、セッション Cookie と CSRF トークンをそのまま使うためです。
    - 転送のときに `Host` のヘッダーを書き換えません（`changeOrigin: false`）。Django の CSRF の検査は、POST の `Origin` と `Host` が同じオリジンかを見るので、書き換えると 403 になります。
-6. ログインの方法は、stg 環境の Cognito ができるまでと、できたあとで変わります。
-   - stg 環境ができるまで：手元だけで使う仮のログインを使います。仮のログインと管理画面は、AWS の環境の設定（`config.settings.deployed`）にはありません。`make -C backend createsuperuser` か管理画面（`/admin/`）で利用者を作り、`/api/auth/login/` でログインします。ログインすると `/api/me/` に移り、ログイン中の利用者が JSON で表示されます。詳しくは [Step 1 の設計](../design/step1-app.md)の2章にあります。
-   - stg 環境ができたあと：IAM Identity Center で stg アカウントにログインし（`aws sso login`）、stg のユーザープールのアプリクライアント `local` のクライアントシークレットを Secrets Manager から取得して、`backend/.env` に書きます。`backend/.env` は `.gitignore` に入れてあり、コミットしません。
-   - `backend/.env` には `KEY=VALUE` の形で、`OIDC_ISSUER`、`OIDC_CLIENT_ID`（アプリクライアント `local` の ID）、`OIDC_CLIENT_SECRET`、`COGNITO_DOMAIN`、`COGNITO_USER_POOL_ID` を書きます。`config/settings/local.py` が起動時に読みます。同じ名前の環境変数があれば、そちらを使います。
+6. 手元では、Cognito を使わずに仮のログインを使います。仮のログインと管理画面は、AWS の環境の設定（`config.settings.deployed`）にはありません。
+   - `make -C backend createsuperuser` か管理画面（`/admin/`）で利用者を作ります。
+   - 画面のログインのボタンは `/api/login/` に飛び、バックエンドが仮のログイン（`/api/auth/login/`）に飛ばします。ログインすると、元の画面に戻ります。
+   - ログアウトのボタンを押すと、セッションが終わって画面のトップに戻ります。
+   - stg と prd のログイン（Cognito）の流れは、[構成の全体像](../design/architecture.md)の 3.7章にあります。
 7. 検査とテストは、リポジトリ直下の `make lint` と `make test` で動かします。CI と同じコマンドです。
 8. E2E テスト（Playwright）は、リポジトリ直下の `make e2e` で動かします。2人の利用者が別々のブラウザのコンテキストでログインし、同じルームでメッセージを送り合うことを確かめます。
    1. 初回は `frontend/` で `pnpm exec playwright install chromium` を実行してブラウザを入れます。

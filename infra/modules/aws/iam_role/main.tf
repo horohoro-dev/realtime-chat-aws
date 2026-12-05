@@ -61,6 +61,26 @@ resource "aws_iam_role_policy_attachment" "hcp_terraform_plan" {
   policy_arn = each.value
 }
 
+# 同じ値は、値を作るリソースの属性として state にも入っている。plan は state を読めるので、
+# この権限で plan が読める値は増えない
+resource "aws_iam_role_policy" "hcp_terraform_plan_secrets" {
+  count = length(var.hcp_plan_readable_secret_arns) > 0 ? 1 : 0
+
+  name = "read-terraform-managed-secrets"
+  role = aws_iam_role.hcp_terraform_plan.id
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [
+      {
+        Sid      = "ReadTerraformManagedSecrets"
+        Effect   = "Allow"
+        Action   = "secretsmanager:GetSecretValue"
+        Resource = var.hcp_plan_readable_secret_arns
+      }
+    ]
+  })
+}
+
 /************************************************************
 hcp-terraform-apply
 ************************************************************/
@@ -362,7 +382,7 @@ resource "aws_iam_role_policy" "ecs_task_api_db_connect" {
 /************************************************************
 GitHub Actions のデプロイ用のロール
 ************************************************************/
-# アプリのデプロイ（イメージの push、ecspresso での ECS の更新）にだけ使う。
+# アプリのデプロイ（イメージの push、ecspresso での ECS の更新、画面のファイルの S3 への配置と CloudFront のキャッシュの削除）にだけ使う。
 # Terraform の apply は HCP Terraform のロールで行い、このロールには Terraform の権限を付けない。
 # タスク定義に渡す ECS のロール（上の ECS のタスクの実行ロールと API のタスクロール）が要るので、github_deploy を渡すときは ecs も渡す
 
@@ -436,6 +456,13 @@ resource "aws_iam_role_policy" "github_deploy" {
         Effect   = "Allow"
         Action   = ["ssm:GetParameter", "ssm:GetParameters", "ssm:PutParameter"]
         Resource = "${format(local.github_deploy_arn_prefix, "ssm")}:parameter${var.github_deploy.image_tag_parameter_name}"
+      },
+      # 次のデプロイは、サービスのイメージのタグがこの値と違えば、DB への接続の確認を含めてすべての手順を動かす
+      {
+        Sid      = "VerifiedImageTagParameter"
+        Effect   = "Allow"
+        Action   = ["ssm:GetParameter", "ssm:PutParameter"]
+        Resource = "${format(local.github_deploy_arn_prefix, "ssm")}:parameter${var.github_deploy.verified_image_tag_parameter_name}"
       },
       {
         Sid      = "EcspressoParameters"
@@ -539,6 +566,38 @@ resource "aws_iam_role_policy" "github_deploy" {
         Effect   = "Allow"
         Action   = ["logs:GetLogEvents", "logs:FilterLogEvents"]
         Resource = [for arn in var.github_deploy.log_group_arns : "${trimsuffix(arn, ":*")}:*"]
+      },
+      {
+        Sid      = "FrontendParameters"
+        Effect   = "Allow"
+        Action   = ["ssm:GetParameter", "ssm:GetParameters"]
+        Resource = "${format(local.github_deploy_arn_prefix, "ssm")}:parameter${var.github_deploy.frontend_parameter_prefix}/*"
+      },
+      # 配置し終えた commit。次のデプロイは、この commit からの差分で画面を配置し直すかを決める
+      {
+        Sid      = "FrontendDeployedCommitParameter"
+        Effect   = "Allow"
+        Action   = "ssm:PutParameter"
+        Resource = "${format(local.github_deploy_arn_prefix, "ssm")}:parameter${var.github_deploy.frontend_parameter_prefix}/deployed-commit"
+      },
+      # aws s3 sync は、一覧で差分を見て、変わったファイルを置き、なくなったファイルを消す
+      {
+        Sid      = "FrontendBucketList"
+        Effect   = "Allow"
+        Action   = "s3:ListBucket"
+        Resource = var.github_deploy.frontend_bucket_arn
+      },
+      {
+        Sid      = "FrontendObjects"
+        Effect   = "Allow"
+        Action   = ["s3:PutObject", "s3:DeleteObject"]
+        Resource = "${var.github_deploy.frontend_bucket_arn}/*"
+      },
+      {
+        Sid      = "CloudFrontInvalidation"
+        Effect   = "Allow"
+        Action   = ["cloudfront:CreateInvalidation", "cloudfront:GetInvalidation"]
+        Resource = var.github_deploy.cloudfront_distribution_arn
       },
     ]
   })

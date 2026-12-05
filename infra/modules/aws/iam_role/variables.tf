@@ -16,6 +16,14 @@ variable "hcp_workspace" {
   type = string
 }
 
+# plan のロールが値を読める Secrets Manager のシークレット。
+# Terraform が secret_string で値を書くシークレットは、plan の refresh で GetSecretValue を呼ぶ。
+# ReadOnlyAccess にはこの権限がないので、ここで足す
+variable "hcp_plan_readable_secret_arns" {
+  type    = list(string)
+  default = []
+}
+
 # null のときは、GitHub Actions の OIDC プロバイダーとデプロイ用のロールを作らない
 variable "github_deploy" {
   type = object({
@@ -28,6 +36,8 @@ variable "github_deploy" {
     ecr_repository_arn = string
     # デプロイで使うイメージのタグを書き込む Parameter Store の名前（/ から始まる）
     image_tag_parameter_name = string
+    # デプロイの後に DB への接続を確かめ終えたイメージのタグを書き込む Parameter Store の名前（/ から始まる）
+    verified_image_tag_parameter_name = string
     # ecspresso が読む値を置いた Parameter Store のパス（/ から始まる）
     ecspresso_parameter_prefix = string
     ecs_cluster_arn            = string
@@ -38,6 +48,11 @@ variable "github_deploy" {
     ecs_run_task_families = list(string)
     # 1回だけのタスクのログを読むロググループ
     log_group_arns = list(string)
+    # 画面のファイルを置く S3 のバケットと、キャッシュを消せる CloudFront のディストリビューション
+    frontend_bucket_arn         = string
+    cloudfront_distribution_arn = string
+    # フロントエンドのデプロイが読む値を置いた Parameter Store のパス（/ から始まる）
+    frontend_parameter_prefix = string
   })
   default = null
 
