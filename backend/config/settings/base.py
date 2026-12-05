@@ -74,6 +74,10 @@ AUTH_USER_MODEL = "accounts.User"
 # /api/auth/login/ に next を付けずにログインしたときの遷移先
 LOGIN_REDIRECT_URL = "/api/me/"
 
+# Cognito（OIDC）のログインの設定。DEV_LOGIN_ENABLED が False のとき、/api/login/ が使う。
+# キーは apps.accounts.oidc.CognitoSettings の項目と同じ
+COGNITO: dict[str, str] | None = None
+
 REST_FRAMEWORK = {
     "DEFAULT_SCHEMA_CLASS": "drf_spectacular.openapi.AutoSchema",
     "DEFAULT_RENDERER_CLASSES": ["rest_framework.renderers.JSONRenderer"],

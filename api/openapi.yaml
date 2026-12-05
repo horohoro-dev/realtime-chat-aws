@@ -3,6 +3,25 @@ info:
   title: realtime-chat-aws API
   version: 1.0.0
 paths:
+  /api/logout/:
+    post:
+      operationId: logout_create
+      description: |-
+        Django のセッションを終え、画面が次に移る URL を返す。
+
+        Cognito を使う環境では、Cognito のセッションも終える Cognito のログアウトの URL を返す。
+      tags:
+      - logout
+      security:
+      - cookieAuth: []
+      - {}
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Logout'
+          description: ''
   /api/me/:
     get:
       operationId: me_retrieve
@@ -15,8 +34,33 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/User'
+                $ref: '#/components/schemas/Me'
           description: ''
+  /api/me/username/:
+    post:
+      operationId: me_username_create
+      description: Cognito で初めてログインした利用者が、利用者名を1回だけ決める。
+      tags:
+      - me
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UsernameRequest'
+        required: true
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Me'
+          description: ''
+        '400':
+          description: 利用者名が決まりに合わないか、ほかの人が使っている
+        '409':
+          description: 利用者名はもう決まっている
   /api/rooms/:
     get:
       operationId: rooms_list
@@ -168,6 +212,27 @@ paths:
           description: ''
 components:
   schemas:
+    Logout:
+      type: object
+      properties:
+        next_url:
+          type: string
+          readOnly: true
+      required:
+      - next_url
+    Me:
+      type: object
+      properties:
+        id:
+          type: integer
+          readOnly: true
+        username:
+          type: string
+          nullable: true
+          readOnly: true
+      required:
+      - id
+      - username
     Member:
       type: object
       properties:
@@ -266,6 +331,19 @@ components:
           description: この項目は必須です。半角アルファベット、半角数字、@/./+/-/_ で150文字以下にしてください。
       required:
       - id
+      - username
+    UsernameRequest:
+      type: object
+      description: 使える文字、長さ、重複の検査は、User.username のフィールドの決まりに従う。
+      properties:
+        username:
+          type: string
+          minLength: 1
+          title: ユーザー名
+          description: この項目は必須です。半角アルファベット、半角数字、@/./+/-/_ で150文字以下にしてください。
+          pattern: ^[\w.@+-]+$
+          maxLength: 150
+      required:
       - username
   securitySchemes:
     cookieAuth:

@@ -80,3 +80,18 @@ it("2人の利用者が同じルームでメッセージを送り合える", asy
     await bobContext.close();
   }
 });
+
+it("ログアウトすると、画面のトップに戻り、ログインが必要になる", async ({ browser }) => {
+  const context = await browser.newContext();
+  try {
+    const page = await openLoggedInPage(context, e2eUsers.alice);
+
+    await page.getByRole("button", { name: "ログアウト" }).click();
+
+    await expect(page.getByRole("link", { name: "ログインする" })).toBeVisible();
+    await expect(page).toHaveURL(/\/$/);
+    await expect(page.getByText(`${e2eUsers.alice} でログイン中`)).toBeHidden();
+  } finally {
+    await context.close();
+  }
+});

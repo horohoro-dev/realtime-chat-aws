@@ -12,6 +12,13 @@
 
 任意の環境変数：
 - CSRF_TRUSTED_ORIGINS：カンマ区切りのオリジン（例：https://example.com）
+- Cognito（OIDC）のログイン。API では必須。リクエストを受けないマイグレーションのタスクでは省く。
+  1つでも渡すときは、すべて渡す
+  - APP_ORIGIN：画面のオリジン（例：https://example.com）。ログインとログアウトの後の戻り先になる
+  - COGNITO_ISSUER：ID トークンの発行者
+    （https://cognito-idp.<リージョン>.amazonaws.com/<プールの ID>）
+  - COGNITO_DOMAIN_URL：マネージドログインの URL（例：https://auth.example.com）
+  - COGNITO_CLIENT_ID、COGNITO_CLIENT_SECRET：アプリのクライアントの ID とシークレット
 
 DB への接続は、どちらの渡し方でも TLS を必須にする（sslmode は require 以上）。
 """
@@ -54,6 +61,28 @@ SECRET_KEY = _require_env("SECRET_KEY")
 ALLOWED_HOSTS = _require_env_list("ALLOWED_HOSTS")
 
 CSRF_TRUSTED_ORIGINS = _split_comma(os.environ.get("CSRF_TRUSTED_ORIGINS", ""))
+
+# settings.COGNITO のキーと、値を読む環境変数。URL の末尾の / は除く
+_COGNITO_ENV = {
+    "APP_ORIGIN": ("APP_ORIGIN", True),
+    "ISSUER": ("COGNITO_ISSUER", True),
+    "DOMAIN_URL": ("COGNITO_DOMAIN_URL", True),
+    "CLIENT_ID": ("COGNITO_CLIENT_ID", False),
+    "CLIENT_SECRET": ("COGNITO_CLIENT_SECRET", False),
+}
+
+
+def _cognito_config() -> dict[str, str] | None:
+    if not any(os.environ.get(name, "").strip() for name, _ in _COGNITO_ENV.values()):
+        return None
+    config = {}
+    for key, (name, is_url) in _COGNITO_ENV.items():
+        value = _require_env(name)
+        config[key] = value.rstrip("/") if is_url else value
+    return config
+
+
+COGNITO = _cognito_config()
 
 _TLS_SSLMODES = {"require", "verify-ca", "verify-full"}
 
