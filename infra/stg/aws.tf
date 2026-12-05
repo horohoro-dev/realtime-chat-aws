@@ -13,6 +13,7 @@ module "iam_role" {
     task_secret_arns    = [module.rds.master_user_secret_arn, module.secrets_manager.arn_django_secret_key]
     ecr_repository_arns = [module.ecr.arn_backend]
     log_group_arns      = [module.cloudwatch_log_group.arn_ecs_api, module.cloudwatch_log_group.arn_ecs_db_migrator]
+    api_db_users        = [{ resource_id = module.rds.resource_id, username = local.rds.app_username }]
   }
   github_deploy = {
     repository                 = local.github_repository
@@ -125,9 +126,10 @@ module "rds" {
 }
 
 module "ecr" {
-  source           = "../modules/aws/ecr"
-  env              = local.env
-  keep_image_count = local.ecr.keep_image_count
+  source                    = "../modules/aws/ecr"
+  env                       = local.env
+  keep_image_count          = local.ecr.keep_image_count
+  keep_deployed_image_count = local.ecr.keep_deployed_image_count
 }
 
 module "alb" {
@@ -171,6 +173,7 @@ module "parameter_store" {
     "db-host"                      = module.rds.address
     "db-port"                      = tostring(module.rds.port)
     "db-name"                      = module.rds.db_name
+    "db-app-user"                  = local.rds.app_username
     "db-master-user-secret-arn"    = module.rds.master_user_secret_arn
     "django-secret-key-secret-arn" = module.secrets_manager.arn_django_secret_key
   }

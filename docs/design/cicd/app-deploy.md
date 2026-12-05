@@ -13,11 +13,11 @@
 
 | モジュール | 作るもの |
 |---|---|
-| `ecr`（中身は `ecr_unit`） | ECR のリポジトリとライフサイクルポリシー。リポジトリ1つ分の設定を `ecr_unit` にまとめ、`ecr` がアプリごとに呼ぶ。タグのないイメージは1日で消し、ほかは新しいほうから環境ごとの数（stg は5個）を残す |
+| `ecr`（中身は `ecr_unit`） | ECR のリポジトリとライフサイクルポリシー。リポジトリ1つ分の設定を `ecr_unit` にまとめ、`ecr` がアプリごとに呼ぶ。タグのないイメージは1日で消す。デプロイが成功したイメージ（`deployed-` のタグ）は新しいほうから環境ごとの数（stg は3個）を残し、ほかは新しいほうから環境ごとの数（stg は5個）を残す。デプロイしたイメージは、新しいイメージを何度 push しても消えない |
 | `alb` | ALB、ターゲットグループ、リスナー |
 | `ecs` | ECS のクラスター（キャパシティプロバイダー、ECS Exec のログ、Container Insights） |
 | `security_group` | ALB、API のタスク、マイグレーションのタスク、RDS の SG |
-| `iam_role` | タスクの実行ロール、API のタスクロール、デプロイ用のロール |
+| `iam_role` | タスクの実行ロール、API のタスクロール（ECS Exec と、DB への IAM 認証の接続）、デプロイ用のロール |
 | `cloudwatch_log_group` | タスクのロググループ |
 | `secrets_manager` | Django の `SECRET_KEY` のシークレット |
 | `parameter_store` | ecspresso が読む値（`/realtime-chat/<env>/ecspresso/*`） |
@@ -39,9 +39,20 @@ ecspresso の定義は、デプロイするイメージを作るアプリのフ�
 | フォルダ | 使い方 | 中身 |
 |---|---|---|
 | `backend/ecspresso/api/stg/` | `ecspresso deploy` | API のサービス `rc-api-stg`。stg は FARGATE_SPOT、タスク数 1、ECS Exec を有効にする。FARGATE_SPOT はタスクを止める2分前に SIGTERM を送るので、コンテナの `stopTimeout` を上限の120秒にして、処理中のリクエストを終える時間を取る |
-| `backend/ecspresso/db-migrator/stg/` | `ecspresso run` | タスク定義 `rc-db-migrator-stg`。`python manage.py migrate` を1回だけのタスクとして動かす。中断されないよう FARGATE で動かす |
+| `backend/ecspresso/db-migrator/stg/` | `ecspresso run` | タスク定義 `rc-db-migrator-stg`。`python manage.py migrate` と `python manage.py grant_app_db_user` を1回だけのタスクとして動かす。中断されないよう FARGATE で動かす |
 
-どちらも同じイメージを使います。DB の利用者名とパスワードは、RDS が管理するマスターのシークレットの JSON のキー（`username`、`password`）から、ECS が環境変数 `DB_USER`、`DB_PASSWORD` に入れます。Django の `SECRET_KEY` は、Terraform が作った Secrets Manager のシークレットから入れます。
+どちらも同じイメージを使います。Django の `SECRET_KEY` は、Terraform が作った Secrets Manager のシークレットから入れます。
+
+DB には、タスクごとに別の利用者で接続します。
+
+| タスク | DB の利用者 | 認証 | 権限 |
+|---|---|---|---|
+| マイグレーション | RDS のマスター | パスワード。RDS が管理するマスターのシークレットの JSON のキー（`username`、`password`）から、ECS が環境変数 `DB_USER`、`DB_PASSWORD` に入れる | テーブルの所有者 |
+| API | アプリ用の利用者（stg は `rc_app`。名前は `infra/<env>/variables.tf` の `rds.app_username`） | RDS の IAM 認証。接続するたびに、タスクロールの権限（`rds-db:connect`）で15分有効のトークンを作る。パスワードはない | `public` スキーマのテーブルの読み書き。テーブルの作成、変更、削除はできない |
+
+- RDS が管理するマスターのパスワードは、RDS が7日ごとに変えます。ECS がシークレットを環境変数に入れるのはタスクの起動のときだけなので、長く動く API のタスクがマスターのパスワードで接続すると、パスワードが変わった後の新しい接続が失敗します。そのため API は IAM 認証で接続し、パスワードを持ちません。マイグレーションのタスクは、デプロイのたびに起動して数分で終わります。
+- アプリ用の利用者は、マイグレーションのタスクが `grant_app_db_user` で作り、権限を付けます。何度動かしてもかまいません。利用者の名前は、Parameter Store の `db-app-user` から環境変数 `DB_APP_USER` に入れます。
+- API は、環境変数 `DB_IAM_AUTH=true` のとき、`apps.database.backends.iam_postgresql` の DB バックエンドで接続します（`backend/config/settings/deployed.py`）。
 
 ## 3. 流れ
 
@@ -49,12 +60,14 @@ develop への push で `.github/workflows/deploy-stg.yml` が動きます。対
 
 1. イメージをビルドし、commit の SHA の先頭12文字をタグにして ECR に push する。タグは書き換えられないので、同じ commit のイメージが ECR にあれば push しない
 2. タグを `/realtime-chat/stg/backend/image-tag` に書く
-3. `ecspresso run` でマイグレーションを動かし、終わるのを待つ。失敗したら、ここで止まる
+3. `ecspresso run` でマイグレーションとアプリ用の DB の利用者の権限付与を動かし、終わるのを待つ。失敗したら、ここで止まる
 4. `ecspresso deploy` でサービスを新しいタスク定義に更新し、安定するまで待つ。サービスがまだないときは、`ecspresso deploy` がサービスを作る
+5. デプロイしたイメージに `deployed-<タグ>` のタグを足す。同じイメージにタグを足すだけで、push し直さない。ECR のライフサイクルポリシーがこのタグのイメージを別に数個残すので、前の版に戻すときのイメージが消えない
 
 - デプロイは同時に1つだけ動きます。後から来たものは、前のものが終わるのを待ちます。
 - サービスはデプロイのサーキットブレーカーを有効にしているので、新しいタスクが起動しないときは前のタスク定義に戻ります。
 - マイグレーションが成功してサービスの更新が失敗したときは、DB だけが新しい状態になります。マイグレーションは、前の版のアプリでも動くように書きます。
+- タスク定義が新しい Parameter Store の値やロールの権限を使うときは、Terraform の apply を先に済ませます。値がないと、`ecspresso run` がタスク定義を作れずに止まります。apply の後に、Actions の画面から run を動かし直します。
 
 ## 4. デプロイ用のロール
 
@@ -63,7 +76,7 @@ develop への push で `.github/workflows/deploy-stg.yml` が動きます。対
 | 項目 | 内容 |
 |---|---|
 | 引き受けられるジョブ | `repo:horohoro-dev@<オーナーの ID>/realtime-chat-aws@<リポジトリの ID>:ref:refs/heads/develop`（完全一致）。GitHub の OIDC のトークンの `sub` には、名前のあとに数字の ID が付く。ID は `infra/stg/variables.tf` の locals に書く。ジョブに `environment` を付けると `sub` の形が変わり、引き受けられなくなる |
-| ECR | ログインと、バックエンドのリポジトリへの push |
+| ECR | ログインと、バックエンドのリポジトリへの push、デプロイしたイメージへのタグの追加 |
 | Parameter Store | イメージのタグの読み書きと、`/realtime-chat/<env>/ecspresso/*` の読み取り |
 | ECS | タスク定義の登録、stg のクラスターのサービスの作成と更新、更新が終わるまでの待機（サービスのデプロイの読み取り）、マイグレーションのタスクの実行 |
 | IAM | タスクの実行ロールとタスクロールの `iam:PassRole`（`ecs-tasks.amazonaws.com` に渡すときだけ） |

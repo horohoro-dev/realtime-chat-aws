@@ -74,7 +74,7 @@ APIのECSタスクロール（アプリがAWSを呼ぶときの権限）
 resource "aws_iam_role" "ecs_task_api" {
   count       = local.ecs_enabled ? 1 : 0
   name        = "rc-api-task-${var.env}"
-  description = "Task role for the API. Allows ECS Exec."
+  description = "Task role for the API. Allows ECS Exec and IAM authentication to the database."
   assume_role_policy = jsonencode({
     Version = "2012-10-17"
     Statement = [
@@ -105,6 +105,25 @@ resource "aws_iam_role_policy" "ecs_task_api_exec" {
           "ssmmessages:OpenDataChannel",
         ]
         Resource = "*"
+      }
+    ]
+  })
+}
+
+resource "aws_iam_role_policy" "ecs_task_api_db_connect" {
+  count = local.ecs_enabled && length(try(var.ecs.api_db_users, [])) > 0 ? 1 : 0
+  name  = "rds-iam-auth"
+  role  = aws_iam_role.ecs_task_api[0].id
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [
+      {
+        Effect = "Allow"
+        Action = "rds-db:connect"
+        Resource = [
+          for user in var.ecs.api_db_users :
+          "arn:aws:rds-db:${data.aws_region.current.region}:${data.aws_caller_identity.current.account_id}:dbuser:${user.resource_id}/${user.username}"
+        ]
       }
     ]
   })

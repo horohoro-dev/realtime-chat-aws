@@ -21,6 +21,8 @@ locals {
 
   ecr = {
     keep_image_count = 5
+    # デプロイが成功したイメージ。サービスを前の版に戻すときに使う
+    keep_deployed_image_count = 3
   }
 
   ecs = {
@@ -45,6 +47,8 @@ locals {
     performance_insights_retention_period = 7
     monitoring_interval                   = 60
     deletion_protection                   = true
+    # API が IAM 認証で接続する DB の利用者。マイグレーションのタスク（grant_app_db_user）が作る
+    app_username = "rc_app"
   }
 
   public_subnet_ids = {

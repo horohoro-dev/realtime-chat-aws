@@ -1,8 +1,10 @@
 # develop への push で、stg のバックエンドをデプロイする。
 # 1. イメージをビルドし、commit の SHA の先頭12文字をタグにして ECR に push する
 # 2. タグを Parameter Store（/realtime-chat/stg/backend/image-tag）に書く。ecspresso の定義はこの値を読む
-# 3. マイグレーションを1回だけのタスクとして動かす。失敗したら、サービスを更新せずに止める
+# 3. マイグレーションと、API が接続する DB の利用者の権限付与を、1回だけのタスクとして動かす。
+#    失敗したら、サービスを更新せずに止める
 # 4. ecspresso で ECS のサービスを更新し、安定するまで待つ
+# 5. デプロイしたイメージに deployed-<タグ> のタグを足す
 #
 # AWS には GitHub Actions の OIDC で、ロール github-deploy-stg を引き受けて入る。
 # ロールの ARN は、リポジトリの Secrets の AWS_DEPLOY_ROLE_ARN_STG に置く（値は infra/stg の output role_arn_github_deploy）。
@@ -89,9 +91,25 @@ jobs:
           echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
 
       # 終了コードが 0 でなければ ecspresso run が失敗し、後の手順は動かない
-      - name: マイグレーションを動かす
+      - name: マイグレーションと DB の利用者の権限付与を動かす
         run: ecspresso run --config backend/ecspresso/db-migrator/stg/ecspresso.yml
 
       # ecspresso deploy は、サービスがないときは作り、安定するまで待つ
       - name: サービスを更新する
         run: ecspresso deploy --config backend/ecspresso/api/stg/ecspresso.yml
+
+      # ECR のライフサイクルポリシーは、deployed- のタグのイメージを、ほかのイメージとは別に数個残す。
+      # 同じイメージにタグを足すだけなので、イメージを push し直さない
+      - name: デプロイしたイメージに deployed- のタグを付ける
+        run: |
+          tag="deployed-$IMAGE_TAG"
+          if aws ecr describe-images --repository-name "$ECR_REPOSITORY" \
+              --image-ids "imageTag=$tag" > /dev/null 2>&1; then
+            echo "タグ $tag はすでにあります"
+            exit 0
+          fi
+          image=$(aws ecr batch-get-image --repository-name "$ECR_REPOSITORY" \
+            --image-ids "imageTag=$IMAGE_TAG" --query 'images[0]' --output json)
+          aws ecr put-image --repository-name "$ECR_REPOSITORY" --image-tag "$tag" \
+            --image-manifest "$(jq -r .imageManifest <<< "$image")" \
+            --image-manifest-media-type "$(jq -r .imageManifestMediaType <<< "$image")" > /dev/null

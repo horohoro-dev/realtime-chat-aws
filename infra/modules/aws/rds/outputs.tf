@@ -19,3 +19,8 @@ output "db_name" {
 output "master_user_secret_arn" {
   value = aws_db_instance.main.master_user_secret[0].secret_arn
 }
+
+# IAM 認証の権限（rds-db:connect）の ARN に入る、インスタンスの ID（db-XXXX）
+output "resource_id" {
+  value = aws_db_instance.main.resource_id
+}

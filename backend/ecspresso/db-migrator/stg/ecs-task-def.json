@@ -2,10 +2,9 @@
   "containerDefinitions": [
     {
       "command": [
-        "python",
-        "manage.py",
-        "migrate",
-        "--noinput"
+        "sh",
+        "-c",
+        "python manage.py migrate --noinput && python manage.py grant_app_db_user"
       ],
       "cpu": 0,
       "environment": [
@@ -24,6 +23,10 @@
         {
           "name": "DB_NAME",
           "value": "{{ ssm `/realtime-chat/stg/ecspresso/db-name` }}"
+        },
+        {
+          "name": "DB_APP_USER",
+          "value": "{{ ssm `/realtime-chat/stg/ecspresso/db-app-user` }}"
         }
       ],
       "essential": true,
