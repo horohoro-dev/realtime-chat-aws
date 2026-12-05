@@ -164,12 +164,14 @@ resource "aws_iam_role_policy_attachment" "rds_monitoring" {
 }
 
 /************************************************************
-ECSのタスクの実行ロール（ECSがイメージの取得、ログの書き込み、シークレットの読み取りに使う）
+APIのECSタスクの実行ロール（ECSがイメージの取得、ログの書き込み、シークレットの読み取りに使う）
 ************************************************************/
+# マイグレーションのタスクは、RDS のマスターのシークレットを読める別の実行ロールを使う。
+# このロールにはマスターのシークレットを読ませない
 resource "aws_iam_role" "ecs_task_execution" {
   count       = local.ecs_enabled ? 1 : 0
   name        = "rc-ecs-task-execution-${var.env}"
-  description = "Allows ECS to pull images, write logs and read the task secrets."
+  description = "Execution role for the API. Allows ECS to pull images, write logs and read the API task secrets."
   assume_role_policy = jsonencode({
     Version = "2012-10-17"
     Statement = [
@@ -207,7 +209,7 @@ resource "aws_iam_role_policy" "ecs_task_execution_pull_and_log" {
         Sid      = "WriteLogs"
         Effect   = "Allow"
         Action   = ["logs:CreateLogStream", "logs:PutLogEvents"]
-        Resource = [for arn in var.ecs.log_group_arns : "${trimsuffix(arn, ":*")}:*"]
+        Resource = [for arn in var.ecs.api_log_group_arns : "${trimsuffix(arn, ":*")}:*"]
       },
     ]
   })
@@ -223,7 +225,73 @@ resource "aws_iam_role_policy" "ecs_task_execution_secrets" {
       {
         Effect   = "Allow"
         Action   = "secretsmanager:GetSecretValue"
-        Resource = var.ecs.task_secret_arns
+        Resource = var.ecs.api_task_secret_arns
+      }
+    ]
+  })
+}
+
+/************************************************************
+マイグレーションのECSタスクの実行ロール
+************************************************************/
+resource "aws_iam_role" "ecs_task_execution_db_migrator" {
+  count       = local.ecs_enabled ? 1 : 0
+  name        = "rc-db-migrator-task-execution-${var.env}"
+  description = "Execution role for the DB migrator. Allows ECS to pull images, write logs and read the migrator task secrets."
+  assume_role_policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [
+      {
+        Action    = "sts:AssumeRole"
+        Effect    = "Allow"
+        Principal = { Service = "ecs-tasks.amazonaws.com" }
+      }
+    ]
+  })
+}
+
+# ecr:GetAuthorizationToken は、リソースを指定できない
+#trivy:ignore:AWS-0057
+resource "aws_iam_role_policy" "ecs_task_execution_db_migrator_pull_and_log" {
+  count = local.ecs_enabled ? 1 : 0
+  name  = "pull-images-and-write-logs"
+  role  = aws_iam_role.ecs_task_execution_db_migrator[0].id
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [
+      {
+        Sid      = "EcrLogin"
+        Effect   = "Allow"
+        Action   = "ecr:GetAuthorizationToken"
+        Resource = "*"
+      },
+      {
+        Sid      = "PullImages"
+        Effect   = "Allow"
+        Action   = ["ecr:BatchCheckLayerAvailability", "ecr:BatchGetImage", "ecr:GetDownloadUrlForLayer"]
+        Resource = var.ecs.ecr_repository_arns
+      },
+      {
+        Sid      = "WriteLogs"
+        Effect   = "Allow"
+        Action   = ["logs:CreateLogStream", "logs:PutLogEvents"]
+        Resource = [for arn in var.ecs.db_migrator_log_group_arns : "${trimsuffix(arn, ":*")}:*"]
+      },
+    ]
+  })
+}
+
+resource "aws_iam_role_policy" "ecs_task_execution_db_migrator_secrets" {
+  count = local.ecs_enabled ? 1 : 0
+  name  = "read-task-secrets"
+  role  = aws_iam_role.ecs_task_execution_db_migrator[0].id
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [
+      {
+        Effect   = "Allow"
+        Action   = "secretsmanager:GetSecretValue"
+        Resource = var.ecs.db_migrator_task_secret_arns
       }
     ]
   })
@@ -454,10 +522,14 @@ resource "aws_iam_role_policy" "github_deploy" {
         Resource = "*"
       },
       {
-        Sid      = "PassTaskRoles"
-        Effect   = "Allow"
-        Action   = "iam:PassRole"
-        Resource = [aws_iam_role.ecs_task_execution[0].arn, aws_iam_role.ecs_task_api[0].arn]
+        Sid    = "PassTaskRoles"
+        Effect = "Allow"
+        Action = "iam:PassRole"
+        Resource = [
+          aws_iam_role.ecs_task_execution[0].arn,
+          aws_iam_role.ecs_task_execution_db_migrator[0].arn,
+          aws_iam_role.ecs_task_api[0].arn,
+        ]
         Condition = {
           StringEquals = { "iam:PassedToService" = "ecs-tasks.amazonaws.com" }
         }

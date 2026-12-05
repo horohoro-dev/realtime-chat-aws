@@ -21,13 +21,14 @@ locals {
 
   ecr = {
     keep_image_count = 5
-    # デプロイが成功したイメージ。サービスを前の版に戻すときに使う
-    keep_deployed_image_count = 3
+    # デプロイが成功したイメージ（deployed- のタグ）を残す数
+    keep_deployed_image_count = 5
   }
 
   ecs = {
     # 名前は backend/ecspresso/ の定義と合わせる
     service_name_api        = "rc-api-${local.env}"
+    task_family_api         = "rc-api-${local.env}"
     task_family_db_migrator = "rc-db-migrator-${local.env}"
     container_insights      = "disabled"
     log_retention_in_days   = 30

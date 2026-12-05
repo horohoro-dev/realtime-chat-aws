@@ -13,11 +13,11 @@
 
 | モジュール | 作るもの |
 |---|---|
-| `ecr`（中身は `ecr_unit`） | ECR のリポジトリとライフサイクルポリシー。リポジトリ1つ分の設定を `ecr_unit` にまとめ、`ecr` がアプリごとに呼ぶ。タグのないイメージは1日で消す。デプロイが成功したイメージ（`deployed-` のタグ）は新しいほうから環境ごとの数（stg は3個）を残し、ほかは新しいほうから環境ごとの数（stg は5個）を残す。デプロイしたイメージは、新しいイメージを何度 push しても消えない |
+| `ecr`（中身は `ecr_unit`） | ECR のリポジトリとライフサイクルポリシー。リポジトリ1つ分の設定を `ecr_unit` にまとめ、`ecr` がアプリごとに呼ぶ。残し方は下の「ECR のイメージの残し方」 |
 | `alb` | ALB、ターゲットグループ、リスナー |
 | `ecs` | ECS のクラスター（キャパシティプロバイダー、ECS Exec のログ、Container Insights） |
 | `security_group` | ALB、API のタスク、マイグレーションのタスク、RDS の SG |
-| `iam_role` | タスクの実行ロール、API のタスクロール（ECS Exec と、DB への IAM 認証の接続）、デプロイ用のロール |
+| `iam_role` | タスクの実行ロール（API 用とマイグレーション用）、API のタスクロール（ECS Exec と、DB への IAM 認証の接続）、デプロイ用のロール |
 | `cloudwatch_log_group` | タスクのロググループ |
 | `secrets_manager` | Django の `SECRET_KEY` のシークレット |
 | `parameter_store` | ecspresso が読む値（`/realtime-chat/<env>/ecspresso/*`） |
@@ -29,6 +29,19 @@
 |---|---|---|
 | `/realtime-chat/<env>/ecspresso/*` | サブネット、SG、ターゲットグループ、ロール、DB の接続先、シークレットの ARN | Terraform（`infra/modules/aws/parameter_store`） |
 | `/realtime-chat/<env>/backend/image-tag` | デプロイするイメージのタグ（commit の SHA の先頭12文字） | デプロイのワークフロー、または `make update-image-tag` |
+
+### ECR のイメージの残し方
+
+ECR のライフサイクルポリシーは、タグ、push の日時、数でイメージを選んで消します。ECS で動いているかどうかは見ません。そこで、デプロイが成功したイメージに `deployed-<タグ>` のタグを足し、ほかのイメージとは別に数を決めて残します。
+
+| 優先度 | 対象 | 残す数（stg） |
+|---|---|---|
+| 1 | `deployed-` のタグのイメージ | 新しいほうから5個 |
+| 2 | それ以外のイメージ（タグのないものを含む） | 新しいほうから5個 |
+
+- 優先度1のルールが選んだイメージは、優先度2のルールでは消えません。デプロイに失敗した push が続いても、前にデプロイしたイメージは残ります。
+- 数は push した日時の新しい順に数えます。後からタグを足しても push の日時は変わりません。
+- 前の版に戻すときは、戻す変更を revert する commit を develop に入れ、新しいイメージとしてデプロイします。古い commit の run を動かし直して戻すと、そのイメージは push の日時が古いので、後のデプロイで数から押し出されて消えます。動いているイメージが消えると、タスクを入れ替えるときにイメージを取得できません。
 
 ## 2. ecspresso の定義
 
@@ -47,7 +60,7 @@ DB には、タスクごとに別の利用者で接続します。
 
 | タスク | DB の利用者 | 認証 | 権限 |
 |---|---|---|---|
-| マイグレーション | RDS のマスター | パスワード。RDS が管理するマスターのシークレットの JSON のキー（`username`、`password`）から、ECS が環境変数 `DB_USER`、`DB_PASSWORD` に入れる | テーブルの所有者 |
+| マイグレーション | RDS のマスター | パスワード。RDS が管理するマスターのシークレットの JSON のキー（`username`、`password`）から、ECS が環境変数 `DB_USER`、`DB_PASSWORD` に入れる。このシークレットを読めるのは、マイグレーションの実行ロール（`rc-db-migrator-task-execution-<env>`）だけ | テーブルの所有者 |
 | API | アプリ用の利用者（stg は `rc_app`。名前は `infra/<env>/variables.tf` の `rds.app_username`） | RDS の IAM 認証。接続するたびに、タスクロールの権限（`rds-db:connect`）で15分有効のトークンを作る。パスワードはない | `public` スキーマのテーブルの読み書き。テーブルの作成、変更、削除はできない |
 
 - RDS が管理するマスターのパスワードは、RDS が7日ごとに変えます。ECS がシークレットを環境変数に入れるのはタスクの起動のときだけなので、長く動く API のタスクがマスターのパスワードで接続すると、パスワードが変わった後の新しい接続が失敗します。そのため API は IAM 認証で接続し、パスワードを持ちません。マイグレーションのタスクは、デプロイのたびに起動して数分で終わります。
@@ -62,7 +75,8 @@ develop への push で `.github/workflows/deploy-stg.yml` が動きます。対
 2. タグを `/realtime-chat/stg/backend/image-tag` に書く
 3. `ecspresso run` でマイグレーションとアプリ用の DB の利用者の権限付与を動かし、終わるのを待つ。失敗したら、ここで止まる
 4. `ecspresso deploy` でサービスを新しいタスク定義に更新し、安定するまで待つ。サービスがまだないときは、`ecspresso deploy` がサービスを作る
-5. デプロイしたイメージに `deployed-<タグ>` のタグを足す。同じイメージにタグを足すだけで、push し直さない。ECR のライフサイクルポリシーがこのタグのイメージを別に数個残すので、前の版に戻すときのイメージが消えない
+5. サービスが使っているタスク定義で、`python manage.py migrate --check` を1回だけのタスクとして動かす。API の利用者で DB に接続でき、適用していないマイグレーションがないことを確かめる。ALB のヘルスチェックは DB を使わないので、DB に接続できなくてもサービスは安定する。ここで失敗したら、次の手順に進まない
+6. デプロイしたイメージに `deployed-<タグ>` のタグを足す。同じイメージにタグを足すだけで、push し直さない（「ECR のイメージの残し方」）
 
 - デプロイは同時に1つだけ動きます。後から来たものは、前のものが終わるのを待ちます。
 - サービスはデプロイのサーキットブレーカーを有効にしているので、新しいタスクが起動しないときは前のタスク定義に戻ります。
@@ -78,9 +92,11 @@ develop への push で `.github/workflows/deploy-stg.yml` が動きます。対
 | 引き受けられるジョブ | `repo:horohoro-dev@<オーナーの ID>/realtime-chat-aws@<リポジトリの ID>:ref:refs/heads/develop`（完全一致）。GitHub の OIDC のトークンの `sub` には、名前のあとに数字の ID が付く。ID は `infra/stg/variables.tf` の locals に書く。ジョブに `environment` を付けると `sub` の形が変わり、引き受けられなくなる |
 | ECR | ログインと、バックエンドのリポジトリへの push、デプロイしたイメージへのタグの追加 |
 | Parameter Store | イメージのタグの読み書きと、`/realtime-chat/<env>/ecspresso/*` の読み取り |
-| ECS | タスク定義の登録、stg のクラスターのサービスの作成と更新、更新が終わるまでの待機（サービスのデプロイの読み取り）、マイグレーションのタスクの実行 |
-| IAM | タスクの実行ロールとタスクロールの `iam:PassRole`（`ecs-tasks.amazonaws.com` に渡すときだけ） |
-| CloudWatch Logs | マイグレーションのタスクのログの読み取り |
+| ECS | タスク定義の登録、stg のクラスターのサービスの作成と更新、更新が終わるまでの待機（サービスのデプロイの読み取り）、マイグレーションと、DB への接続の確認の1回だけのタスクの実行 |
+| IAM | タスクの実行ロール（API 用とマイグレーション用）とタスクロールの `iam:PassRole`（`ecs-tasks.amazonaws.com` に渡すときだけ） |
+| CloudWatch Logs | 1回だけのタスクのログの読み取り |
+
+デプロイ用のロールは、マイグレーションの実行ロールを渡せるので、マスターのシークレットを環境変数に入れるタスクを動かせます。デプロイ用のロールを引き受けられるのは develop ブランチのジョブだけなので、develop に入るコードは PR のレビューを通します。
 
 ロールの ARN は、リポジトリの Secrets の `AWS_DEPLOY_ROLE_ARN_STG` に置きます。値は infra/stg の output `role_arn_github_deploy` です。
 

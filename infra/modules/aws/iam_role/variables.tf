@@ -50,12 +50,14 @@ variable "github_deploy" {
 # null のときは、ECS のタスクの実行ロールとタスクロールを作らない
 variable "ecs" {
   type = object({
-    # タスクの実行ロールが読める Secrets Manager のシークレット（タスクの環境変数に入れるもの）
-    task_secret_arns = list(string)
-    # タスクの実行ロールがイメージを取得できる ECR のリポジトリ
+    # 実行ロールがイメージを取得できる ECR のリポジトリ（API とマイグレーションで共通）
     ecr_repository_arns = list(string)
-    # タスクの実行ロールがログを書けるロググループ
-    log_group_arns = list(string)
+    # API の実行ロールが読める Secrets Manager のシークレット（タスクの環境変数に入れるもの）と、ログを書けるロググループ
+    api_task_secret_arns = list(string)
+    api_log_group_arns   = list(string)
+    # マイグレーションの実行ロールが読める Secrets Manager のシークレットと、ログを書けるロググループ
+    db_migrator_task_secret_arns = list(string)
+    db_migrator_log_group_arns   = list(string)
     # API のタスクロールが RDS の IAM 認証で接続できる DB の利用者。
     # resource_id は RDS のインスタンスの ID（db-XXXX）、username は DB の利用者の名前
     api_db_users = list(object({

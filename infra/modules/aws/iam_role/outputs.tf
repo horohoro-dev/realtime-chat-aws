@@ -43,6 +43,10 @@ output "role_arn_ecs_task_execution" {
   value = try(aws_iam_role.ecs_task_execution[0].arn, null)
 }
 
+output "role_arn_ecs_task_execution_db_migrator" {
+  value = try(aws_iam_role.ecs_task_execution_db_migrator[0].arn, null)
+}
+
 output "role_arn_ecs_task_api" {
   value = try(aws_iam_role.ecs_task_api[0].arn, null)
 }
