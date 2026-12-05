@@ -74,3 +74,21 @@ module "ec2" {
     security_group_id    = module.security_group.nat_id
   }
 }
+
+module "rds" {
+  source                                = "../modules/aws/rds"
+  env                                   = local.env
+  subnet_ids                            = values(local.private_subnet_ids)
+  vpc_id                                = module.vpc.realtime_chat_id
+  instance_class                        = local.rds.instance_class
+  multi_az                              = local.rds.multi_az
+  allocated_storage                     = local.rds.allocated_storage
+  max_allocated_storage                 = local.rds.max_allocated_storage
+  backup_retention_period               = local.rds.backup_retention_period
+  backup_window                         = local.rds.backup_window
+  maintenance_window                    = local.rds.maintenance_window
+  performance_insights_retention_period = local.rds.performance_insights_retention_period
+  monitoring_interval                   = local.rds.monitoring_interval
+  monitoring_role_arn                   = module.iam_role.role_arn_rds_monitoring
+  deletion_protection                   = local.rds.deletion_protection
+}
