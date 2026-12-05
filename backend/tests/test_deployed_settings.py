@@ -25,6 +25,14 @@ DB_PARTS_ENV = {
     "DB_PASSWORD": "p@ss:w/rd#?",
 }
 
+IAM_AUTH_ENV = {
+    "DB_IAM_AUTH": "true",
+    "DB_HOST": "db.example.com",
+    "DB_NAME": "chat",
+    "DB_USER": "rc_app",
+    "AWS_REGION": "ap-northeast-1",
+}
+
 ENV_WITHOUT_DATABASE_URL = {
     name: value for name, value in REQUIRED_ENV.items() if name != "DATABASE_URL"
 }
@@ -35,7 +43,13 @@ def load_deployed(monkeypatch: pytest.MonkeyPatch) -> Callable[..., ModuleType]:
     """環境変数を差し替えて設定のモジュールを読み込む。Django の設定（settings）は変えない。"""
 
     def load(**env: str) -> ModuleType:
-        for name in [*REQUIRED_ENV, *DB_PARTS_ENV, "DB_PORT", "CSRF_TRUSTED_ORIGINS"]:
+        for name in [
+            *REQUIRED_ENV,
+            *DB_PARTS_ENV,
+            *IAM_AUTH_ENV,
+            "DB_PORT",
+            "CSRF_TRUSTED_ORIGINS",
+        ]:
             monkeypatch.delenv(name, raising=False)
         for name, value in env.items():
             monkeypatch.setenv(name, value)
@@ -131,6 +145,39 @@ def test_missing_db_env_fails(load_deployed, missing):
 
     with pytest.raises(ImproperlyConfigured, match=missing):
         load_deployed(**ENV_WITHOUT_DATABASE_URL, **db_env)
+
+
+def test_builds_iam_auth_database_config(load_deployed):
+    settings = load_deployed(**ENV_WITHOUT_DATABASE_URL, **IAM_AUTH_ENV)
+    db = settings.DATABASES["default"]
+
+    assert db["ENGINE"] == "apps.database.backends.iam_postgresql"
+    assert db["HOST"] == "db.example.com"
+    assert db["PORT"] == "5432"
+    assert db["NAME"] == "chat"
+    assert db["USER"] == "rc_app"
+    assert db["AWS_REGION"] == "ap-northeast-1"
+    assert "PASSWORD" not in db
+    assert db["OPTIONS"]["sslmode"] == "require"
+
+
+@pytest.mark.parametrize("missing", ["DB_HOST", "DB_NAME", "DB_USER", "AWS_REGION"])
+def test_missing_iam_auth_env_fails(load_deployed, missing):
+    env = {name: value for name, value in IAM_AUTH_ENV.items() if name != missing}
+
+    with pytest.raises(ImproperlyConfigured, match=missing):
+        load_deployed(**ENV_WITHOUT_DATABASE_URL, **env)
+
+
+def test_iam_auth_false_uses_password(load_deployed):
+    settings = load_deployed(**ENV_WITHOUT_DATABASE_URL, **DB_PARTS_ENV, DB_IAM_AUTH="false")
+
+    assert settings.DATABASES["default"]["ENGINE"] == "django.db.backends.postgresql"
+
+
+def test_invalid_iam_auth_value_fails(load_deployed):
+    with pytest.raises(ImproperlyConfigured, match="DB_IAM_AUTH"):
+        load_deployed(**ENV_WITHOUT_DATABASE_URL, **{**IAM_AUTH_ENV, "DB_IAM_AUTH": "yes"})
 
 
 @pytest.mark.parametrize(

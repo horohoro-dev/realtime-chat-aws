@@ -22,6 +22,18 @@
         {
           "name": "DB_NAME",
           "value": "{{ ssm `/realtime-chat/stg/ecspresso/db-name` }}"
+        },
+        {
+          "name": "DB_USER",
+          "value": "{{ ssm `/realtime-chat/stg/ecspresso/db-app-user` }}"
+        },
+        {
+          "name": "DB_IAM_AUTH",
+          "value": "true"
+        },
+        {
+          "name": "AWS_REGION",
+          "value": "ap-northeast-1"
         }
       ],
       "essential": true,
@@ -50,14 +62,6 @@
         {
           "name": "SECRET_KEY",
           "valueFrom": "{{ ssm `/realtime-chat/stg/ecspresso/django-secret-key-secret-arn` }}"
-        },
-        {
-          "name": "DB_USER",
-          "valueFrom": "{{ ssm `/realtime-chat/stg/ecspresso/db-master-user-secret-arn` }}:username::"
-        },
-        {
-          "name": "DB_PASSWORD",
-          "valueFrom": "{{ ssm `/realtime-chat/stg/ecspresso/db-master-user-secret-arn` }}:password::"
         }
       ],
       "stopTimeout": 120

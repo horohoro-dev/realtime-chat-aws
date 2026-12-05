@@ -26,8 +26,21 @@ resource "aws_ecr_lifecycle_policy" "main" {
         }
         action = { type = "expire" }
       },
+      # 優先度の高いルールが選んだイメージは、後のルールでは消えない。
+      # デプロイしたイメージ（deployed- のタグ）は、ここで数を決めて残す
       {
         rulePriority = 2
+        description  = "Keep the latest ${var.keep_deployed_image_count} deployed images"
+        selection = {
+          tagStatus     = "tagged"
+          tagPrefixList = [var.deployed_tag_prefix]
+          countType     = "imageCountMoreThan"
+          countNumber   = var.keep_deployed_image_count
+        }
+        action = { type = "expire" }
+      },
+      {
+        rulePriority = 3
         description  = "Keep the latest ${var.keep_image_count} images"
         selection = {
           tagStatus   = "any"

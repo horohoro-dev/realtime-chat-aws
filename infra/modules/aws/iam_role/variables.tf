@@ -52,6 +52,16 @@ variable "ecs" {
   type = object({
     # タスクの実行ロールが読める Secrets Manager のシークレット（タスクの環境変数に入れるもの）
     task_secret_arns = list(string)
+    # タスクの実行ロールがイメージを取得できる ECR のリポジトリ
+    ecr_repository_arns = list(string)
+    # タスクの実行ロールがログを書けるロググループ
+    log_group_arns = list(string)
+    # API のタスクロールが RDS の IAM 認証で接続できる DB の利用者。
+    # resource_id は RDS のインスタンスの ID（db-XXXX）、username は DB の利用者の名前
+    api_db_users = list(object({
+      resource_id = string
+      username    = string
+    }))
   })
   default = null
 }
