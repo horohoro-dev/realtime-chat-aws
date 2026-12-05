@@ -12,6 +12,23 @@ locals {
   hcp_project      = "realtime-chat"
   hcp_workspace    = "realtime-chat-${local.env}"
 
+  # GitHub Actions のデプロイ（.github/workflows/deploy-stg.yml）は、このブランチへの push で動く
+  github_repository = "horohoro-dev/realtime-chat-aws"
+  deploy_branch     = "develop"
+
+  ecr = {
+    keep_image_count = 30
+  }
+
+  # 名前は deploy/ecspresso/ の定義と合わせる
+  ecs = {
+    service_name_backend    = "rc-backend-${local.env}"
+    task_family_db_migrator = "rc-db-migrator-${local.env}"
+    log_retention_days      = 30
+  }
+  # mk/aws.mk の IMAGE_TAG_PARAMETER と同じ名前
+  image_tag_parameter_name_backend = "/realtime-chat/${local.env}/backend/image-tag"
+
   rds = {
     instance_class        = "db.t4g.micro"
     multi_az              = false

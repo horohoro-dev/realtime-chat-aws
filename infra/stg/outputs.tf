@@ -33,3 +33,12 @@ output "rds_master_user_secret_arn" {
 output "rds_security_group_id" {
   value = module.rds.security_group_id
 }
+
+# リポジトリの Secrets の AWS_DEPLOY_ROLE_ARN_STG に入れる値
+output "role_arn_github_deploy" {
+  value = module.iam_role.role_arn_github_deploy
+}
+
+output "ecr_repository_url_backend" {
+  value = module.ecr_backend.repository_url
+}

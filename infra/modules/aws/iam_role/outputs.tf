@@ -27,3 +27,11 @@ RDSの拡張モニタリング
 output "role_arn_rds_monitoring" {
   value = aws_iam_role.rds_monitoring.arn
 }
+
+/************************************************************
+GitHub Actions のデプロイ用のロール
+************************************************************/
+# リポジトリの Secrets の AWS_DEPLOY_ROLE_ARN_<ENV> に入れる値
+output "role_arn_github_deploy" {
+  value = try(aws_iam_role.github_deploy[0].arn, null)
+}

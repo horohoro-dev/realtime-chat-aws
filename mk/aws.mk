@@ -22,7 +22,7 @@ DOCKERFILE ?= Dockerfile
 DOCKER_PLATFORM ?= linux/amd64
 
 IMAGE_REGISTRY = $(AWS_ACCOUNT_ID).dkr.ecr.$(AWS_REGION).amazonaws.com
-IMAGE_REPOSITORY_URI = $(IMAGE_REGISTRY)/$(SERVICE)-$(ENV)
+IMAGE_REPOSITORY_URI = $(IMAGE_REGISTRY)/rc-$(SERVICE)-$(ENV)
 IMAGE_TAG ?= $(GIT_COMMIT_HASH)
 # デプロイで使うイメージのタグを記録する Parameter Store の名前
 IMAGE_TAG_PARAMETER = /realtime-chat/$(ENV)/$(SERVICE)/image-tag
