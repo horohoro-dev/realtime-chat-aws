@@ -4,7 +4,8 @@
 # 3. マイグレーションと、API が接続する DB の利用者の権限付与を、1回だけのタスクとして動かす。
 #    失敗したら、サービスを更新せずに止める
 # 4. ecspresso で ECS のサービスを更新し、安定するまで待つ
-# 5. API のタスク定義で、API の利用者で DB に接続できることを確かめる
+# 5. API のタスク定義で、API の利用者で DB に接続できることを確かめる。
+#    失敗したら、サービスを4の前のタスク定義に戻し、ジョブを失敗にする
 # 6. デプロイしたイメージに deployed-<タグ> のタグを足す
 #
 # AWS には GitHub Actions の OIDC で、ロール github-deploy-stg を引き受けて入る。
@@ -33,6 +34,9 @@ env:
   ECR_REPOSITORY: rc-backend-stg
   IMAGE_TAG_PARAMETER: /realtime-chat/stg/backend/image-tag
   ECR_REPOSITORY_URL_PARAMETER: /realtime-chat/stg/ecspresso/ecr-repository-url-backend
+  # backend/ecspresso/api/stg/ecspresso.yml の cluster と service に合わせる
+  ECS_CLUSTER: rc-stg
+  ECS_SERVICE_API: rc-api-stg
   ECSPRESSO_VERSION: 2.8.2
   ECSPRESSO_SHA256: 62d82c0cd9929c6896c5d507ec79fae6f51524448a6e48a06eb85a864dee4adc
 
@@ -95,6 +99,18 @@ jobs:
       - name: マイグレーションと DB の利用者の権限付与を動かす
         run: ecspresso run --config backend/ecspresso/db-migrator/stg/ecspresso.yml
 
+      # サービスがまだないときは空にする。そのときは DB の確認が失敗しても戻す先がない
+      - name: 更新の前にサービスが使っているタスク定義を控える
+        id: previous
+        run: |
+          td=$(aws ecs describe-services --cluster "$ECS_CLUSTER" --services "$ECS_SERVICE_API" \
+            --query 'services[?status==`ACTIVE`].taskDefinition | [0]' --output text)
+          if [ "$td" = "None" ]; then
+            td=""
+          fi
+          echo "更新の前のタスク定義: ${td##*/}"
+          echo "task_definition=$td" >> "$GITHUB_OUTPUT"
+
       # ecspresso deploy は、サービスがないときは作り、安定するまで待つ
       - name: サービスを更新する
         run: ecspresso deploy --config backend/ecspresso/api/stg/ecspresso.yml
@@ -103,11 +119,24 @@ jobs:
       # --skip-task-definition は、サービスが今使っているタスク定義を、サービスと同じネットワークで動かす。
       # migrate --check は DB を読むだけで、適用していないマイグレーションがあれば失敗する
       - name: API の利用者で DB に接続できることを確かめる
+        id: db_check
         run: |
           ecspresso run --config backend/ecspresso/api/stg/ecspresso.yml --skip-task-definition \
             --overrides '{"containerOverrides":[{"name":"app","command":["python","manage.py","migrate","--check"]}]}'
 
-      # ECR のライフサイクルポリシーは、deployed- のタグのイメージを、ほかのイメージとは別に数個残す。
+      # デプロイのサーキットブレーカーは、タスクが起動しないときにしか戻さない。
+      # DB に接続できないタスクは起動して ALB のヘルスチェックも通るので、ここで戻す
+      - name: DB に接続できなかったので、サービスを更新の前のタスク定義に戻す
+        if: failure() && steps.db_check.outcome == 'failure' && steps.previous.outputs.task_definition != ''
+        env:
+          PREVIOUS_TASK_DEFINITION: ${{ steps.previous.outputs.task_definition }}
+        run: |
+          echo "戻す先: ${PREVIOUS_TASK_DEFINITION##*/}"
+          aws ecs update-service --cluster "$ECS_CLUSTER" --service "$ECS_SERVICE_API" \
+            --task-definition "$PREVIOUS_TASK_DEFINITION" > /dev/null
+          aws ecs wait services-stable --cluster "$ECS_CLUSTER" --services "$ECS_SERVICE_API"
+
+      # ECR のライフサイクルポリシーは、deployed- のタグのイメージを、ほかのルールで消さずに数個残す。
       # 同じイメージにタグを足すだけなので、イメージを push し直さない
       - name: デプロイしたイメージに deployed- のタグを付ける
         run: |
