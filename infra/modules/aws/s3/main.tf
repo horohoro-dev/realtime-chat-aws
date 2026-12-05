@@ -1,9 +1,6 @@
 /************************************************************
 フロントエンド（画面のビルドの結果）のバケット
 ************************************************************/
-# 中身は、ブラウザに配る画面のファイルで、秘密の値を含まない。
-# CloudFront の OAC から読ませるので、AWS が管理する鍵（SSE-S3）で暗号化する
-#trivy:ignore:AWS-0132
 resource "aws_s3_bucket" "frontend" {
   bucket_prefix = "rc-frontend-${var.env}-"
 
@@ -27,6 +24,9 @@ resource "aws_s3_bucket_ownership_controls" "frontend" {
   }
 }
 
+# 中身は、ブラウザに配る画面のファイルで、秘密の値を含まない。
+# CloudFront の OAC から読ませるので、AWS が管理する鍵（SSE-S3）で暗号化する
+#trivy:ignore:AWS-0132
 resource "aws_s3_bucket_server_side_encryption_configuration" "frontend" {
   bucket = aws_s3_bucket.frontend.id
   rule {
