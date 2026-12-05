@@ -2,7 +2,8 @@
 # 1. イメージをビルドし、commit の SHA の先頭12文字をタグにして ECR に push する
 # 2. タグを Parameter Store（/realtime-chat/stg/backend/image-tag）に書く。ecspresso の定義はこの値を読む
 # 3. マイグレーションと、API が接続する DB の利用者の権限付与を、1回だけのタスクとして動かす。
-#    失敗したら、サービスを更新せずに止める
+#    失敗したら、サービスを更新せずに止める。
+#    push で動いたときは、サービスが動かしているイメージの commit から DB に関わるファイルが変わっていなければ省く
 # 4. ecspresso で ECS のサービスを更新し、安定するまで待つ
 # 5. API のタスク定義で、API の利用者で DB に接続できることを確かめる。
 #    失敗したら、サービスを4の前のタスク定義に戻し、ジョブを失敗にする
@@ -54,9 +55,11 @@ jobs:
       contents: read
       id-token: write
     steps:
+      # 前にデプロイした commit との差分を見るので、履歴をすべて取る
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 0
 
       - uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
         with:
@@ -118,8 +121,48 @@ jobs:
           tar -xzf "$RUNNER_TEMP/$archive" -C "$RUNNER_TEMP/bin" ecspresso
           echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
 
+      # サービスが動かしているイメージのタグ（commit の SHA の先頭12文字）を、DB に反映済みの commit とみなす。
+      # マイグレーションは、サービスを更新する前に成功しているので。
+      # 省いても、手順5の migrate --check が、適用していないマイグレーションを見つける
+      - name: マイグレーションを動かすかを決める
+        id: migration
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+        run: |
+          paths=(
+            ':(glob)backend/apps/*/migrations/**'
+            backend/apps/database
+            backend/config/settings
+            backend/pyproject.toml
+            backend/uv.lock
+            backend/ecspresso/db-migrator
+          )
+          required=true
+          td=$(aws ecs describe-services --cluster "$ECS_CLUSTER" --services "$ECS_SERVICE_API" \
+            --query 'services[?status==`ACTIVE`].taskDefinition | [0]' --output text)
+          if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
+            echo "手で動かしたので、マイグレーションを動かします"
+          elif [ "$td" = "None" ]; then
+            echo "サービスがないので、マイグレーションを動かします"
+          else
+            image=$(aws ecs describe-task-definition --task-definition "$td" \
+              --query 'taskDefinition.containerDefinitions[?name==`app`].image | [0]' --output text)
+            deployed="${image##*:}"
+            if ! git rev-parse --verify --quiet "${deployed}^{commit}" > /dev/null; then
+              echo "サービスのイメージのタグ $deployed の commit が見つからないので、マイグレーションを動かします"
+            elif git diff --quiet "$deployed" HEAD -- "${paths[@]}"; then
+              echo "$deployed から DB に関わるファイルが変わっていないので、マイグレーションを省きます"
+              required=false
+            else
+              echo "$deployed から次のファイルが変わったので、マイグレーションを動かします"
+              git diff --name-only "$deployed" HEAD -- "${paths[@]}"
+            fi
+          fi
+          echo "required=$required" >> "$GITHUB_OUTPUT"
+
       # 終了コードが 0 でなければ ecspresso run が失敗し、後の手順は動かない
       - name: マイグレーションと DB の利用者の権限付与を動かす
+        if: steps.migration.outputs.required == 'true'
         run: ecspresso run --config backend/ecspresso/db-migrator/stg/ecspresso.yml
 
       # サービスがまだないときは空にする。そのときは DB の確認が失敗しても戻す先がない
