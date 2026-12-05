@@ -2,7 +2,7 @@
 
 マイグレーションを適用する利用者（テーブルの所有者）で動かす。何度動かしてもよい。
 
-- 利用者がいなければ、パスワードのない LOGIN のロールとして作る
+- 利用者がいなければ、パスワードのない LOGIN のロールとして作る。いれば LOGIN を付け直す
 - RDS の IAM 認証で接続できるよう、ロール rds_iam を付ける
 - public スキーマのテーブルとシーケンスの読み書きを許す。この後にマイグレーションで
   作るテーブルとシーケンスにも、同じ権限が付く
@@ -43,6 +43,7 @@ def grant_app_db_user(username: str) -> bool:
         if created:
             cursor.execute(sql.SQL("CREATE ROLE {} LOGIN").format(user))
         statements = [
+            sql.SQL("ALTER ROLE {} LOGIN").format(user),
             sql.SQL("GRANT {} TO {}").format(sql.Identifier(RDS_IAM_ROLE), user),
             sql.SQL("GRANT CONNECT ON DATABASE {} TO {}").format(
                 sql.Identifier(connection.settings_dict["NAME"]), user
