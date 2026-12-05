@@ -17,3 +17,19 @@ output "certificate_arn_alb" {
 output "certificate_arn_cloudfront" {
   value = module.acm_us_east_1.arn
 }
+
+output "rds_endpoint" {
+  value = module.rds.endpoint
+}
+
+output "rds_db_name" {
+  value = module.rds.db_name
+}
+
+output "rds_master_user_secret_arn" {
+  value = module.rds.master_user_secret_arn
+}
+
+output "rds_security_group_id" {
+  value = module.rds.security_group_id
+}

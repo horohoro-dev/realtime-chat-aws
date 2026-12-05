@@ -74,3 +74,10 @@ module "ec2" {
     security_group_id    = module.security_group.nat_id
   }
 }
+
+module "rds" {
+  source     = "../modules/aws/rds"
+  env        = local.env
+  subnet_ids = values(local.private_subnet_ids)
+  vpc_id     = module.vpc.realtime_chat_id
+}
