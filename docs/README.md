@@ -1,7 +1,7 @@
 # 文書の目次
 
 作成日：2026-11-25
-更新日：2026-11-25
+更新日：2026-12-05
 
 初めて読む場合は [overview.md](overview.md) から読んでください。
 
@@ -14,6 +14,7 @@
 | [design/architecture.md](design/architecture.md) | AWS 構成の全体像と、論点ごとの方針 |
 | [design/step1-app.md](design/step1-app.md) | Step 1 のアプリのモデル、API、画面、仮のログイン |
 | [adr/](adr/README.md) | 設計の判断の記録（ADR） |
+| [operations/nat-instance-ami.md](operations/nat-instance-ami.md) | NAT インスタンスの AMI の作り方と、NAT インスタンスを作り直す手順 |
 
 作業が進んだら、次のフォルダを足します。
 
