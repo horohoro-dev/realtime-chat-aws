@@ -55,6 +55,19 @@ locals {
     app_username = "rc_app"
   }
 
+  # 日本時間の平日 9:00〜22:00 だけ動かす。止めるのは毎日 22:00 で、休日に手で起動しても夜に止まる。
+  # 祝日は cron で表せないので、平日と同じく動かす
+  scheduler = {
+    timezone = "Asia/Tokyo"
+    cron = {
+      stop      = "cron(0 22 * * ? *)"
+      start     = "cron(30 8 ? * MON-FRI *)"
+      start_ecs = "cron(0 9 ? * MON-FRI *)"
+    }
+    # backend/ecspresso/api/stg/ecs-service-def.json の desiredCount と合わせる
+    ecs_desired_count = 1
+  }
+
   public_subnet_ids = {
     "1a" = module.subnet.id_public_1a
     "1c" = module.subnet.id_public_1c

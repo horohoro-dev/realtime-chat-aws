@@ -4,8 +4,9 @@
 locals {
   hcp_sub_prefix = "organization:${var.hcp_organization}:project:${var.hcp_project}:workspace:${var.hcp_workspace}"
 
-  # var.ecs、var.github_deploy が null のときは、それぞれのロールを作らない
+  # var.ecs、var.github_deploy、var.scheduler が null のときは、それぞれのロールを作らない
   ecs_enabled                   = var.ecs != null
+  scheduler_enabled             = var.scheduler != null
   github_deploy_enabled         = var.github_deploy != null
   github_deploy_owner           = local.github_deploy_enabled ? split("/", var.github_deploy.repository)[0] : null
   github_deploy_repository_name = local.github_deploy_enabled ? split("/", var.github_deploy.repository)[1] : null
@@ -181,6 +182,57 @@ resource "aws_iam_role_policy_attachment" "rds_monitoring" {
 
   role       = aws_iam_role.rds_monitoring.name
   policy_arn = each.value
+}
+
+/************************************************************
+EventBridge Schedulerが、決めた時刻にECSのタスク数を変え、RDSとEC2を止めて動かすためのIAMロール
+************************************************************/
+resource "aws_iam_role" "scheduler" {
+  count       = local.scheduler_enabled ? 1 : 0
+  name        = "rc-scheduler-${var.env}"
+  description = "Allows EventBridge Scheduler to scale the ECS services and stop and start the RDS and EC2 instances."
+  assume_role_policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [
+      {
+        Action    = "sts:AssumeRole"
+        Effect    = "Allow"
+        Principal = { Service = "scheduler.amazonaws.com" }
+        Condition = {
+          StringEquals = { "aws:SourceAccount" = data.aws_caller_identity.current.account_id }
+        }
+      }
+    ]
+  })
+}
+
+resource "aws_iam_role_policy" "scheduler" {
+  count = local.scheduler_enabled ? 1 : 0
+  name  = "stop-and-start-resources"
+  role  = aws_iam_role.scheduler[0].id
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [
+      {
+        Sid      = "ScaleEcsServices"
+        Effect   = "Allow"
+        Action   = "ecs:UpdateService"
+        Resource = var.scheduler.ecs_service_arns
+      },
+      {
+        Sid      = "StopAndStartRdsInstances"
+        Effect   = "Allow"
+        Action   = ["rds:StopDBInstance", "rds:StartDBInstance"]
+        Resource = var.scheduler.rds_instance_arns
+      },
+      {
+        Sid      = "StopAndStartEc2Instances"
+        Effect   = "Allow"
+        Action   = ["ec2:StopInstances", "ec2:StartInstances"]
+        Resource = var.scheduler.ec2_instance_arns
+      },
+    ]
+  })
 }
 
 /************************************************************

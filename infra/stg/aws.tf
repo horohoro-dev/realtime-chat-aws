@@ -40,6 +40,11 @@ module "iam_role" {
     cloudfront_distribution_arn = module.cloudfront.distribution_arn
     frontend_parameter_prefix   = module.parameter_store.frontend_prefix
   }
+  scheduler = {
+    ecs_service_arns  = ["${replace(module.ecs.cluster_arn, ":cluster/", ":service/")}/${local.ecs.service_name_api}"]
+    rds_instance_arns = [module.rds.arn]
+    ec2_instance_arns = [module.ec2.nat_1a_arn]
+  }
 }
 
 module "subnet" {
@@ -191,6 +196,23 @@ module "ecs" {
   source             = "../modules/aws/ecs"
   env                = local.env
   container_insights = local.ecs.container_insights
+}
+
+# 夜間と休日に、API のタスク、RDS、NAT インスタンスを止める。
+# ECS のサービスは ecspresso が作るので、Terraform の plan はスケジュールが変えたタスク数を戻さない
+module "eventbridge_scheduler" {
+  source   = "../modules/aws/eventbridge_scheduler"
+  env      = local.env
+  role_arn = module.iam_role.role_arn_scheduler
+  timezone = local.scheduler.timezone
+  cron     = local.scheduler.cron
+  ecs = {
+    cluster_name  = module.ecs.cluster_name
+    service_names = [local.ecs.service_name_api]
+    desired_count = local.scheduler.ecs_desired_count
+  }
+  rds_instance_identifiers = [module.rds.identifier]
+  ec2_instance_ids         = [module.ec2.nat_1a_id]
 }
 
 module "cloudwatch_log_group" {

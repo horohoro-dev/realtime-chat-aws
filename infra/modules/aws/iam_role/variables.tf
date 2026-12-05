@@ -62,6 +62,18 @@ variable "github_deploy" {
   }
 }
 
+# null のときは、EventBridge Scheduler でリソースを止めて動かすロールを作らない
+variable "scheduler" {
+  type = object({
+    # タスク数を変えられる ECS のサービス
+    ecs_service_arns = list(string)
+    # 停止と起動ができる RDS の DB インスタンスと EC2 のインスタンス
+    rds_instance_arns = list(string)
+    ec2_instance_arns = list(string)
+  })
+  default = null
+}
+
 # null のときは、ECS のタスクの実行ロールとタスクロールを作らない
 variable "ecs" {
   type = object({

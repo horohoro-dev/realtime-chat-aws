@@ -100,6 +100,19 @@ resource "aws_cloudfront_distribution" "main" {
     origin_request_policy_id = data.aws_cloudfront_origin_request_policy.all_viewer_except_host_header.id
   }
 
+  # API（ALB）が 502、503、504 を返したとき、S3 のメンテナンスのページを 503 で返す。
+  # ECS のタスクが 0 のとき ALB は 503 を返す。ディストリビューションの全体に効くが、S3 は 5xx を返さない。
+  # 起動した後に早く戻るよう、エラーの応答は短くだけキャッシュする
+  dynamic "custom_error_response" {
+    for_each = toset([502, 503, 504])
+    content {
+      error_code            = custom_error_response.value
+      response_code         = 503
+      response_page_path    = var.maintenance_page_path
+      error_caching_min_ttl = 10
+    }
+  }
+
   restrictions {
     geo_restriction {
       restriction_type = "none"

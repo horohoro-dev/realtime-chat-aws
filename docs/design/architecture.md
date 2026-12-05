@@ -199,7 +199,35 @@ Route 53 → CloudFront ＋ WAF
 
 - 夜間と休日は、EventBridge Scheduler（決めた時刻に AWS の操作を実行するサービス）で、ECS のタスク数を 0 にし、RDS と NAT インスタンスを止めます。
 - 止めている間は、CloudFront がメンテナンスのページを返します。
-- RDS は止めてから7日たつと自動で起動します（要確認）。週末の停止なら7日以内に収まります。
+- RDS は止めてから7日たつと自動で起動します。週末の停止なら7日以内に収まります。
 - ElastiCache はノードを止める機能がない見込みです（要確認）。動かしたままにするか、ElastiCache Serverless にするか、時間外は削除するかを Step 5 で決めます。
+
+### 4.1 stg を動かす時間帯と止め方
+
+方針（決定）：stg は、日本時間の平日 9:00〜22:00 だけ動かします。prd を止めるかは Step 4 で決めます。
+
+| 時刻（Asia/Tokyo） | 曜日 | 操作 |
+|---|---|---|
+| 22:00 | 毎日 | API のサービスのタスク数を 0 にし、RDS と NAT インスタンスを止める |
+| 8:30 | 月〜金 | RDS と NAT インスタンスを起動する |
+| 9:00 | 月〜金 | API のサービスのタスク数を 1 に戻す |
+
+- 止めるスケジュールを毎日動かすので、休日に手で起動しても、その日の夜に止まります。RDS が7日たって自動で起動したときも、その夜に止まります。
+- 祝日は cron で表せないので、平日と同じく動かします。
+- RDS の起動には数分から10分ほどかかります。API のタスクは、NAT を通ってイメージとシークレットを取り、RDS に接続するので、30分空けてから起動します。
+- スケジュールは `infra/modules/aws/eventbridge_scheduler` にあり、AWS の API を直接呼ぶユニバーサルターゲット（`ecs:updateService`、`rds:stopDBInstance` など）を使います。時刻は `infra/stg/variables.tf` の `scheduler` で変えます。
+- スケジュールの実行ロール（`rc-scheduler-stg`）が許すのは、stg の API のサービスのタスク数の変更と、stg の RDS と NAT インスタンスの停止と起動だけです。
+- ECS のサービスは ecspresso が作り、Terraform では扱いません。RDS と EC2 は、止まっているか動いているかを Terraform の設定に持ちません。このため、Terraform の plan は、スケジュールが変えたタスク数や止めたインスタンスを戻そうとしません。
+- 時間外に使うときと、早めに止めるときは、手元から `make aws-up ENV=stg` と `make aws-down ENV=stg` で起動と停止をします（`scripts/aws_cost_cutter/README.md`）。
+
+メンテナンスのページ：
+
+- `frontend/public/maintenance.html` を、画面のデプロイで S3 のバケットの直下に置きます。
+- API のタスクが 0 のとき、ALB は 503 を返します。CloudFront は、オリジンが 502、503、504 を返したとき、このページを 503 で返します（カスタムエラーレスポンス）。エラーの応答は10秒だけキャッシュするので、起動した後すぐに戻ります。
+- 画面（`index.html` と assets）は S3 から返るので、止めている間も開けます。画面の API のクライアントは、502、503、504 で HTML が返ったら、メンテナンスのページへ移ります。
+
+止めている間の制約：
+
+- 止めている間に `backend/` を変える PR を develop にマージすると、deploy-stg は API のタスクを起動できずに失敗する見込みです。起動してから deploy-stg を develop で Run workflow して動かし直します。
 
 マルチ AZ やバックアップなど、可用性を示すための構成は、料金を理由に省きません。

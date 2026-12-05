@@ -29,6 +29,13 @@ output "role_arn_rds_monitoring" {
 }
 
 /************************************************************
+EventBridge Scheduler
+************************************************************/
+output "role_arn_scheduler" {
+  value = try(aws_iam_role.scheduler[0].arn, null)
+}
+
+/************************************************************
 GitHub Actions のデプロイ用のロール
 ************************************************************/
 # リポジトリの Secrets の AWS_DEPLOY_ROLE_ARN_<ENV> に入れる値
