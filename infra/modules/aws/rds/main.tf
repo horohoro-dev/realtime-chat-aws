@@ -47,8 +47,8 @@ resource "aws_db_instance" "main" {
   manage_master_user_password         = true
   iam_database_authentication_enabled = true
 
-  allocated_storage     = 20
-  max_allocated_storage = 100
+  allocated_storage     = var.allocated_storage
+  max_allocated_storage = var.max_allocated_storage
   storage_type          = "gp3"
   storage_encrypted     = true
 
@@ -58,20 +58,18 @@ resource "aws_db_instance" "main" {
   publicly_accessible    = false
   multi_az               = var.multi_az
 
-  # UTC。日本時間の 3:00〜3:30 にバックアップ、月曜 4:00〜4:30 にメンテナンス
-  backup_retention_period = 7
-  backup_window           = "18:00-18:30"
-  maintenance_window      = "sun:19:00-sun:19:30"
+  backup_retention_period = var.backup_retention_period
+  backup_window           = var.backup_window
+  maintenance_window      = var.maintenance_window
   copy_tags_to_snapshot   = true
 
-  # Performance Insights は保持が7日なら無料
-  performance_insights_enabled          = true
-  performance_insights_retention_period = 7
-  monitoring_interval                   = 60
-  monitoring_role_arn                   = var.monitoring_role_arn
+  performance_insights_enabled          = var.performance_insights_retention_period > 0
+  performance_insights_retention_period = var.performance_insights_retention_period > 0 ? var.performance_insights_retention_period : null
+  monitoring_interval                   = var.monitoring_interval
+  monitoring_role_arn                   = var.monitoring_interval > 0 ? var.monitoring_role_arn : null
 
   auto_minor_version_upgrade = true
-  deletion_protection        = true
+  deletion_protection        = var.deletion_protection
   skip_final_snapshot        = false
   final_snapshot_identifier  = "rc-db-${var.env}-final"
 
