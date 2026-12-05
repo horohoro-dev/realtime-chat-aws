@@ -190,7 +190,7 @@ ecspresso exec --config backend/ecspresso/api/stg/ecspresso.yml --command "pytho
 | `/api/*` | ALB（`alb.stg.horohoro-dev-rc.com`）に HTTPS | しない | すべての HTTP メソッド、ヘッダー、Cookie、クエリ文字列を送る。Host はオリジンの名前にする。応答は書き換えない |
 | それ以外 | S3 のバケット（OAC で読む） | オブジェクトの `Cache-Control` に従う | CloudFront Functions が、パスの最後の部分に `.` がない URL（`/`、`/rooms/1` など）を `/index.html` に書き換える。AWS の管理するセキュリティのヘッダーを付ける |
 
-- http で来たリクエストは https にリダイレクトします。証明書は us-east-1 の ACM のもの（`stg.horohoro-dev-rc.com` と `auth.stg.horohoro-dev-rc.com`）です。
+- http は受け付けず、https だけで受けます。http で来たリクエストには、CloudFront が 403 を返します。証明書は us-east-1 の ACM のもの（`stg.horohoro-dev-rc.com` と `auth.stg.horohoro-dev-rc.com`）です。
 - 画面の URL を `index.html` にする処理は、S3 の振る舞いにだけ付けた CloudFront Functions で行います。ディストリビューションのエラーページの設定は `/api/*` の応答にも効くので使いません。
 - Host を ALB の名前にするので、Django の `ALLOWED_HOSTS` は `alb.stg.horohoro-dev-rc.com` です。ブラウザが送る Origin は `https://stg.horohoro-dev-rc.com` なので、`CSRF_TRUSTED_ORIGINS` に入れます（`backend/ecspresso/api/stg/ecs-task-def.json`）。
 - S3 のバケットは、ディストリビューション1つからの `s3:GetObject` だけを許します。オブジェクトの URL に直接つなぐと 403 になります。一覧を許さないので、ないファイルを CloudFront から読んだときも 403 になります。

@@ -76,7 +76,7 @@ resource "aws_cloudfront_distribution" "main" {
   # 画面のファイル。オブジェクトの Cache-Control に従ってキャッシュする
   default_cache_behavior {
     target_origin_id           = local.origin_id_frontend
-    viewer_protocol_policy     = "redirect-to-https"
+    viewer_protocol_policy     = "https-only"
     allowed_methods            = ["GET", "HEAD"]
     cached_methods             = ["GET", "HEAD"]
     compress                   = true
@@ -93,7 +93,7 @@ resource "aws_cloudfront_distribution" "main" {
   ordered_cache_behavior {
     path_pattern             = "/api/*"
     target_origin_id         = local.origin_id_api
-    viewer_protocol_policy   = "redirect-to-https"
+    viewer_protocol_policy   = "https-only"
     allowed_methods          = ["GET", "HEAD", "OPTIONS", "PUT", "POST", "PATCH", "DELETE"]
     cached_methods           = ["GET", "HEAD"]
     cache_policy_id          = data.aws_cloudfront_cache_policy.caching_disabled.id
