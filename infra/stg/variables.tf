@@ -14,7 +14,10 @@ locals {
 
   # GitHub Actions のデプロイ（.github/workflows/deploy-stg.yml）は、このブランチへの push で動く
   github_repository = "horohoro-dev/realtime-chat-aws"
-  deploy_branch     = "develop"
+  # GitHub の API（GET /repos/<owner>/<name>）の owner.id と id
+  github_owner_id      = 246857510
+  github_repository_id = 1471770363
+  deploy_branch        = "develop"
 
   ecr = {
     keep_image_count = 5

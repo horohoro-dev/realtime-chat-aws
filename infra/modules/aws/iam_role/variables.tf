@@ -20,7 +20,10 @@ variable "hcp_workspace" {
 variable "github_deploy" {
   type = object({
     repository = string # owner/name
-    branch     = string # このブランチへの push のジョブだけがロールを引き受けられる
+    # GitHub が付ける、オーナーとリポジトリの数字の ID。名前を変えても変わらない
+    owner_id      = number
+    repository_id = number
+    branch        = string # このブランチへの push のジョブだけがロールを引き受けられる
     # イメージを push できる ECR のリポジトリ
     ecr_repository_arn = string
     # デプロイで使うイメージのタグを書き込む Parameter Store の名前（/ から始まる）
