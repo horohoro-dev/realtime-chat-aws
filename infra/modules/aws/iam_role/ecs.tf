@@ -21,13 +21,35 @@ resource "aws_iam_role" "ecs_task_execution" {
   })
 }
 
-resource "aws_iam_role_policy_attachment" "ecs_task_execution" {
-  for_each = local.ecs_enabled ? {
-    ecs_task_execution_role_policy = "arn:aws:iam::aws:policy/service-role/AmazonECSTaskExecutionRolePolicy"
-  } : {}
-
-  role       = aws_iam_role.ecs_task_execution[0].name
-  policy_arn = each.value
+# ecr:GetAuthorizationToken は、リソースを指定できない
+#trivy:ignore:AWS-0057
+resource "aws_iam_role_policy" "ecs_task_execution_pull_and_log" {
+  count = local.ecs_enabled ? 1 : 0
+  name  = "pull-images-and-write-logs"
+  role  = aws_iam_role.ecs_task_execution[0].id
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [
+      {
+        Sid      = "EcrLogin"
+        Effect   = "Allow"
+        Action   = "ecr:GetAuthorizationToken"
+        Resource = "*"
+      },
+      {
+        Sid      = "PullImages"
+        Effect   = "Allow"
+        Action   = ["ecr:BatchCheckLayerAvailability", "ecr:BatchGetImage", "ecr:GetDownloadUrlForLayer"]
+        Resource = var.ecs.ecr_repository_arns
+      },
+      {
+        Sid      = "WriteLogs"
+        Effect   = "Allow"
+        Action   = ["logs:CreateLogStream", "logs:PutLogEvents"]
+        Resource = [for arn in var.ecs.log_group_arns : "${trimsuffix(arn, ":*")}:*"]
+      },
+    ]
+  })
 }
 
 resource "aws_iam_role_policy" "ecs_task_execution_secrets" {

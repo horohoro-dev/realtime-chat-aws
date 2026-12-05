@@ -10,7 +10,9 @@ module "iam_role" {
   hcp_project      = local.hcp_project
   hcp_workspace    = local.hcp_workspace
   ecs = {
-    task_secret_arns = [module.rds.master_user_secret_arn, module.secrets_manager.arn_django_secret_key]
+    task_secret_arns    = [module.rds.master_user_secret_arn, module.secrets_manager.arn_django_secret_key]
+    ecr_repository_arns = [module.ecr.arn_backend]
+    log_group_arns      = [module.cloudwatch_log_group.arn_ecs_api, module.cloudwatch_log_group.arn_ecs_db_migrator]
   }
   github_deploy = {
     repository                 = local.github_repository

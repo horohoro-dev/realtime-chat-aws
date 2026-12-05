@@ -50,6 +50,8 @@ jobs:
         with:
           role-to-assume: ${{ secrets.AWS_DEPLOY_ROLE_ARN_STG }}
           aws-region: ${{ env.AWS_REGION }}
+          # 公開リポジトリの Actions のログに、AWS のアカウント ID を出さない
+          mask-aws-account-id: true
 
       - name: イメージのタグとリポジトリを決める
         run: |
