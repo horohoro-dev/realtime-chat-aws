@@ -195,9 +195,25 @@ module "cloudwatch_log_group" {
   ecs_retention_in_days = local.ecs.log_retention_in_days
 }
 
+# マネージドログインのカスタムドメインは、親のドメイン（app_host）の A レコードができてから作る
+module "cognito" {
+  source          = "../modules/aws/cognito"
+  env             = local.env
+  domain_name     = local.auth_host
+  certificate_arn = module.acm_us_east_1.arn
+  zone_id         = module.route53.zone_id_realtime_chat
+  # パスは backend/apps/accounts/urls.py と合わせる
+  callback_urls       = ["https://${local.app_host}/api/login/callback/"]
+  logout_urls         = ["https://${local.app_host}/"]
+  deletion_protection = true
+
+  depends_on = [module.route53]
+}
+
 module "secrets_manager" {
-  source = "../modules/aws/secrets_manager"
-  env    = local.env
+  source                = "../modules/aws/secrets_manager"
+  env                   = local.env
+  cognito_client_secret = module.cognito.client_secret_backend
 }
 
 module "parameter_store" {

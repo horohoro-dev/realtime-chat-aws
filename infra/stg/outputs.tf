@@ -42,3 +42,7 @@ output "role_arn_github_deploy" {
 output "ecr_repository_url_backend" {
   value = module.ecr.repository_url_backend
 }
+
+output "cognito_user_pool_id" {
+  value = module.cognito.user_pool_id
+}
