@@ -20,6 +20,11 @@ on:
       - "backend/**"
       - ".github/workflows/deploy-stg.yml"
   workflow_dispatch:
+    inputs:
+      fail_db_check:
+        description: "DB への接続の確認をわざと失敗させ、サービスを前のタスク定義に戻す手順を試す"
+        type: boolean
+        default: false
 
 # デプロイは1つずつ順に動かす。途中で止めると、マイグレーションだけが進んだ状態になりうる
 concurrency:
@@ -117,12 +122,20 @@ jobs:
 
       # ALB のヘルスチェックは DB を使わないので、API の利用者で DB に接続できることをここで確かめる。
       # --skip-task-definition は、サービスが今使っているタスク定義を、サービスと同じネットワークで動かす。
-      # migrate --check は DB を読むだけで、適用していないマイグレーションがあれば失敗する
+      # migrate --check は DB を読むだけで、適用していないマイグレーションがあれば失敗する。
+      # 手で動かすときに fail_db_check を選ぶと、終了コード 1 で終わるコマンドに差し替える
       - name: API の利用者で DB に接続できることを確かめる
         id: db_check
+        env:
+          FAIL_DB_CHECK: ${{ inputs.fail_db_check }}
         run: |
+          command='["python","manage.py","migrate","--check"]'
+          if [ "$FAIL_DB_CHECK" = "true" ]; then
+            echo "fail_db_check が選ばれたので、確認をわざと失敗させます"
+            command='["python","-c","raise SystemExit(1)"]'
+          fi
           ecspresso run --config backend/ecspresso/api/stg/ecspresso.yml --skip-task-definition \
-            --overrides '{"containerOverrides":[{"name":"app","command":["python","manage.py","migrate","--check"]}]}'
+            --overrides "{\"containerOverrides\":[{\"name\":\"app\",\"command\":$command}]}"
 
       # デプロイのサーキットブレーカーは、タスクが起動しないときにしか戻さない。
       # DB に接続できないタスクは起動して ALB のヘルスチェックも通るので、ここで戻す
