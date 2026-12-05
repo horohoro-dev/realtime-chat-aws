@@ -22,11 +22,12 @@ resource "aws_lb_target_group" "api" {
   vpc_id               = var.vpc_id
   deregistration_delay = 30
 
-  # /api/health/ は DB に触らずに 200 を返す（backend/config/middleware.py）
+  # /api/health/ は DB に触らずに 200 を返す（backend/config/middleware.py）。
+  # 新しいタスクは interval × healthy_threshold（約20秒）で healthy になる
   health_check {
     path                = "/api/health/"
     matcher             = "200"
-    interval            = 30
+    interval            = 10
     timeout             = 5
     healthy_threshold   = 2
     unhealthy_threshold = 3
