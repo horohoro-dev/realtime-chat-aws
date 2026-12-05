@@ -1,0 +1,21 @@
+{
+  "capacityProviderStrategy": [
+    {
+      "base": 0,
+      "capacityProvider": "FARGATE",
+      "weight": 1
+    }
+  ],
+  "networkConfiguration": {
+    "awsvpcConfiguration": {
+      "assignPublicIp": "DISABLED",
+      "securityGroups": [
+        "{{ ssm `/realtime-chat/stg/ecspresso/sg-id-backend` }}"
+      ],
+      "subnets": [
+        "{{ ssm `/realtime-chat/stg/ecspresso/private-subnet-id-1a` }}",
+        "{{ ssm `/realtime-chat/stg/ecspresso/private-subnet-id-1c` }}"
+      ]
+    }
+  }
+}

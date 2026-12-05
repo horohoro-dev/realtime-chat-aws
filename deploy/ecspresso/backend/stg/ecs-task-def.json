@@ -1,0 +1,84 @@
+{
+  "containerDefinitions": [
+    {
+      "cpu": 0,
+      "environment": [
+        {
+          "name": "ALLOWED_HOSTS",
+          "value": "alb.stg.horohoro-dev-rc.com"
+        },
+        {
+          "name": "CSRF_TRUSTED_ORIGINS",
+          "value": "https://stg.horohoro-dev-rc.com"
+        },
+        {
+          "name": "DB_HOST",
+          "value": "{{ ssm `/realtime-chat/stg/ecspresso/db-host` }}"
+        },
+        {
+          "name": "DB_PORT",
+          "value": "{{ ssm `/realtime-chat/stg/ecspresso/db-port` }}"
+        },
+        {
+          "name": "DB_NAME",
+          "value": "{{ ssm `/realtime-chat/stg/ecspresso/db-name` }}"
+        }
+      ],
+      "essential": true,
+      "image": "{{ ssm `/realtime-chat/stg/ecspresso/ecr-repository-url-backend` }}:{{ ssm `/realtime-chat/stg/backend/image-tag` }}",
+      "linuxParameters": {
+        "initProcessEnabled": true
+      },
+      "logConfiguration": {
+        "logDriver": "awslogs",
+        "options": {
+          "awslogs-group": "/ecs/rc-backend-stg",
+          "awslogs-region": "ap-northeast-1",
+          "awslogs-stream-prefix": "ecs"
+        }
+      },
+      "name": "app",
+      "portMappings": [
+        {
+          "containerPort": 8000,
+          "hostPort": 8000,
+          "protocol": "tcp"
+        }
+      ],
+      "readonlyRootFilesystem": false,
+      "secrets": [
+        {
+          "name": "SECRET_KEY",
+          "valueFrom": "{{ ssm `/realtime-chat/stg/ecspresso/django-secret-key-secret-arn` }}"
+        },
+        {
+          "name": "DB_USER",
+          "valueFrom": "{{ ssm `/realtime-chat/stg/ecspresso/db-master-user-secret-arn` }}:username::"
+        },
+        {
+          "name": "DB_PASSWORD",
+          "valueFrom": "{{ ssm `/realtime-chat/stg/ecspresso/db-master-user-secret-arn` }}:password::"
+        }
+      ]
+    }
+  ],
+  "cpu": "256",
+  "executionRoleArn": "{{ ssm `/realtime-chat/stg/ecspresso/task-execution-role-arn` }}",
+  "family": "rc-backend-stg",
+  "memory": "512",
+  "networkMode": "awsvpc",
+  "requiresCompatibilities": [
+    "FARGATE"
+  ],
+  "runtimePlatform": {
+    "cpuArchitecture": "X86_64",
+    "operatingSystemFamily": "LINUX"
+  },
+  "tags": [
+    {
+      "key": "Env",
+      "value": "stg"
+    }
+  ],
+  "taskRoleArn": "{{ ssm `/realtime-chat/stg/ecspresso/task-role-arn-backend` }}"
+}
