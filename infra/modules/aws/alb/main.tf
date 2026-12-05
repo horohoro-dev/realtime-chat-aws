@@ -14,8 +14,8 @@ resource "aws_lb" "main" {
   }
 }
 
-resource "aws_lb_target_group" "backend" {
-  name                 = "rc-backend-${var.env}"
+resource "aws_lb_target_group" "api" {
+  name                 = "rc-api-${var.env}"
   target_type          = "ip"
   protocol             = "HTTP"
   port                 = 8000
@@ -33,7 +33,7 @@ resource "aws_lb_target_group" "backend" {
   }
 
   tags = {
-    Name = "rc-backend-${var.env}"
+    Name = "rc-api-${var.env}"
   }
 }
 
@@ -46,6 +46,6 @@ resource "aws_lb_listener" "https" {
 
   default_action {
     type             = "forward"
-    target_group_arn = aws_lb_target_group.backend.arn
+    target_group_arn = aws_lb_target_group.api.arn
   }
 }

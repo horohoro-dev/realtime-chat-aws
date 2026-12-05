@@ -10,7 +10,7 @@
     "awsvpcConfiguration": {
       "assignPublicIp": "DISABLED",
       "securityGroups": [
-        "{{ ssm `/realtime-chat/stg/ecspresso/sg-id-backend` }}"
+        "{{ ssm `/realtime-chat/stg/ecspresso/sg-id-db-migrator` }}"
       ],
       "subnets": [
         "{{ ssm `/realtime-chat/stg/ecspresso/private-subnet-id-1a` }}",

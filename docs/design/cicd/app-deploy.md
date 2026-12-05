@@ -8,7 +8,7 @@
 
 | 管理するもの | 道具 | 場所 |
 |---|---|---|
-| ECS のタスク定義とサービス | [ecspresso](https://github.com/kayac/ecspresso) | `backend/ecspresso/<アプリ>/<env>/` |
+| ECS のタスク定義とサービス | [ecspresso](https://github.com/kayac/ecspresso) | `backend/ecspresso/<タスク>/<env>/` |
 | それ以外の AWS のリソース | Terraform | `infra/modules/aws/` の、AWS のコンソールのサービスごとのモジュール（下の表） |
 
 | モジュール | 作るもの |
@@ -16,8 +16,8 @@
 | `ecr`（中身は `ecr_unit`） | ECR のリポジトリとライフサイクルポリシー。リポジトリ1つ分の設定を `ecr_unit` にまとめ、`ecr` がアプリごとに呼ぶ。タグのないイメージは1日で消し、ほかは新しいほうから環境ごとの数（stg は5個）を残す |
 | `alb` | ALB、ターゲットグループ、リスナー |
 | `ecs` | ECS のクラスター（キャパシティプロバイダー、ECS Exec のログ、Container Insights） |
-| `security_group` | ALB、バックエンドのタスク、RDS の SG |
-| `iam_role` | タスクの実行ロール、バックエンドのタスクロール、デプロイ用のロール |
+| `security_group` | ALB、API のタスク、マイグレーションのタスク、RDS の SG |
+| `iam_role` | タスクの実行ロール、API のタスクロール、デプロイ用のロール |
 | `cloudwatch_log_group` | タスクのロググループ |
 | `secrets_manager` | Django の `SECRET_KEY` のシークレット |
 | `parameter_store` | ecspresso が読む値（`/realtime-chat/<env>/ecspresso/*`） |
@@ -34,10 +34,12 @@
 
 ecspresso の定義は、デプロイするイメージを作るアプリのフォルダ（`backend/`）に置きます。タスク定義のコマンド、ポート、環境変数はアプリのコードに合わせて変わるので、コードと一緒に変更して確かめます。フロントエンドは S3 と CloudFront で配信し、ECS を使わないので、ecspresso の定義はありません。
 
+名前の付け方：ECR のリポジトリ（`rc-backend-<env>`）とイメージのタグは、`backend/` から作るイメージ1つに付けます。ECS のサービス、タスク定義、SG、タスクロール、ロググループ、ターゲットグループは、そのイメージで動かすタスクごとに `rc-api-<env>`、`rc-db-migrator-<env>` のように名前を付けます。`backend/` から動かすタスクが増えたら、タスクごとにフォルダと名前を足します。
+
 | フォルダ | 使い方 | 中身 |
 |---|---|---|
-| `backend/ecspresso/api/stg/` | `ecspresso deploy` | API のサービス。stg は FARGATE_SPOT、タスク数 1、ECS Exec を有効にする。FARGATE_SPOT はタスクを止める2分前に SIGTERM を送るので、コンテナの `stopTimeout` を上限の120秒にして、処理中のリクエストを終える時間を取る |
-| `backend/ecspresso/db-migrator/stg/` | `ecspresso run` | `python manage.py migrate` を1回だけのタスクとして動かす。中断されないよう FARGATE で動かす |
+| `backend/ecspresso/api/stg/` | `ecspresso deploy` | API のサービス `rc-api-stg`。stg は FARGATE_SPOT、タスク数 1、ECS Exec を有効にする。FARGATE_SPOT はタスクを止める2分前に SIGTERM を送るので、コンテナの `stopTimeout` を上限の120秒にして、処理中のリクエストを終える時間を取る |
+| `backend/ecspresso/db-migrator/stg/` | `ecspresso run` | タスク定義 `rc-db-migrator-stg`。`python manage.py migrate` を1回だけのタスクとして動かす。中断されないよう FARGATE で動かす |
 
 どちらも同じイメージを使います。DB の利用者名とパスワードは、RDS が管理するマスターのシークレットの JSON のキー（`username`、`password`）から、ECS が環境変数 `DB_USER`、`DB_PASSWORD` に入れます。Django の `SECRET_KEY` は、Terraform が作った Secrets Manager のシークレットから入れます。
 

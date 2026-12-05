@@ -1,6 +1,6 @@
 region: ap-northeast-1
 cluster: rc-stg
-service: rc-backend-stg
+service: rc-api-stg
 service_definition: ecs-service-def.json
 task_definition: ecs-task-def.json
 timeout: "10m0s"

@@ -56,33 +56,33 @@ resource "aws_vpc_security_group_ingress_rule" "alb_https_from_cloudfront" {
   to_port           = 443
 }
 
-resource "aws_vpc_security_group_egress_rule" "alb_to_backend" {
+resource "aws_vpc_security_group_egress_rule" "alb_to_api" {
   count                        = var.app_enabled ? 1 : 0
   security_group_id            = aws_security_group.alb[0].id
-  description                  = "HTTP to backend ECS tasks"
-  referenced_security_group_id = aws_security_group.backend[0].id
+  description                  = "HTTP to API ECS tasks"
+  referenced_security_group_id = aws_security_group.api[0].id
   ip_protocol                  = "tcp"
   from_port                    = 8000
   to_port                      = 8000
 }
 
 /************************************************************
-バックエンドのECSタスクのSG
+APIのECSタスクのSG
 ************************************************************/
-resource "aws_security_group" "backend" {
+resource "aws_security_group" "api" {
   count       = var.app_enabled ? 1 : 0
-  name        = "rc-backend-${var.env}"
-  description = "Backend ECS tasks"
+  name        = "rc-api-${var.env}"
+  description = "API ECS tasks"
   vpc_id      = var.vpc_id
 
   tags = {
-    Name = "rc-backend-${var.env}"
+    Name = "rc-api-${var.env}"
   }
 }
 
-resource "aws_vpc_security_group_ingress_rule" "backend_from_alb" {
+resource "aws_vpc_security_group_ingress_rule" "api_from_alb" {
   count                        = var.app_enabled ? 1 : 0
-  security_group_id            = aws_security_group.backend[0].id
+  security_group_id            = aws_security_group.api[0].id
   description                  = "HTTP from ALB"
   referenced_security_group_id = aws_security_group.alb[0].id
   ip_protocol                  = "tcp"
@@ -93,9 +93,9 @@ resource "aws_vpc_security_group_ingress_rule" "backend_from_alb" {
 # ECR、Secrets Manager、CloudWatch Logs などの AWS の API に、NAT インスタンスを通して HTTPS でつなぐ。
 # VPC エンドポイントを置いていないので、送信先のアドレスを限れない
 #trivy:ignore:AWS-0104
-resource "aws_vpc_security_group_egress_rule" "backend_https" {
+resource "aws_vpc_security_group_egress_rule" "api_https" {
   count             = var.app_enabled ? 1 : 0
-  security_group_id = aws_security_group.backend[0].id
+  security_group_id = aws_security_group.api[0].id
   description       = "HTTPS to AWS APIs through the NAT instance"
   cidr_ipv4         = "0.0.0.0/0"
   ip_protocol       = "tcp"
@@ -103,9 +103,46 @@ resource "aws_vpc_security_group_egress_rule" "backend_https" {
   to_port           = 443
 }
 
-resource "aws_vpc_security_group_egress_rule" "backend_to_rds" {
+resource "aws_vpc_security_group_egress_rule" "api_to_rds" {
   count                        = var.app_enabled ? 1 : 0
-  security_group_id            = aws_security_group.backend[0].id
+  security_group_id            = aws_security_group.api[0].id
+  description                  = "PostgreSQL to RDS"
+  referenced_security_group_id = aws_security_group.rds[0].id
+  ip_protocol                  = "tcp"
+  from_port                    = 5432
+  to_port                      = 5432
+}
+
+/************************************************************
+DBのマイグレーションのECSタスクのSG。受信は受けない
+************************************************************/
+resource "aws_security_group" "db_migrator" {
+  count       = var.app_enabled ? 1 : 0
+  name        = "rc-db-migrator-${var.env}"
+  description = "DB migration ECS tasks"
+  vpc_id      = var.vpc_id
+
+  tags = {
+    Name = "rc-db-migrator-${var.env}"
+  }
+}
+
+# ECR、Secrets Manager、CloudWatch Logs などの AWS の API に、NAT インスタンスを通して HTTPS でつなぐ。
+# VPC エンドポイントを置いていないので、送信先のアドレスを限れない
+#trivy:ignore:AWS-0104
+resource "aws_vpc_security_group_egress_rule" "db_migrator_https" {
+  count             = var.app_enabled ? 1 : 0
+  security_group_id = aws_security_group.db_migrator[0].id
+  description       = "HTTPS to AWS APIs through the NAT instance"
+  cidr_ipv4         = "0.0.0.0/0"
+  ip_protocol       = "tcp"
+  from_port         = 443
+  to_port           = 443
+}
+
+resource "aws_vpc_security_group_egress_rule" "db_migrator_to_rds" {
+  count                        = var.app_enabled ? 1 : 0
+  security_group_id            = aws_security_group.db_migrator[0].id
   description                  = "PostgreSQL to RDS"
   referenced_security_group_id = aws_security_group.rds[0].id
   ip_protocol                  = "tcp"
@@ -128,11 +165,21 @@ resource "aws_security_group" "rds" {
   }
 }
 
-resource "aws_vpc_security_group_ingress_rule" "rds_from_backend" {
+resource "aws_vpc_security_group_ingress_rule" "rds_from_api" {
   count                        = var.app_enabled ? 1 : 0
   security_group_id            = aws_security_group.rds[0].id
-  description                  = "PostgreSQL from backend ECS tasks"
-  referenced_security_group_id = aws_security_group.backend[0].id
+  description                  = "PostgreSQL from API ECS tasks"
+  referenced_security_group_id = aws_security_group.api[0].id
+  ip_protocol                  = "tcp"
+  from_port                    = 5432
+  to_port                      = 5432
+}
+
+resource "aws_vpc_security_group_ingress_rule" "rds_from_db_migrator" {
+  count                        = var.app_enabled ? 1 : 0
+  security_group_id            = aws_security_group.rds[0].id
+  description                  = "PostgreSQL from DB migration ECS tasks"
+  referenced_security_group_id = aws_security_group.db_migrator[0].id
   ip_protocol                  = "tcp"
   from_port                    = 5432
   to_port                      = 5432

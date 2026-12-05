@@ -161,7 +161,7 @@ resource "aws_iam_role_policy" "github_deploy" {
         Sid      = "PassTaskRoles"
         Effect   = "Allow"
         Action   = "iam:PassRole"
-        Resource = [aws_iam_role.ecs_task_execution[0].arn, aws_iam_role.ecs_task_backend[0].arn]
+        Resource = [aws_iam_role.ecs_task_execution[0].arn, aws_iam_role.ecs_task_api[0].arn]
         Condition = {
           StringEquals = { "iam:PassedToService" = "ecs-tasks.amazonaws.com" }
         }

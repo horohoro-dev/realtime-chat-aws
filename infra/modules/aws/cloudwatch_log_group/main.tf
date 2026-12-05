@@ -2,8 +2,8 @@
 ECSのタスクのログ
 ************************************************************/
 # ロググループの名前は、backend/ecspresso/ のタスク定義の awslogs-group と合わせる
-resource "aws_cloudwatch_log_group" "ecs_backend" {
-  name              = "/ecs/rc-backend-${var.env}"
+resource "aws_cloudwatch_log_group" "ecs_api" {
+  name              = "/ecs/rc-api-${var.env}"
   retention_in_days = var.ecs_retention_in_days
 }
 

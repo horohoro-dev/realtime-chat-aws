@@ -22,7 +22,7 @@ locals {
 
   ecs = {
     # 名前は backend/ecspresso/ の定義と合わせる
-    service_name_backend    = "rc-backend-${local.env}"
+    service_name_api        = "rc-api-${local.env}"
     task_family_db_migrator = "rc-db-migrator-${local.env}"
     container_insights      = "disabled"
     log_retention_in_days   = 30

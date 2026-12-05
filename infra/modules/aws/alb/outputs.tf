@@ -6,6 +6,6 @@ output "zone_id" {
   value = aws_lb.main.zone_id
 }
 
-output "target_group_arn_backend" {
-  value = aws_lb_target_group.backend.arn
+output "target_group_arn_api" {
+  value = aws_lb_target_group.api.arn
 }

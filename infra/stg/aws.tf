@@ -20,7 +20,7 @@ module "iam_role" {
     ecspresso_parameter_prefix = module.parameter_store.ecspresso_prefix
     ecs_cluster_arn            = module.ecs.cluster_arn
     ecs_cluster_name           = module.ecs.cluster_name
-    ecs_service_names          = [local.ecs.service_name_backend]
+    ecs_service_names          = [local.ecs.service_name_api]
     ecs_run_task_families      = [local.ecs.task_family_db_migrator]
     log_group_arns             = [module.cloudwatch_log_group.arn_ecs_db_migrator]
   }
@@ -159,10 +159,11 @@ module "parameter_store" {
     "ecr-repository-url-backend"   = module.ecr.repository_url_backend
     "private-subnet-id-1a"         = module.subnet.id_private_1a
     "private-subnet-id-1c"         = module.subnet.id_private_1c
-    "sg-id-backend"                = module.security_group.backend_id
-    "tg-arn-backend"               = module.alb.target_group_arn_backend
+    "sg-id-api"                    = module.security_group.api_id
+    "sg-id-db-migrator"            = module.security_group.db_migrator_id
+    "tg-arn-api"                   = module.alb.target_group_arn_api
     "task-execution-role-arn"      = module.iam_role.role_arn_ecs_task_execution
-    "task-role-arn-backend"        = module.iam_role.role_arn_ecs_task_backend
+    "task-role-arn-api"            = module.iam_role.role_arn_ecs_task_api
     "db-host"                      = module.rds.address
     "db-port"                      = tostring(module.rds.port)
     "db-name"                      = module.rds.db_name

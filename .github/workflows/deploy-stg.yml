@@ -31,7 +31,7 @@ env:
   IMAGE_TAG_PARAMETER: /realtime-chat/stg/backend/image-tag
   ECR_REPOSITORY_URL_PARAMETER: /realtime-chat/stg/ecspresso/ecr-repository-url-backend
   ECS_CLUSTER: rc-stg
-  ECS_SERVICE: rc-backend-stg
+  ECS_SERVICE: rc-api-stg
   ECSPRESSO_VERSION: 2.8.2
   ECSPRESSO_SHA256: 62d82c0cd9929c6896c5d507ec79fae6f51524448a6e48a06eb85a864dee4adc
 

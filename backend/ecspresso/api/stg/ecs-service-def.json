@@ -25,14 +25,14 @@
     {
       "containerName": "app",
       "containerPort": 8000,
-      "targetGroupArn": "{{ ssm `/realtime-chat/stg/ecspresso/tg-arn-backend` }}"
+      "targetGroupArn": "{{ ssm `/realtime-chat/stg/ecspresso/tg-arn-api` }}"
     }
   ],
   "networkConfiguration": {
     "awsvpcConfiguration": {
       "assignPublicIp": "DISABLED",
       "securityGroups": [
-        "{{ ssm `/realtime-chat/stg/ecspresso/sg-id-backend` }}"
+        "{{ ssm `/realtime-chat/stg/ecspresso/sg-id-api` }}"
       ],
       "subnets": [
         "{{ ssm `/realtime-chat/stg/ecspresso/private-subnet-id-1a` }}",

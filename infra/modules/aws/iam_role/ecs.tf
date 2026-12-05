@@ -8,7 +8,7 @@ ECSのタスクの実行ロール（ECSがイメージの取得、ログの書�
 resource "aws_iam_role" "ecs_task_execution" {
   count       = local.ecs_enabled ? 1 : 0
   name        = "rc-ecs-task-execution-${var.env}"
-  description = "Allows ECS to pull images, write logs and read the backend secrets."
+  description = "Allows ECS to pull images, write logs and read the task secrets."
   assume_role_policy = jsonencode({
     Version = "2012-10-17"
     Statement = [
@@ -47,12 +47,12 @@ resource "aws_iam_role_policy" "ecs_task_execution_secrets" {
 }
 
 /************************************************************
-バックエンドのECSタスクロール（アプリがAWSを呼ぶときの権限）
+APIのECSタスクロール（アプリがAWSを呼ぶときの権限）
 ************************************************************/
-resource "aws_iam_role" "ecs_task_backend" {
+resource "aws_iam_role" "ecs_task_api" {
   count       = local.ecs_enabled ? 1 : 0
-  name        = "rc-backend-task-${var.env}"
-  description = "Task role for the backend. Allows ECS Exec."
+  name        = "rc-api-task-${var.env}"
+  description = "Task role for the API. Allows ECS Exec."
   assume_role_policy = jsonencode({
     Version = "2012-10-17"
     Statement = [
@@ -67,10 +67,10 @@ resource "aws_iam_role" "ecs_task_backend" {
 
 # ECS Exec が使う ssmmessages の操作は、リソースを指定できない
 #trivy:ignore:AWS-0057
-resource "aws_iam_role_policy" "ecs_task_backend_exec" {
+resource "aws_iam_role_policy" "ecs_task_api_exec" {
   count = local.ecs_enabled ? 1 : 0
   name  = "ecs-exec"
-  role  = aws_iam_role.ecs_task_backend[0].id
+  role  = aws_iam_role.ecs_task_api[0].id
   policy = jsonencode({
     Version = "2012-10-17"
     Statement = [

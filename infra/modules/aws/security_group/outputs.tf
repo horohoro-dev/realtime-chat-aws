@@ -12,8 +12,12 @@ output "alb_id" {
   value = try(aws_security_group.alb[0].id, null)
 }
 
-output "backend_id" {
-  value = try(aws_security_group.backend[0].id, null)
+output "api_id" {
+  value = try(aws_security_group.api[0].id, null)
+}
+
+output "db_migrator_id" {
+  value = try(aws_security_group.db_migrator[0].id, null)
 }
 
 output "rds_id" {
