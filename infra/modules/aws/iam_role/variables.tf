@@ -38,6 +38,11 @@ variable "github_deploy" {
     ecs_run_task_families = list(string)
     # 1回だけのタスクのログを読むロググループ
     log_group_arns = list(string)
+    # 画面のファイルを置く S3 のバケットと、キャッシュを消せる CloudFront のディストリビューション
+    frontend_bucket_arn         = string
+    cloudfront_distribution_arn = string
+    # フロントエンドのデプロイが読む値を置いた Parameter Store のパス（/ から始まる）
+    frontend_parameter_prefix = string
   })
   default = null
 

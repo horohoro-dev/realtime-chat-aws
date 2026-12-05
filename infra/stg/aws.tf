@@ -31,6 +31,10 @@ module "iam_role" {
     # API のタスク定義は、デプロイの後に DB への接続を確かめる1回だけのタスクで使う
     ecs_run_task_families = [local.ecs.task_family_db_migrator, local.ecs.task_family_api]
     log_group_arns        = [module.cloudwatch_log_group.arn_ecs_db_migrator, module.cloudwatch_log_group.arn_ecs_api]
+    # 画面のファイルの配置と、CloudFront のキャッシュの削除
+    frontend_bucket_arn         = module.s3.arn_frontend
+    cloudfront_distribution_arn = module.cloudfront.distribution_arn
+    frontend_parameter_prefix   = module.parameter_store.frontend_prefix
   }
 }
 
@@ -72,6 +76,25 @@ module "route53" {
         name                   = module.alb.dns_name
         zone_id                = module.alb.zone_id
         evaluate_target_health = true
+      }
+    }
+    # 画面と API。CloudFront のエイリアスでは、ヘルスチェックの評価を使えない
+    app = {
+      name = local.app_host
+      type = "A"
+      alias = {
+        name                   = module.cloudfront.domain_name
+        zone_id                = module.cloudfront.hosted_zone_id
+        evaluate_target_health = false
+      }
+    }
+    app_ipv6 = {
+      name = local.app_host
+      type = "AAAA"
+      alias = {
+        name                   = module.cloudfront.domain_name
+        zone_id                = module.cloudfront.hosted_zone_id
+        evaluate_target_health = false
       }
     }
   }
@@ -144,6 +167,22 @@ module "alb" {
   certificate_arn    = module.acm_ap_northeast_1.arn
 }
 
+module "s3" {
+  source                               = "../modules/aws/s3"
+  env                                  = local.env
+  frontend_cloudfront_distribution_arn = module.cloudfront.distribution_arn
+}
+
+# 画面（S3）と /api/*（ALB）を、app_host の1つのドメインで配信する
+module "cloudfront" {
+  source                               = "../modules/aws/cloudfront"
+  env                                  = local.env
+  domain_name                          = local.app_host
+  certificate_arn                      = module.acm_us_east_1.arn
+  frontend_bucket_regional_domain_name = module.s3.bucket_regional_domain_name_frontend
+  api_origin_domain_name               = local.alb_host
+}
+
 module "ecs" {
   source             = "../modules/aws/ecs"
   env                = local.env
@@ -180,5 +219,9 @@ module "parameter_store" {
     "db-app-user"                         = local.rds.app_username
     "db-master-user-secret-arn"           = module.rds.master_user_secret_arn
     "django-secret-key-secret-arn"        = module.secrets_manager.arn_django_secret_key
+  }
+  frontend = {
+    "bucket-name"                = module.s3.bucket_frontend
+    "cloudfront-distribution-id" = module.cloudfront.distribution_id
   }
 }

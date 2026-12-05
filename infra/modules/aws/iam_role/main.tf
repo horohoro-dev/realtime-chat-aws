@@ -362,7 +362,7 @@ resource "aws_iam_role_policy" "ecs_task_api_db_connect" {
 /************************************************************
 GitHub Actions のデプロイ用のロール
 ************************************************************/
-# アプリのデプロイ（イメージの push、ecspresso での ECS の更新）にだけ使う。
+# アプリのデプロイ（イメージの push、ecspresso での ECS の更新、画面のファイルの S3 への配置と CloudFront のキャッシュの削除）にだけ使う。
 # Terraform の apply は HCP Terraform のロールで行い、このロールには Terraform の権限を付けない。
 # タスク定義に渡す ECS のロール（上の ECS のタスクの実行ロールと API のタスクロール）が要るので、github_deploy を渡すときは ecs も渡す
 
@@ -539,6 +539,31 @@ resource "aws_iam_role_policy" "github_deploy" {
         Effect   = "Allow"
         Action   = ["logs:GetLogEvents", "logs:FilterLogEvents"]
         Resource = [for arn in var.github_deploy.log_group_arns : "${trimsuffix(arn, ":*")}:*"]
+      },
+      {
+        Sid      = "FrontendParameters"
+        Effect   = "Allow"
+        Action   = ["ssm:GetParameter", "ssm:GetParameters"]
+        Resource = "${format(local.github_deploy_arn_prefix, "ssm")}:parameter${var.github_deploy.frontend_parameter_prefix}/*"
+      },
+      # aws s3 sync は、一覧で差分を見て、変わったファイルを置き、なくなったファイルを消す
+      {
+        Sid      = "FrontendBucketList"
+        Effect   = "Allow"
+        Action   = "s3:ListBucket"
+        Resource = var.github_deploy.frontend_bucket_arn
+      },
+      {
+        Sid      = "FrontendObjects"
+        Effect   = "Allow"
+        Action   = ["s3:PutObject", "s3:DeleteObject"]
+        Resource = "${var.github_deploy.frontend_bucket_arn}/*"
+      },
+      {
+        Sid      = "CloudFrontInvalidation"
+        Effect   = "Allow"
+        Action   = ["cloudfront:CreateInvalidation", "cloudfront:GetInvalidation"]
+        Resource = var.github_deploy.cloudfront_distribution_arn
       },
     ]
   })

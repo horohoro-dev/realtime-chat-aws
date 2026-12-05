@@ -2,7 +2,7 @@
 
 作成日：2026-12-05
 
-バックエンド（Django）を ECS にデプロイする仕組みです。Terraform の plan と apply は [Terraform の CI/CD](terraform.md) にあります。
+バックエンド（Django）を ECS に、フロントエンドを S3 と CloudFront にデプロイする仕組みです。フロントエンドは「7. フロントエンドのデプロイ」にあります。Terraform の plan と apply は [Terraform の CI/CD](terraform.md) にあります。
 
 ## 1. Terraform と ecspresso の分担
 
@@ -20,7 +20,9 @@
 | `iam_role` | タスクの実行ロール（API 用とマイグレーション用）、API のタスクロール（ECS Exec と、DB への IAM 認証の接続）、デプロイ用のロール |
 | `cloudwatch_log_group` | タスクのロググループ |
 | `secrets_manager` | Django の `SECRET_KEY` のシークレット |
-| `parameter_store` | ecspresso が読む値（`/realtime-chat/<env>/ecspresso/*`） |
+| `parameter_store` | ecspresso が読む値（`/realtime-chat/<env>/ecspresso/*`）と、フロントエンドのデプロイが読む値（`/realtime-chat/<env>/frontend/*`） |
+| `s3` | フロントエンドのバケット（パブリックアクセスをすべてブロックし、CloudFront の OAC からだけ読ませる） |
+| `cloudfront` | 画面と API を1つのドメインで配信するディストリビューション、OAC、画面の URL に `index.html` を返す CloudFront Functions |
 
 - タスク定義には、デプロイのたびに変わるイメージのタグが入ります。タスク定義を ecspresso に任せるので、イメージのタグを Terraform のコードに書かずに済み、Terraform の plan がタグを戻そうとすることもありません。
 - ecspresso の定義は、環境ごとの値を Terraform が置いた Parameter Store から `{{ ssm }}` で読みます。リポジトリにはアカウント ID やリソースの ID を書きません。
@@ -70,7 +72,19 @@ DB には、タスクごとに別の利用者で接続します。
 
 ## 3. 流れ
 
-develop への push で `.github/workflows/deploy-stg.yml` が動きます。対象は `backend/`（ecspresso の定義を含む）と、このワークフローが変わったときです。Actions の画面から手で動かすこともできます（develop を選んだときだけ）。
+develop への push で `.github/workflows/deploy-stg.yml` が動きます。対象は `backend/`（ecspresso の定義を含む）、`frontend/`、このワークフローが変わったときです。Actions の画面から手で動かすこともできます（develop を選んだときだけ）。
+
+最初の `changes` のジョブが、push の前の commit（`github.event.before`）と今の commit の差分を見て、動かすジョブを決めます。
+
+| 変わったもの | 動かすジョブ |
+|---|---|
+| `backend/` | `backend`（下の1〜6） |
+| `frontend/` | `frontend`（「7. フロントエンドのデプロイ」） |
+| このワークフロー | 両方 |
+
+手で動かしたとき、push の前の commit が見つからないときも、両方を動かします。2つのジョブは同時に動きます。
+
+`backend` のジョブは次のとおりです。
 
 1. イメージをビルドし、commit の SHA の先頭12文字をタグにして ECR に push する。タグは書き換えられないので、同じ commit のイメージが ECR にあれば push しない。ビルドのレイヤーは GitHub Actions のキャッシュに週ごとに置き、依存が変わらなければ依存を入れる層を作り直さない。週が変わると全部の層を作り直し、Debian の更新を入れる
 2. タグを `/realtime-chat/stg/backend/image-tag` に書く
@@ -126,6 +140,9 @@ push で動いたときは、サービスが今動かしているイメージの
 | ECS | タスク定義の登録、stg のクラスターのサービスの作成と更新、更新が終わるまでの待機（サービスのデプロイの読み取り）、マイグレーションと、DB への接続の確認の1回だけのタスクの実行 |
 | IAM | タスクの実行ロール（API 用とマイグレーション用）とタスクロールの `iam:PassRole`（`ecs-tasks.amazonaws.com` に渡すときだけ） |
 | CloudWatch Logs | 1回だけのタスクのログの読み取り |
+| S3 | フロントエンドのバケットの一覧、オブジェクトの書き込みと削除。ほかのバケットには触れない |
+| CloudFront | stg のディストリビューションのキャッシュの削除と、削除の状態の読み取り |
+| Parameter Store（フロントエンド） | `/realtime-chat/<env>/frontend/*` の読み取り（バケットの名前とディストリビューションの ID） |
 
 デプロイ用のロールは、マイグレーションの実行ロールを渡せるので、マスターのシークレットを環境変数に入れるタスクを動かせます。デプロイ用のロールを引き受けられるのは develop ブランチのジョブだけなので、develop に入るコードは PR のレビューを通します。
 
@@ -161,3 +178,35 @@ ecspresso diff --config backend/ecspresso/api/stg/ecspresso.yml
 ```bash
 ecspresso exec --config backend/ecspresso/api/stg/ecspresso.yml --command "python manage.py check --deploy"
 ```
+
+## 7. フロントエンドのデプロイ
+
+### 配信の形
+
+画面と API を、1つのドメイン（stg は `stg.horohoro-dev-rc.com`）の CloudFront で受けます。画面は同じオリジンの `/api/` を呼ぶので、セッションの Cookie と CSRF のトークンがそのまま使えます。
+
+| パス | オリジン | キャッシュ | そのほか |
+|---|---|---|---|
+| `/api/*` | ALB（`alb.stg.horohoro-dev-rc.com`）に HTTPS | しない | すべての HTTP メソッド、ヘッダー、Cookie、クエリ文字列を送る。Host はオリジンの名前にする。応答は書き換えない |
+| それ以外 | S3 のバケット（OAC で読む） | オブジェクトの `Cache-Control` に従う | CloudFront Functions が、パスの最後の部分に `.` がない URL（`/`、`/rooms/1` など）を `/index.html` に書き換える。AWS の管理するセキュリティのヘッダーを付ける |
+
+- http は受け付けず、https だけで受けます。http で来たリクエストには、CloudFront が 403 を返します。証明書は us-east-1 の ACM のもの（`stg.horohoro-dev-rc.com` と `auth.stg.horohoro-dev-rc.com`）です。
+- 画面の URL を `index.html` にする処理は、S3 の振る舞いにだけ付けた CloudFront Functions で行います。ディストリビューションのエラーページの設定は `/api/*` の応答にも効くので使いません。
+- Host を ALB の名前にするので、Django の `ALLOWED_HOSTS` は `alb.stg.horohoro-dev-rc.com` です。ブラウザが送る Origin は `https://stg.horohoro-dev-rc.com` なので、`CSRF_TRUSTED_ORIGINS` に入れます（`backend/ecspresso/api/stg/ecs-task-def.json`）。
+- S3 のバケットは、ディストリビューション1つからの `s3:GetObject` だけを許します。オブジェクトの URL に直接つなぐと 403 になります。一覧を許さないので、ないファイルを CloudFront から読んだときも 403 になります。
+- ALB は、SG で CloudFront のオリジン向けのアドレス（AWS の管理するプレフィックスリスト）からの HTTPS だけを受けます。このアドレスは、ほかの人が作った CloudFront のディストリビューションも使います。CloudFront が付ける秘密のヘッダーで更に絞ることはしていません。
+
+### 流れ
+
+`frontend` のジョブは次のとおりです。
+
+1. `pnpm run build`（型検査と vite build）で `frontend/dist/` を作る
+2. Parameter Store の `/realtime-chat/stg/frontend/bucket-name` と `cloudfront-distribution-id` から、配置先を読む
+3. `assets/` の下のファイルを置く。名前に中身のハッシュが付くので、`Cache-Control: public, max-age=31536000, immutable` を付ける
+4. ほかのファイル（`index.html` など）を置く。`Cache-Control: no-cache` を付け、ブラウザに毎回確かめさせる。CloudFront は、キャッシュのポリシー（Managed-CachingOptimized）の最小の TTL の1秒だけキャッシュする
+5. `dist/` にないファイルを消す。開いている画面が古い `index.html` から読むファイルを、新しいファイルを置く前に消さないよう、最後に消す
+6. CloudFront の `/index.html` のキャッシュを消し、終わるまで待つ。画面の URL は CloudFront Functions が `/index.html` に書き換えてからキャッシュを引くので、このパスだけを消せば足りる
+
+- 失敗したときは、その run を動かし直します。差分は push の前後の commit で見るので、動かし直しても同じジョブが動きます。
+- 最初は、Terraform の apply でバケット、ディストリビューション、Parameter Store の値、ロールの権限を作ってから、Actions の画面で deploy-stg を develop で動かします（Run workflow）。apply の前にマージのときに動いた run は、Parameter Store の値がないので失敗します。
+- 画面の型検査、lint、テストは PR の CI（ci.yml の `frontend`）で通しているので、デプロイではビルドだけをします。

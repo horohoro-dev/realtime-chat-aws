@@ -1,4 +1,8 @@
-# develop への push で、stg のバックエンドをデプロイする。
+# develop への push で、stg のバックエンドとフロントエンドをデプロイする。
+# push で変わったファイルを見て、backend/ が変わったときは backend のジョブを、
+# frontend/ が変わったときは frontend のジョブを動かす。このワークフローが変わったときと、手で動かしたときは両方を動かす
+#
+# backend のジョブ
 # 1. イメージをビルドし、commit の SHA の先頭12文字をタグにして ECR に push する
 # 2. タグを Parameter Store（/realtime-chat/stg/backend/image-tag）に書く。ecspresso の定義はこの値を読む
 # 3. マイグレーションと、API が接続する DB の利用者の権限付与を、1回だけのタスクとして動かす。
@@ -12,6 +16,11 @@
 # イメージに入るファイルと DB に関わるファイルが変わっていなければ1〜5を省き、
 # DB に関わるファイルが変わっていなければ3を省く
 #
+# frontend のジョブ
+# 1. 画面をビルドし、S3 のバケットに置く。ファイル名にハッシュが付く assets/ は長くキャッシュさせ、
+#    index.html などはキャッシュさせない。古いファイルは、新しいファイルを置いた後に消す
+# 2. CloudFront の index.html のキャッシュを消す
+#
 # AWS には GitHub Actions の OIDC で、ロール github-deploy-stg を引き受けて入る。
 # ロールの ARN は、リポジトリの Secrets の AWS_DEPLOY_ROLE_ARN_STG に置く（値は infra/stg の output role_arn_github_deploy）。
 # ロールは develop ブランチのジョブだけが引き受けられる。ジョブに environment を付けると引き受けられなくなる。
@@ -22,6 +31,7 @@ on:
     branches: [develop]
     paths:
       - "backend/**"
+      - "frontend/**"
       - ".github/workflows/deploy-stg.yml"
   workflow_dispatch:
     inputs:
@@ -48,10 +58,53 @@ env:
   ECS_SERVICE_API: rc-api-stg
   ECSPRESSO_VERSION: 2.8.2
   ECSPRESSO_SHA256: 62d82c0cd9929c6896c5d507ec79fae6f51524448a6e48a06eb85a864dee4adc
+  FRONTEND_PARAMETER_PREFIX: /realtime-chat/stg/frontend
 
 jobs:
-  backend:
+  # push の前の commit（github.event.before）と今の commit の差分で、動かすジョブを決める
+  changes:
     if: github.ref == 'refs/heads/develop'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      backend: ${{ steps.diff.outputs.backend }}
+      frontend: ${{ steps.diff.outputs.frontend }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: 変わったファイルで、動かすジョブを決める
+        id: diff
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BEFORE: ${{ github.event.before }}
+        run: |
+          backend=true
+          frontend=true
+          if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
+            echo "手で動かしたので、すべてのジョブを動かします"
+          elif ! git rev-parse --verify --quiet "${BEFORE}^{commit}" > /dev/null; then
+            echo "push の前の commit $BEFORE が見つからないので、すべてのジョブを動かします"
+          elif ! git diff --quiet "$BEFORE" HEAD -- .github/workflows/deploy-stg.yml; then
+            echo "このワークフローが変わったので、すべてのジョブを動かします"
+          else
+            if git diff --quiet "$BEFORE" HEAD -- backend; then
+              backend=false
+            fi
+            if git diff --quiet "$BEFORE" HEAD -- frontend; then
+              frontend=false
+            fi
+          fi
+          echo "backend=$backend frontend=$frontend"
+          {
+            echo "backend=$backend"
+            echo "frontend=$frontend"
+          } >> "$GITHUB_OUTPUT"
+
+  backend:
+    needs: changes
+    if: needs.changes.outputs.backend == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     permissions:
@@ -255,3 +308,65 @@ jobs:
           aws ecr put-image --repository-name "$ECR_REPOSITORY" --image-tag "$tag" \
             --image-manifest "$(jq -r .imageManifest <<< "$image")" \
             --image-manifest-media-type "$(jq -r .imageManifestMediaType <<< "$image")" > /dev/null
+
+  frontend:
+    needs: changes
+    if: needs.changes.outputs.frontend == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      id-token: write
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          package_json_file: frontend/package.json
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: frontend/.nvmrc
+          cache: pnpm
+          cache-dependency-path: frontend/pnpm-lock.yaml
+      - run: pnpm install --frozen-lockfile
+      # 型検査（tsc --noEmit）の後に vite build で dist/ を作る
+      - run: pnpm run build
+
+      - uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
+        with:
+          role-to-assume: ${{ secrets.AWS_DEPLOY_ROLE_ARN_STG }}
+          aws-region: ${{ env.AWS_REGION }}
+          # 公開リポジトリの Actions のログに、AWS のアカウント ID を出さない
+          mask-aws-account-id: true
+
+      - name: 配置先のバケットとディストリビューションを決める
+        run: |
+          bucket=$(aws ssm get-parameter --name "$FRONTEND_PARAMETER_PREFIX/bucket-name" --query Parameter.Value --output text)
+          distribution=$(aws ssm get-parameter --name "$FRONTEND_PARAMETER_PREFIX/cloudfront-distribution-id" --query Parameter.Value --output text)
+          {
+            echo "FRONTEND_BUCKET=$bucket"
+            echo "CLOUDFRONT_DISTRIBUTION_ID=$distribution"
+          } >> "$GITHUB_ENV"
+
+      # 開いている画面が古い index.html から読むファイルを消さないよう、置いてから消す。
+      # 1. assets/ のファイルは名前に中身のハッシュが付くので、1年キャッシュさせる
+      # 2. index.html などのほかのファイルは、ブラウザに毎回確かめさせる
+      # 3. dist/ にないファイルを消す。1と2で置いたファイルは S3 と大きさが同じなので、置き直さない
+      - name: 画面のファイルを S3 に置き、古いファイルを消す
+        run: |
+          aws s3 sync dist/assets "s3://$FRONTEND_BUCKET/assets" --no-progress \
+            --cache-control "public, max-age=31536000, immutable"
+          aws s3 sync dist "s3://$FRONTEND_BUCKET" --no-progress --exclude "assets/*" \
+            --cache-control "no-cache"
+          aws s3 sync dist "s3://$FRONTEND_BUCKET" --no-progress --delete --size-only
+
+      # 画面の URL（/、/rooms/1 など）は、CloudFront Functions が /index.html に書き換えてからキャッシュを引く
+      - name: CloudFront の index.html のキャッシュを消す
+        run: |
+          id=$(aws cloudfront create-invalidation --distribution-id "$CLOUDFRONT_DISTRIBUTION_ID" \
+            --paths /index.html --query Invalidation.Id --output text)
+          aws cloudfront wait invalidation-completed --distribution-id "$CLOUDFRONT_DISTRIBUTION_ID" --id "$id"

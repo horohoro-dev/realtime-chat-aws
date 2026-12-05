@@ -11,3 +11,15 @@ resource "aws_ssm_parameter" "ecspresso" {
   type  = "String"
   value = each.value
 }
+
+/************************************************************
+フロントエンドのデプロイが読む値
+************************************************************/
+# .github/workflows/deploy-stg.yml が /realtime-chat/<env>/frontend/<キー> を読む
+resource "aws_ssm_parameter" "frontend" {
+  for_each = var.frontend
+
+  name  = "/realtime-chat/${var.env}/frontend/${each.key}"
+  type  = "String"
+  value = each.value
+}
