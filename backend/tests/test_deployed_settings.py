@@ -18,13 +18,38 @@ REQUIRED_ENV = {
     "DATABASE_URL": "postgres://app:password@db.example.com:5432/chat",
 }
 
+DB_PARTS_ENV = {
+    "DB_HOST": "db.example.com",
+    "DB_NAME": "chat",
+    "DB_USER": "app",
+    "DB_PASSWORD": "p@ss:w/rd#?",
+}
+
+IAM_AUTH_ENV = {
+    "DB_IAM_AUTH": "true",
+    "DB_HOST": "db.example.com",
+    "DB_NAME": "chat",
+    "DB_USER": "rc_app",
+    "AWS_REGION": "ap-northeast-1",
+}
+
+ENV_WITHOUT_DATABASE_URL = {
+    name: value for name, value in REQUIRED_ENV.items() if name != "DATABASE_URL"
+}
+
 
 @pytest.fixture
 def load_deployed(monkeypatch: pytest.MonkeyPatch) -> Callable[..., ModuleType]:
     """環境変数を差し替えて設定のモジュールを読み込む。Django の設定（settings）は変えない。"""
 
     def load(**env: str) -> ModuleType:
-        for name in [*REQUIRED_ENV, "CSRF_TRUSTED_ORIGINS"]:
+        for name in [
+            *REQUIRED_ENV,
+            *DB_PARTS_ENV,
+            *IAM_AUTH_ENV,
+            "DB_PORT",
+            "CSRF_TRUSTED_ORIGINS",
+        ]:
             monkeypatch.delenv(name, raising=False)
         for name, value in env.items():
             monkeypatch.setenv(name, value)
@@ -85,6 +110,117 @@ def test_sslmode_without_tls_fails(load_deployed, sslmode):
 def test_blank_allowed_hosts_fails(load_deployed, value):
     with pytest.raises(ImproperlyConfigured, match="ALLOWED_HOSTS"):
         load_deployed(**{**REQUIRED_ENV, "ALLOWED_HOSTS": value})
+
+
+def test_builds_database_config_from_db_env(load_deployed):
+    settings = load_deployed(**ENV_WITHOUT_DATABASE_URL, **DB_PARTS_ENV, DB_PORT="6543")
+    db = settings.DATABASES["default"]
+
+    assert db["ENGINE"] == "django.db.backends.postgresql"
+    assert db["HOST"] == "db.example.com"
+    assert db["PORT"] == "6543"
+    assert db["NAME"] == "chat"
+    assert db["USER"] == "app"
+    assert db["PASSWORD"] == "p@ss:w/rd#?"
+    assert db["CONN_MAX_AGE"] == 60
+    assert db["CONN_HEALTH_CHECKS"] is True
+    assert db["OPTIONS"]["sslmode"] == "require"
+
+
+def test_db_port_defaults_to_5432(load_deployed):
+    settings = load_deployed(**ENV_WITHOUT_DATABASE_URL, **DB_PARTS_ENV)
+
+    assert settings.DATABASES["default"]["PORT"] == "5432"
+
+
+def test_database_url_wins_over_db_env(load_deployed):
+    settings = load_deployed(**REQUIRED_ENV, **{**DB_PARTS_ENV, "DB_HOST": "other.example.com"})
+
+    assert settings.DATABASES["default"]["HOST"] == "db.example.com"
+
+
+@pytest.mark.parametrize("missing", list(DB_PARTS_ENV))
+def test_missing_db_env_fails(load_deployed, missing):
+    db_env = {name: value for name, value in DB_PARTS_ENV.items() if name != missing}
+
+    with pytest.raises(ImproperlyConfigured, match=missing):
+        load_deployed(**ENV_WITHOUT_DATABASE_URL, **db_env)
+
+
+def test_builds_iam_auth_database_config(load_deployed):
+    settings = load_deployed(**ENV_WITHOUT_DATABASE_URL, **IAM_AUTH_ENV)
+    db = settings.DATABASES["default"]
+
+    assert db["ENGINE"] == "apps.database.backends.iam_postgresql"
+    assert db["HOST"] == "db.example.com"
+    assert db["PORT"] == "5432"
+    assert db["NAME"] == "chat"
+    assert db["USER"] == "rc_app"
+    assert db["AWS_REGION"] == "ap-northeast-1"
+    assert "PASSWORD" not in db
+    assert db["OPTIONS"]["sslmode"] == "require"
+
+
+@pytest.mark.parametrize("missing", ["DB_HOST", "DB_NAME", "DB_USER", "AWS_REGION"])
+def test_missing_iam_auth_env_fails(load_deployed, missing):
+    env = {name: value for name, value in IAM_AUTH_ENV.items() if name != missing}
+
+    with pytest.raises(ImproperlyConfigured, match=missing):
+        load_deployed(**ENV_WITHOUT_DATABASE_URL, **env)
+
+
+def test_iam_auth_false_uses_password(load_deployed):
+    settings = load_deployed(**ENV_WITHOUT_DATABASE_URL, **DB_PARTS_ENV, DB_IAM_AUTH="false")
+
+    assert settings.DATABASES["default"]["ENGINE"] == "django.db.backends.postgresql"
+
+
+def test_invalid_iam_auth_value_fails(load_deployed):
+    with pytest.raises(ImproperlyConfigured, match="DB_IAM_AUTH"):
+        load_deployed(**ENV_WITHOUT_DATABASE_URL, **{**IAM_AUTH_ENV, "DB_IAM_AUTH": "yes"})
+
+
+@pytest.mark.parametrize(
+    ("host", "secure"),
+    [("10.0.1.23:8000", False), ("10.0.1.23", False), ("api.example.com", True)],
+)
+@pytest.mark.parametrize("method", ["get", "head"])
+def test_health_check_returns_200_for_any_host(settings, host, secure, method):
+    settings.SECURE_SSL_REDIRECT = True
+    settings.ALLOWED_HOSTS = ["api.example.com"]
+
+    response = getattr(Client(), method)("/api/health/", HTTP_HOST=host, secure=secure)
+
+    assert response.status_code == 200
+
+
+def test_health_check_body(settings):
+    settings.SECURE_SSL_REDIRECT = True
+    settings.ALLOWED_HOSTS = ["api.example.com"]
+
+    response = Client().get("/api/health/", HTTP_HOST="10.0.1.23:8000")
+
+    assert response.json() == {"status": "ok"}
+
+
+def test_other_paths_are_redirected_to_https(settings):
+    settings.SECURE_SSL_REDIRECT = True
+    settings.ALLOWED_HOSTS = ["api.example.com"]
+
+    response = Client().get("/api/me/", HTTP_HOST="api.example.com")
+
+    assert response.status_code == 301
+    assert response["Location"] == "https://api.example.com/api/me/"
+
+
+@pytest.mark.parametrize("secure", [False, True])
+def test_other_paths_reject_unknown_host(settings, secure):
+    settings.SECURE_SSL_REDIRECT = True
+    settings.ALLOWED_HOSTS = ["api.example.com"]
+
+    response = Client().get("/api/me/", HTTP_HOST="10.0.1.23:8000", secure=secure)
+
+    assert response.status_code == 400
 
 
 @pytest.fixture

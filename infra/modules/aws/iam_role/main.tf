@@ -3,7 +3,17 @@
 # PR の speculative plan も run_phase は plan になる。HCP Terraform はフォークからの PR では plan を動かさない
 locals {
   hcp_sub_prefix = "organization:${var.hcp_organization}:project:${var.hcp_project}:workspace:${var.hcp_workspace}"
+
+  # var.ecs、var.github_deploy が null のときは、それぞれのロールを作らない
+  ecs_enabled                   = var.ecs != null
+  github_deploy_enabled         = var.github_deploy != null
+  github_deploy_owner           = local.github_deploy_enabled ? split("/", var.github_deploy.repository)[0] : null
+  github_deploy_repository_name = local.github_deploy_enabled ? split("/", var.github_deploy.repository)[1] : null
+  github_deploy_arn_prefix      = "arn:aws:%s:${data.aws_region.current.region}:${data.aws_caller_identity.current.account_id}"
 }
+
+data "aws_caller_identity" "current" {}
+data "aws_region" "current" {}
 
 /************************************************************
 HCP Terraform OIDC Provider
@@ -151,4 +161,385 @@ resource "aws_iam_role_policy_attachment" "rds_monitoring" {
 
   role       = aws_iam_role.rds_monitoring.name
   policy_arn = each.value
+}
+
+/************************************************************
+APIのECSタスクの実行ロール（ECSがイメージの取得、ログの書き込み、シークレットの読み取りに使う）
+************************************************************/
+# マイグレーションのタスクは、RDS のマスターのシークレットを読める別の実行ロールを使う。
+# このロールにはマスターのシークレットを読ませない
+resource "aws_iam_role" "ecs_task_execution" {
+  count       = local.ecs_enabled ? 1 : 0
+  name        = "rc-ecs-task-execution-${var.env}"
+  description = "Execution role for the API. Allows ECS to pull images, write logs and read the API task secrets."
+  assume_role_policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [
+      {
+        Action    = "sts:AssumeRole"
+        Effect    = "Allow"
+        Principal = { Service = "ecs-tasks.amazonaws.com" }
+      }
+    ]
+  })
+}
+
+# ecr:GetAuthorizationToken は、リソースを指定できない
+#trivy:ignore:AWS-0057
+resource "aws_iam_role_policy" "ecs_task_execution_pull_and_log" {
+  count = local.ecs_enabled ? 1 : 0
+  name  = "pull-images-and-write-logs"
+  role  = aws_iam_role.ecs_task_execution[0].id
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [
+      {
+        Sid      = "EcrLogin"
+        Effect   = "Allow"
+        Action   = "ecr:GetAuthorizationToken"
+        Resource = "*"
+      },
+      {
+        Sid      = "PullImages"
+        Effect   = "Allow"
+        Action   = ["ecr:BatchCheckLayerAvailability", "ecr:BatchGetImage", "ecr:GetDownloadUrlForLayer"]
+        Resource = var.ecs.ecr_repository_arns
+      },
+      {
+        Sid      = "WriteLogs"
+        Effect   = "Allow"
+        Action   = ["logs:CreateLogStream", "logs:PutLogEvents"]
+        Resource = [for arn in var.ecs.api_log_group_arns : "${trimsuffix(arn, ":*")}:*"]
+      },
+    ]
+  })
+}
+
+resource "aws_iam_role_policy" "ecs_task_execution_secrets" {
+  count = local.ecs_enabled ? 1 : 0
+  name  = "read-task-secrets"
+  role  = aws_iam_role.ecs_task_execution[0].id
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [
+      {
+        Effect   = "Allow"
+        Action   = "secretsmanager:GetSecretValue"
+        Resource = var.ecs.api_task_secret_arns
+      }
+    ]
+  })
+}
+
+/************************************************************
+マイグレーションのECSタスクの実行ロール
+************************************************************/
+resource "aws_iam_role" "ecs_task_execution_db_migrator" {
+  count       = local.ecs_enabled ? 1 : 0
+  name        = "rc-db-migrator-task-execution-${var.env}"
+  description = "Execution role for the DB migrator. Allows ECS to pull images, write logs and read the migrator task secrets."
+  assume_role_policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [
+      {
+        Action    = "sts:AssumeRole"
+        Effect    = "Allow"
+        Principal = { Service = "ecs-tasks.amazonaws.com" }
+      }
+    ]
+  })
+}
+
+# ecr:GetAuthorizationToken は、リソースを指定できない
+#trivy:ignore:AWS-0057
+resource "aws_iam_role_policy" "ecs_task_execution_db_migrator_pull_and_log" {
+  count = local.ecs_enabled ? 1 : 0
+  name  = "pull-images-and-write-logs"
+  role  = aws_iam_role.ecs_task_execution_db_migrator[0].id
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [
+      {
+        Sid      = "EcrLogin"
+        Effect   = "Allow"
+        Action   = "ecr:GetAuthorizationToken"
+        Resource = "*"
+      },
+      {
+        Sid      = "PullImages"
+        Effect   = "Allow"
+        Action   = ["ecr:BatchCheckLayerAvailability", "ecr:BatchGetImage", "ecr:GetDownloadUrlForLayer"]
+        Resource = var.ecs.ecr_repository_arns
+      },
+      {
+        Sid      = "WriteLogs"
+        Effect   = "Allow"
+        Action   = ["logs:CreateLogStream", "logs:PutLogEvents"]
+        Resource = [for arn in var.ecs.db_migrator_log_group_arns : "${trimsuffix(arn, ":*")}:*"]
+      },
+    ]
+  })
+}
+
+resource "aws_iam_role_policy" "ecs_task_execution_db_migrator_secrets" {
+  count = local.ecs_enabled ? 1 : 0
+  name  = "read-task-secrets"
+  role  = aws_iam_role.ecs_task_execution_db_migrator[0].id
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [
+      {
+        Effect   = "Allow"
+        Action   = "secretsmanager:GetSecretValue"
+        Resource = var.ecs.db_migrator_task_secret_arns
+      }
+    ]
+  })
+}
+
+/************************************************************
+APIのECSタスクロール（アプリがAWSを呼ぶときの権限）
+************************************************************/
+resource "aws_iam_role" "ecs_task_api" {
+  count       = local.ecs_enabled ? 1 : 0
+  name        = "rc-api-task-${var.env}"
+  description = "Task role for the API. Allows ECS Exec and IAM authentication to the database."
+  assume_role_policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [
+      {
+        Action    = "sts:AssumeRole"
+        Effect    = "Allow"
+        Principal = { Service = "ecs-tasks.amazonaws.com" }
+      }
+    ]
+  })
+}
+
+# ECS Exec が使う ssmmessages の操作は、リソースを指定できない
+#trivy:ignore:AWS-0057
+resource "aws_iam_role_policy" "ecs_task_api_exec" {
+  count = local.ecs_enabled ? 1 : 0
+  name  = "ecs-exec"
+  role  = aws_iam_role.ecs_task_api[0].id
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [
+      {
+        Effect = "Allow"
+        Action = [
+          "ssmmessages:CreateControlChannel",
+          "ssmmessages:CreateDataChannel",
+          "ssmmessages:OpenControlChannel",
+          "ssmmessages:OpenDataChannel",
+        ]
+        Resource = "*"
+      }
+    ]
+  })
+}
+
+# API が RDS の IAM 認証で DB に接続する。ARN の dbuser の後ろは <RDS のインスタンスの ID>/<DB の利用者>
+resource "aws_iam_role_policy" "ecs_task_api_db_connect" {
+  count = local.ecs_enabled && length(try(var.ecs.api_db_users, [])) > 0 ? 1 : 0
+  name  = "rds-iam-auth"
+  role  = aws_iam_role.ecs_task_api[0].id
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [
+      {
+        Effect = "Allow"
+        Action = "rds-db:connect"
+        Resource = [
+          for user in var.ecs.api_db_users :
+          "arn:aws:rds-db:${data.aws_region.current.region}:${data.aws_caller_identity.current.account_id}:dbuser:${user.resource_id}/${user.username}"
+        ]
+      }
+    ]
+  })
+}
+
+/************************************************************
+GitHub Actions のデプロイ用のロール
+************************************************************/
+# アプリのデプロイ（イメージの push、ecspresso での ECS の更新）にだけ使う。
+# Terraform の apply は HCP Terraform のロールで行い、このロールには Terraform の権限を付けない。
+# タスク定義に渡す ECS のロール（上の ECS のタスクの実行ロールと API のタスクロール）が要るので、github_deploy を渡すときは ecs も渡す
+
+resource "aws_iam_openid_connect_provider" "github_actions" {
+  count          = local.github_deploy_enabled ? 1 : 0
+  url            = "https://token.actions.githubusercontent.com"
+  client_id_list = ["sts.amazonaws.com"]
+}
+
+resource "aws_iam_role" "github_deploy" {
+  count       = local.github_deploy_enabled ? 1 : 0
+  name        = "github-deploy-${var.env}"
+  description = "Deploys the application from GitHub Actions"
+  tags = {
+    Name = "github-deploy-${var.env}"
+  }
+  assume_role_policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [
+      {
+        Action    = "sts:AssumeRoleWithWebIdentity"
+        Effect    = "Allow"
+        Principal = { Federated = aws_iam_openid_connect_provider.github_actions[0].arn }
+        Condition = {
+          StringEquals = {
+            "token.actions.githubusercontent.com:aud" = "sts.amazonaws.com"
+            # GitHub の OIDC のトークンの sub は repo:<オーナー>@<オーナーの ID>/<リポジトリ>@<リポジトリの ID>:ref:refs/heads/<ブランチ> の形。
+            # ワークフローのジョブに environment を付けると sub の形が変わり、引き受けられなくなる
+            "token.actions.githubusercontent.com:sub" = "repo:${local.github_deploy_owner}@${var.github_deploy.owner_id}/${local.github_deploy_repository_name}@${var.github_deploy.repository_id}:ref:refs/heads/${var.github_deploy.branch}"
+          }
+        }
+      }
+    ]
+  })
+}
+
+# 次の操作は、AWS の仕様でリソースを指定できないので、Resource を * にする。
+# - ecr:GetAuthorizationToken
+# - ecs:RegisterTaskDefinition、ecs:DescribeTaskDefinition
+# - application-autoscaling:DescribeScalableTargets（ecspresso がサービスの状態を見るときに呼ぶ）
+#trivy:ignore:AWS-0057
+resource "aws_iam_role_policy" "github_deploy" {
+  count = local.github_deploy_enabled ? 1 : 0
+  name  = "deploy"
+  role  = aws_iam_role.github_deploy[0].id
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [
+      {
+        Sid      = "EcrLogin"
+        Effect   = "Allow"
+        Action   = "ecr:GetAuthorizationToken"
+        Resource = "*"
+      },
+      {
+        Sid    = "EcrPush"
+        Effect = "Allow"
+        Action = [
+          "ecr:BatchCheckLayerAvailability",
+          "ecr:BatchGetImage",
+          "ecr:CompleteLayerUpload",
+          "ecr:DescribeImages",
+          "ecr:InitiateLayerUpload",
+          "ecr:PutImage",
+          "ecr:UploadLayerPart",
+        ]
+        Resource = var.github_deploy.ecr_repository_arn
+      },
+      {
+        Sid      = "ImageTagParameter"
+        Effect   = "Allow"
+        Action   = ["ssm:GetParameter", "ssm:GetParameters", "ssm:PutParameter"]
+        Resource = "${format(local.github_deploy_arn_prefix, "ssm")}:parameter${var.github_deploy.image_tag_parameter_name}"
+      },
+      {
+        Sid      = "EcspressoParameters"
+        Effect   = "Allow"
+        Action   = ["ssm:GetParameter", "ssm:GetParameters"]
+        Resource = "${format(local.github_deploy_arn_prefix, "ssm")}:parameter${var.github_deploy.ecspresso_parameter_prefix}/*"
+      },
+      {
+        Sid      = "TaskDefinitions"
+        Effect   = "Allow"
+        Action   = ["ecs:RegisterTaskDefinition", "ecs:DescribeTaskDefinition"]
+        Resource = "*"
+      },
+      {
+        Sid      = "TagOnCreate"
+        Effect   = "Allow"
+        Action   = "ecs:TagResource"
+        Resource = "*"
+        Condition = {
+          StringEquals = {
+            "ecs:CreateAction" = ["RegisterTaskDefinition", "CreateService", "RunTask"]
+          }
+        }
+      },
+      {
+        Sid      = "Cluster"
+        Effect   = "Allow"
+        Action   = "ecs:DescribeClusters"
+        Resource = var.github_deploy.ecs_cluster_arn
+      },
+      {
+        Sid    = "Services"
+        Effect = "Allow"
+        Action = ["ecs:CreateService", "ecs:DescribeServices", "ecs:UpdateService", "ecs:ListServiceDeployments"]
+        Resource = [
+          for name in var.github_deploy.ecs_service_names :
+          "${format(local.github_deploy_arn_prefix, "ecs")}:service/${var.github_deploy.ecs_cluster_name}/${name}"
+        ]
+      },
+      # ecspresso deploy は、サービスの更新が終わるまで、サービスのデプロイ（service-deployment）の状態を読んで待つ。
+      # ecs:DescribeServiceDeployments は、service と service-deployment の両方のリソースへの許可が要る
+      {
+        Sid    = "ServiceDeployments"
+        Effect = "Allow"
+        Action = "ecs:DescribeServiceDeployments"
+        Resource = flatten([
+          for name in var.github_deploy.ecs_service_names : [
+            "${format(local.github_deploy_arn_prefix, "ecs")}:service/${var.github_deploy.ecs_cluster_name}/${name}",
+            "${format(local.github_deploy_arn_prefix, "ecs")}:service-deployment/${var.github_deploy.ecs_cluster_name}/${name}/*",
+          ]
+        ])
+      },
+      {
+        Sid    = "RunTask"
+        Effect = "Allow"
+        Action = "ecs:RunTask"
+        Resource = [
+          for family in var.github_deploy.ecs_run_task_families :
+          "${format(local.github_deploy_arn_prefix, "ecs")}:task-definition/${family}:*"
+        ]
+        Condition = {
+          ArnEquals = { "ecs:cluster" = var.github_deploy.ecs_cluster_arn }
+        }
+      },
+      {
+        Sid      = "Tasks"
+        Effect   = "Allow"
+        Action   = ["ecs:DescribeTasks", "ecs:StopTask"]
+        Resource = "${format(local.github_deploy_arn_prefix, "ecs")}:task/${var.github_deploy.ecs_cluster_name}/*"
+      },
+      {
+        Sid      = "ListTasks"
+        Effect   = "Allow"
+        Action   = "ecs:ListTasks"
+        Resource = "*"
+        Condition = {
+          ArnEquals = { "ecs:cluster" = var.github_deploy.ecs_cluster_arn }
+        }
+      },
+      {
+        Sid      = "AutoScalingRead"
+        Effect   = "Allow"
+        Action   = "application-autoscaling:DescribeScalableTargets"
+        Resource = "*"
+      },
+      {
+        Sid    = "PassTaskRoles"
+        Effect = "Allow"
+        Action = "iam:PassRole"
+        Resource = [
+          aws_iam_role.ecs_task_execution[0].arn,
+          aws_iam_role.ecs_task_execution_db_migrator[0].arn,
+          aws_iam_role.ecs_task_api[0].arn,
+        ]
+        Condition = {
+          StringEquals = { "iam:PassedToService" = "ecs-tasks.amazonaws.com" }
+        }
+      },
+      {
+        Sid      = "ReadTaskLogs"
+        Effect   = "Allow"
+        Action   = ["logs:GetLogEvents", "logs:FilterLogEvents"]
+        Resource = [for arn in var.github_deploy.log_group_arns : "${trimsuffix(arn, ":*")}:*"]
+      },
+    ]
+  })
 }

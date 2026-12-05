@@ -1,0 +1,13 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/suzuki-shunsuke/pinact/refs/heads/main/json-schema/pinact.json
+# pinact - https://github.com/suzuki-shunsuke/pinact
+#
+# ワークフローの `uses: xxx@v1` をコミット SHA に書き換えるツールの設定。
+#   アクションを足したとき: pinact run
+#   アクションを更新したいとき: pinact run -u
+version: 3
+
+# リリースから 14 日以上たった版だけを使う（公開直後の乗っ取られた版を避けるため）。
+# 更新（-u）のときだけ効き、CI の検査（.github/workflows/pinact.yaml）では確かめない。
+# Dependabot のセキュリティ修正は待つ期間なしで来るので、CI では落とさない
+min_age:
+  value: 14

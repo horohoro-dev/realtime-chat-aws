@@ -15,3 +15,55 @@ variable "hcp_project" {
 variable "hcp_workspace" {
   type = string
 }
+
+# null のときは、GitHub Actions の OIDC プロバイダーとデプロイ用のロールを作らない
+variable "github_deploy" {
+  type = object({
+    repository = string # owner/name
+    # GitHub が付ける、オーナーとリポジトリの数字の ID。名前を変えても変わらない
+    owner_id      = number
+    repository_id = number
+    branch        = string # このブランチへの push のジョブだけがロールを引き受けられる
+    # イメージを push できる ECR のリポジトリ
+    ecr_repository_arn = string
+    # デプロイで使うイメージのタグを書き込む Parameter Store の名前（/ から始まる）
+    image_tag_parameter_name = string
+    # ecspresso が読む値を置いた Parameter Store のパス（/ から始まる）
+    ecspresso_parameter_prefix = string
+    ecs_cluster_arn            = string
+    ecs_cluster_name           = string
+    # 更新、作成できる ECS のサービスの名前
+    ecs_service_names = list(string)
+    # 1回だけのタスク（run-task）として動かせるタスク定義のファミリー
+    ecs_run_task_families = list(string)
+    # 1回だけのタスクのログを読むロググループ
+    log_group_arns = list(string)
+  })
+  default = null
+
+  validation {
+    condition     = var.github_deploy == null || var.ecs != null
+    error_message = "デプロイ用のロールは ECS のロールを PassRole するので、github_deploy を渡すときは ecs も渡す"
+  }
+}
+
+# null のときは、ECS のタスクの実行ロールとタスクロールを作らない
+variable "ecs" {
+  type = object({
+    # 実行ロールがイメージを取得できる ECR のリポジトリ（API とマイグレーションで共通）
+    ecr_repository_arns = list(string)
+    # API の実行ロールが読める Secrets Manager のシークレット（タスクの環境変数に入れるもの）と、ログを書けるロググループ
+    api_task_secret_arns = list(string)
+    api_log_group_arns   = list(string)
+    # マイグレーションの実行ロールが読める Secrets Manager のシークレットと、ログを書けるロググループ
+    db_migrator_task_secret_arns = list(string)
+    db_migrator_log_group_arns   = list(string)
+    # API のタスクロールが RDS の IAM 認証で接続できる DB の利用者。
+    # resource_id は RDS のインスタンスの ID（db-XXXX）、username は DB の利用者の名前
+    api_db_users = list(object({
+      resource_id = string
+      username    = string
+    }))
+  })
+  default = null
+}

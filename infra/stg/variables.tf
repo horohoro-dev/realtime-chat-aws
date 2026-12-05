@@ -12,6 +12,31 @@ locals {
   hcp_project      = "realtime-chat"
   hcp_workspace    = "realtime-chat-${local.env}"
 
+  # GitHub Actions のデプロイ（.github/workflows/deploy-stg.yml）は、このブランチへの push で動く
+  github_repository = "horohoro-dev/realtime-chat-aws"
+  # GitHub の API（GET /repos/<owner>/<name>）の owner.id と id
+  github_owner_id      = 246857510
+  github_repository_id = 1471770363
+  deploy_branch        = "develop"
+
+  ecr = {
+    # すべてのイメージを新しいほうから数えて残す数。デプロイしたイメージもこの数に入る
+    keep_image_count = 5
+    # デプロイが成功したイメージ（deployed- のタグ）を残す数
+    keep_deployed_image_count = 5
+  }
+
+  ecs = {
+    # 名前は backend/ecspresso/ の定義と合わせる
+    service_name_api        = "rc-api-${local.env}"
+    task_family_api         = "rc-api-${local.env}"
+    task_family_db_migrator = "rc-db-migrator-${local.env}"
+    container_insights      = "disabled"
+    log_retention_in_days   = 30
+  }
+  # mk/aws.mk の IMAGE_TAG_PARAMETER と同じ名前
+  image_tag_parameter_name_backend = "/realtime-chat/${local.env}/backend/image-tag"
+
   rds = {
     instance_class        = "db.t4g.micro"
     multi_az              = false
@@ -24,6 +49,8 @@ locals {
     performance_insights_retention_period = 7
     monitoring_interval                   = 60
     deletion_protection                   = true
+    # API が IAM 認証で接続する DB の利用者。マイグレーションのタスク（grant_app_db_user）が作る
+    app_username = "rc_app"
   }
 
   public_subnet_ids = {

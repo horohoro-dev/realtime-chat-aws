@@ -7,8 +7,8 @@ variable "subnet_ids" {
   description = "DB サブネットグループに入れるプライベートサブネット。2つ以上の AZ のものが要る"
 }
 
-variable "vpc_id" {
-  type = string
+variable "security_group_ids" {
+  type = list(string)
 }
 
 variable "db_name" {

@@ -3,10 +3,17 @@
 必須の環境変数：
 - SECRET_KEY
 - ALLOWED_HOSTS：カンマ区切り（例：api.example.com）
-- DATABASE_URL：postgres://利用者:パスワード@ホスト:ポート/DB名
+- DB の接続情報。次のどちらか。両方あるときは DATABASE_URL を使う
+  - DATABASE_URL：postgres://利用者:パスワード@ホスト:ポート/DB名
+  - DB_HOST、DB_NAME、DB_USER、DB_PASSWORD と、任意の DB_PORT（既定は 5432）。
+    パスワードに URL で使えない文字があっても、そのまま渡せる
+  - DB_IAM_AUTH=true のときは、DB_HOST、DB_NAME、DB_USER、AWS_REGION と、任意の DB_PORT。
+    パスワードの代わりに、RDS の IAM 認証のトークンで接続する
 
 任意の環境変数：
 - CSRF_TRUSTED_ORIGINS：カンマ区切りのオリジン（例：https://example.com）
+
+DB への接続は、どちらの渡し方でも TLS を必須にする（sslmode は require 以上）。
 """
 
 import os
@@ -51,8 +58,11 @@ CSRF_TRUSTED_ORIGINS = _split_comma(os.environ.get("CSRF_TRUSTED_ORIGINS", ""))
 _TLS_SSLMODES = {"require", "verify-ca", "verify-full"}
 
 
-def _database_config(url: str) -> dict:
-    """DB への接続は TLS を必須にする。DATABASE_URL に sslmode がなければ require にする。"""
+_DB_ENV_NAMES = ("DB_HOST", "DB_NAME", "DB_USER", "DB_PASSWORD")
+
+
+def _database_config_from_url(url: str) -> dict:
+    """DATABASE_URL に sslmode がなければ require にする。"""
     config = dj_database_url.parse(url, conn_max_age=60, conn_health_checks=True)
     options = config.setdefault("OPTIONS", {})
     sslmode = options.setdefault("sslmode", "require")
@@ -62,7 +72,58 @@ def _database_config(url: str) -> dict:
     return config
 
 
-DATABASES = {"default": _database_config(_require_env("DATABASE_URL"))}
+def _database_config_from_parts() -> dict:
+    return {
+        "ENGINE": "django.db.backends.postgresql",
+        "HOST": _require_env("DB_HOST"),
+        "PORT": os.environ.get("DB_PORT", "").strip() or "5432",
+        "NAME": _require_env("DB_NAME"),
+        "USER": _require_env("DB_USER"),
+        # パスワードは前後の空白も値の一部なので、strip しない
+        "PASSWORD": os.environ.get("DB_PASSWORD") or _require_env("DB_PASSWORD"),
+        "CONN_MAX_AGE": 60,
+        "CONN_HEALTH_CHECKS": True,
+        "OPTIONS": {"sslmode": "require"},
+    }
+
+
+def _database_config_with_iam_auth() -> dict:
+    return {
+        "ENGINE": "apps.database.backends.iam_postgresql",
+        "HOST": _require_env("DB_HOST"),
+        "PORT": os.environ.get("DB_PORT", "").strip() or "5432",
+        "NAME": _require_env("DB_NAME"),
+        "USER": _require_env("DB_USER"),
+        "AWS_REGION": _require_env("AWS_REGION"),
+        "CONN_MAX_AGE": 60,
+        "CONN_HEALTH_CHECKS": True,
+        "OPTIONS": {"sslmode": "require"},
+    }
+
+
+def _iam_auth_enabled() -> bool:
+    value = os.environ.get("DB_IAM_AUTH", "").strip().lower()
+    if value in {"", "false"}:
+        return False
+    if value == "true":
+        return True
+    msg = f"環境変数 DB_IAM_AUTH は true か false にしてください（値：{value}）"
+    raise ImproperlyConfigured(msg)
+
+
+def _database_config() -> dict:
+    url = os.environ.get("DATABASE_URL", "").strip()
+    if url:
+        return _database_config_from_url(url)
+    if _iam_auth_enabled():
+        return _database_config_with_iam_auth()
+    if any(os.environ.get(name, "").strip() for name in _DB_ENV_NAMES):
+        return _database_config_from_parts()
+    msg = "環境変数 DATABASE_URL か、DB_HOST、DB_NAME、DB_USER、DB_PASSWORD が設定されていません"
+    raise ImproperlyConfigured(msg)
+
+
+DATABASES = {"default": _database_config()}
 
 # ALB が TLS を終端し、http でコンテナに転送する。元の通信が https だったかは
 # ALB が付ける X-Forwarded-Proto で判断する

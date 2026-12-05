@@ -1,0 +1,257 @@
+# develop への push で、stg のバックエンドをデプロイする。
+# 1. イメージをビルドし、commit の SHA の先頭12文字をタグにして ECR に push する
+# 2. タグを Parameter Store（/realtime-chat/stg/backend/image-tag）に書く。ecspresso の定義はこの値を読む
+# 3. マイグレーションと、API が接続する DB の利用者の権限付与を、1回だけのタスクとして動かす。
+#    失敗したら、サービスを更新せずに止める。
+# 4. ecspresso で ECS のサービスを更新し、安定するまで待つ
+# 5. API のタスク定義で、API の利用者で DB に接続できることを確かめる。
+#    失敗したら、サービスを4の前のタスク定義に戻し、ジョブを失敗にする
+# 6. サービスが動かしているイメージに deployed-<タグ> のタグを足す
+#
+# push で動いたときは、サービスが動かしているイメージの commit からの差分を見て、
+# イメージに入るファイルと DB に関わるファイルが変わっていなければ1〜5を省き、
+# DB に関わるファイルが変わっていなければ3を省く
+#
+# AWS には GitHub Actions の OIDC で、ロール github-deploy-stg を引き受けて入る。
+# ロールの ARN は、リポジトリの Secrets の AWS_DEPLOY_ROLE_ARN_STG に置く（値は infra/stg の output role_arn_github_deploy）。
+# ロールは develop ブランチのジョブだけが引き受けられる。ジョブに environment を付けると引き受けられなくなる。
+name: deploy-stg
+
+on:
+  push:
+    branches: [develop]
+    paths:
+      - "backend/**"
+      - ".github/workflows/deploy-stg.yml"
+  workflow_dispatch:
+    inputs:
+      fail_db_check:
+        description: "DB への接続の確認をわざと失敗させ、サービスを前のタスク定義に戻す手順を試す"
+        type: boolean
+        default: false
+
+# デプロイは1つずつ順に動かす。途中で止めると、マイグレーションだけが進んだ状態になりうる
+concurrency:
+  group: deploy-stg
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+env:
+  AWS_REGION: ap-northeast-1
+  ECR_REPOSITORY: rc-backend-stg
+  IMAGE_TAG_PARAMETER: /realtime-chat/stg/backend/image-tag
+  ECR_REPOSITORY_URL_PARAMETER: /realtime-chat/stg/ecspresso/ecr-repository-url-backend
+  # backend/ecspresso/api/stg/ecspresso.yml の cluster と service に合わせる
+  ECS_CLUSTER: rc-stg
+  ECS_SERVICE_API: rc-api-stg
+  ECSPRESSO_VERSION: 2.8.2
+  ECSPRESSO_SHA256: 62d82c0cd9929c6896c5d507ec79fae6f51524448a6e48a06eb85a864dee4adc
+
+jobs:
+  backend:
+    if: github.ref == 'refs/heads/develop'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      # 前にデプロイした commit との差分を見るので、履歴をすべて取る
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      - uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
+        with:
+          role-to-assume: ${{ secrets.AWS_DEPLOY_ROLE_ARN_STG }}
+          aws-region: ${{ env.AWS_REGION }}
+          # 公開リポジトリの Actions のログに、AWS のアカウント ID を出さない
+          mask-aws-account-id: true
+
+      # サービスが動かしているイメージのタグ（commit の SHA の先頭12文字）の commit を、デプロイ済みの commit とする。
+      # サービスのイメージは、マイグレーションが成功した後にしか入れ替わらないので、その commit までは DB にも反映済み。
+      # マイグレーションを省いても、DB への接続の確認の migrate --check が、適用していないマイグレーションを見つける
+      - name: 前にデプロイした commit からの変更で、動かす手順を決める
+        id: changes
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+        run: |
+          # イメージに入るファイル（backend/Dockerfile の COPY）と、API のサービスとタスク定義
+          image_paths=(
+            backend/Dockerfile
+            backend/.dockerignore
+            backend/manage.py
+            backend/config
+            backend/apps
+            backend/pyproject.toml
+            backend/uv.lock
+            backend/ecspresso/api
+          )
+          # DB の状態に関わるファイル。settings の INSTALLED_APPS と依存の更新で、動かすマイグレーションが変わりうる
+          db_paths=(
+            ':(glob)backend/apps/*/migrations/**'
+            backend/apps/database
+            backend/config/settings
+            backend/pyproject.toml
+            backend/uv.lock
+            backend/ecspresso/db-migrator
+          )
+          deploy=true
+          migration=true
+          deployed=""
+          td=$(aws ecs describe-services --cluster "$ECS_CLUSTER" --services "$ECS_SERVICE_API" \
+            --query 'services[?status==`ACTIVE`].taskDefinition | [0]' --output text)
+          if [ "$td" = "None" ]; then
+            td=""
+          fi
+          echo "サービスのタスク定義: ${td##*/}"
+          if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
+            echo "手で動かしたので、すべての手順を動かします"
+          elif [ -z "$td" ]; then
+            echo "サービスがないので、すべての手順を動かします"
+          else
+            image=$(aws ecs describe-task-definition --task-definition "$td" \
+              --query 'taskDefinition.containerDefinitions[?name==`app`].image | [0]' --output text)
+            deployed="${image##*:}"
+            if ! git rev-parse --verify --quiet "${deployed}^{commit}" > /dev/null; then
+              echo "サービスのイメージのタグ $deployed の commit が見つからないので、すべての手順を動かします"
+            elif git diff --quiet "$deployed" HEAD -- "${image_paths[@]}" "${db_paths[@]}"; then
+              echo "$deployed からイメージと DB に関わるファイルが変わっていないので、デプロイを省きます"
+              deploy=false
+              migration=false
+            else
+              echo "$deployed から次のファイルが変わったので、デプロイします"
+              git diff --name-only "$deployed" HEAD -- "${image_paths[@]}" "${db_paths[@]}"
+              if git diff --quiet "$deployed" HEAD -- "${db_paths[@]}"; then
+                echo "DB に関わるファイルは変わっていないので、マイグレーションを省きます"
+                migration=false
+              fi
+            fi
+          fi
+          {
+            echo "deploy=$deploy"
+            echo "migration=$migration"
+            echo "deployed_tag=$deployed"
+            echo "task_definition=$td"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: イメージのタグとリポジトリを決める
+        if: steps.changes.outputs.deploy == 'true'
+        run: |
+          echo "IMAGE_TAG=${GITHUB_SHA::12}" >> "$GITHUB_ENV"
+          # キャッシュは週ごとに分ける。apt-get upgrade の層も、週に1回は作り直して Debian の更新を入れる
+          echo "BUILD_CACHE_SCOPE=backend-stg-$(date -u +%G-W%V)" >> "$GITHUB_ENV"
+          url=$(aws ssm get-parameter --name "$ECR_REPOSITORY_URL_PARAMETER" --query Parameter.Value --output text)
+          echo "ECR_REPOSITORY_URL=$url" >> "$GITHUB_ENV"
+
+      - name: ECR にログインする
+        if: steps.changes.outputs.deploy == 'true'
+        run: aws ecr get-login-password | docker login --username AWS --password-stdin "${ECR_REPOSITORY_URL%%/*}"
+
+      # タグは書き換えられない（immutable）ので、同じ commit でやり直したときは push しない
+      - name: 同じタグのイメージが ECR にあるかを確かめる
+        id: image
+        if: steps.changes.outputs.deploy == 'true'
+        run: |
+          if aws ecr describe-images --repository-name "$ECR_REPOSITORY" \
+              --image-ids "imageTag=$IMAGE_TAG" > /dev/null 2>&1; then
+            echo "タグ $IMAGE_TAG のイメージは ECR にあるので、ビルドしません"
+            echo "exists=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "exists=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - if: steps.changes.outputs.deploy == 'true' && steps.image.outputs.exists != 'true'
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      # レイヤーのキャッシュは GitHub Actions のキャッシュに置く。依存が変わらなければ、依存を入れる層を作り直さない
+      - name: イメージをビルドして push する
+        if: steps.changes.outputs.deploy == 'true' && steps.image.outputs.exists != 'true'
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: backend
+          push: true
+          provenance: false
+          tags: ${{ env.ECR_REPOSITORY_URL }}:${{ env.IMAGE_TAG }}
+          cache-from: type=gha,scope=${{ env.BUILD_CACHE_SCOPE }}
+          cache-to: type=gha,scope=${{ env.BUILD_CACHE_SCOPE }},mode=max
+
+      - name: デプロイするタグを Parameter Store に書く
+        if: steps.changes.outputs.deploy == 'true'
+        run: |
+          aws ssm put-parameter --name "$IMAGE_TAG_PARAMETER" --value "$IMAGE_TAG" \
+            --type String --overwrite > /dev/null
+
+      - name: ecspresso を入れる
+        if: steps.changes.outputs.deploy == 'true'
+        run: |
+          archive="ecspresso_${ECSPRESSO_VERSION}_linux_amd64.tar.gz"
+          curl -fsSL -o "$RUNNER_TEMP/$archive" \
+            "https://github.com/kayac/ecspresso/releases/download/v${ECSPRESSO_VERSION}/${archive}"
+          echo "$ECSPRESSO_SHA256  $RUNNER_TEMP/$archive" | sha256sum --check --strict
+          mkdir -p "$RUNNER_TEMP/bin"
+          tar -xzf "$RUNNER_TEMP/$archive" -C "$RUNNER_TEMP/bin" ecspresso
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+
+      # 終了コードが 0 でなければ ecspresso run が失敗し、後の手順は動かない
+      - name: マイグレーションと DB の利用者の権限付与を動かす
+        if: steps.changes.outputs.migration == 'true'
+        run: ecspresso run --config backend/ecspresso/db-migrator/stg/ecspresso.yml
+
+      # ecspresso deploy は、サービスがないときは作り、安定するまで待つ
+      - name: サービスを更新する
+        if: steps.changes.outputs.deploy == 'true'
+        run: ecspresso deploy --config backend/ecspresso/api/stg/ecspresso.yml
+
+      # ALB のヘルスチェックは DB を使わないので、API の利用者で DB に接続できることをここで確かめる。
+      # --skip-task-definition は、サービスが今使っているタスク定義を、サービスと同じネットワークで動かす。
+      # migrate --check は DB を読むだけで、適用していないマイグレーションがあれば失敗する。
+      # 手で動かすときに fail_db_check を選ぶと、終了コード 1 で終わるコマンドに差し替える
+      - name: API の利用者で DB に接続できることを確かめる
+        id: db_check
+        if: steps.changes.outputs.deploy == 'true'
+        env:
+          FAIL_DB_CHECK: ${{ inputs.fail_db_check }}
+        run: |
+          command='["python","manage.py","migrate","--check"]'
+          if [ "$FAIL_DB_CHECK" = "true" ]; then
+            echo "fail_db_check が選ばれたので、確認をわざと失敗させます"
+            command='["python","-c","raise SystemExit(1)"]'
+          fi
+          ecspresso run --config backend/ecspresso/api/stg/ecspresso.yml --skip-task-definition \
+            --overrides "{\"containerOverrides\":[{\"name\":\"app\",\"command\":$command}]}"
+
+      # デプロイのサーキットブレーカーは、タスクが起動しないときにしか戻さない。
+      # DB に接続できないタスクは起動して ALB のヘルスチェックも通るので、ここで戻す。
+      # サービスを作ったばかりのときは、戻す先がない
+      - name: DB に接続できなかったので、サービスを更新の前のタスク定義に戻す
+        if: failure() && steps.db_check.outcome == 'failure' && steps.changes.outputs.task_definition != ''
+        env:
+          PREVIOUS_TASK_DEFINITION: ${{ steps.changes.outputs.task_definition }}
+        run: |
+          echo "戻す先: ${PREVIOUS_TASK_DEFINITION##*/}"
+          aws ecs update-service --cluster "$ECS_CLUSTER" --service "$ECS_SERVICE_API" \
+            --task-definition "$PREVIOUS_TASK_DEFINITION" > /dev/null
+          aws ecs wait services-stable --cluster "$ECS_CLUSTER" --services "$ECS_SERVICE_API"
+
+      # ECR のライフサイクルポリシーは、deployed- のタグのイメージを、ほかのルールで消さずに数個残す。
+      # 同じイメージにタグを足すだけなので、イメージを push し直さない。
+      # デプロイを省いたときは、サービスが動かしているイメージにタグがあるかを確かめ、なければ付ける
+      - name: サービスが動かしているイメージに deployed- のタグを付ける
+        env:
+          DEPLOYED_IMAGE_TAG: ${{ steps.changes.outputs.deploy == 'true' && env.IMAGE_TAG || steps.changes.outputs.deployed_tag }}
+        run: |
+          tag="deployed-$DEPLOYED_IMAGE_TAG"
+          if aws ecr describe-images --repository-name "$ECR_REPOSITORY" \
+              --image-ids "imageTag=$tag" > /dev/null 2>&1; then
+            echo "タグ $tag はすでにあります"
+            exit 0
+          fi
+          image=$(aws ecr batch-get-image --repository-name "$ECR_REPOSITORY" \
+            --image-ids "imageTag=$DEPLOYED_IMAGE_TAG" --query 'images[0]' --output json)
+          aws ecr put-image --repository-name "$ECR_REPOSITORY" --image-tag "$tag" \
+            --image-manifest "$(jq -r .imageManifest <<< "$image")" \
+            --image-manifest-media-type "$(jq -r .imageManifestMediaType <<< "$image")" > /dev/null

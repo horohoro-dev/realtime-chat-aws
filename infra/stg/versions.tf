@@ -6,6 +6,10 @@ terraform {
       source  = "hashicorp/aws"
       version = "~> 6.44.0" // 6.44.0 以上 6.45.0 未満 を許容
     }
+    random = {
+      source  = "hashicorp/random"
+      version = "~> 3.8.0" // 3.8.0 以上 3.9.0 未満 を許容
+    }
   }
 }
 

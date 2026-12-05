@@ -15,7 +15,7 @@ plan と apply は、どちらの環境も HCP Terraform の VCS 連携で動か
 
 - 2つの環境が使う共通のモジュールは `infra/modules/aws/` にあります。
 - Terraform のバージョンは `infra/.terraform-version` で決めます。HCP Terraform のワークスペースは、このファイルを読まないので、同じバージョンをワークスペースの設定で選びます（3章）。
-- アプリのデプロイ（ECR、ECS）の CI/CD は、この文書では扱いません。
+- アプリのデプロイ（ECR、ECS）の CI/CD は [アプリのデプロイ](app-deploy.md) にあります。
 
 ## 2. 流れ
 
