@@ -30,6 +30,10 @@ module "route_table" {
   public_subnet_ids   = local.public_subnet_ids
   private_subnet_ids  = local.private_subnet_ids
   internet_gateway_id = module.internet_gateway.realtime_chat_id
+  nat_network_interface_ids = {
+    "1a" = module.ec2.primary_network_interface_id_nat_1a
+    "1c" = module.ec2.primary_network_interface_id_nat_1c
+  }
 }
 
 module "route53" {
@@ -72,4 +76,30 @@ module "security_group" {
   env                        = local.env
   vpc_id                     = module.vpc.realtime_chat_id
   private_subnet_cidr_blocks = local.private_subnet_cidr_blocks
+}
+
+module "ec2" {
+  source           = "../modules/aws/ec2"
+  env              = local.env
+  public_subnet_id = module.subnet.id_public_1a
+  nat_1a = {
+    iam_instance_profile = module.iam_role.instance_profile_rc_nat
+    security_group_id    = module.security_group.nat_id
+  }
+  nat_1c = {
+    ami_id               = local.nat_1c_ami_id
+    subnet_id            = module.subnet.id_public_1c
+    iam_instance_profile = module.iam_role.instance_profile_rc_nat
+    security_group_id    = module.security_group.nat_id
+  }
+}
+
+import {
+  to = module.ec2.aws_instance.nat_1a
+  id = "i-0ad660d1acd3beb98"
+}
+
+import {
+  to = module.ec2.aws_instance.nat_1c[0]
+  id = "i-08db1cbea26209f3b"
 }
