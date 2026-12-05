@@ -86,7 +86,7 @@ DB には、タスクごとに別の利用者で接続します。
 
 develop への push で `.github/workflows/deploy-stg.yml` が動きます。対象は `backend/`（ecspresso の定義を含む）、`frontend/`、このワークフローが変わったときです。Actions の画面から手で動かすこともできます（develop を選んだときだけ）。
 
-`backend`（下の1〜6）と `frontend`（「7. フロントエンドのデプロイ」）の2つのジョブが、毎回この順に動きます。`frontend` は `backend` が成功したときだけ動くので、新しい画面が、まだ配置されていない API を呼ぶことはありません。`backend` が失敗したときは、画面も前の版のままです。どちらのジョブも、前に配置し終えた commit と今の commit の差分を見て、変わっていなければ配置を省きます。
+`backend`（下の1〜6）と、画面の `frontend`、`frontend-build`、`frontend-publish`（「7. フロントエンドのデプロイ」）のジョブが、毎回この順に動きます。画面のジョブは `backend` が成功したときだけ動くので、新しい画面が、まだ配置されていない API を呼ぶことはありません。`backend` が失敗したときは、画面も前の版のままです。どちらのジョブも、前に配置し終えた commit と今の commit の差分を見て、変わっていなければ配置を省きます。
 
 | ジョブ | 前に配置し終えた commit の置き場所 |
 |---|---|
@@ -210,22 +210,31 @@ ecspresso exec --config backend/ecspresso/api/stg/ecspresso.yml --command "pytho
 
 ### 流れ
 
-`frontend` のジョブは次のとおりです。
+画面のデプロイは、3つのジョブで動きます。
 
-1. Parameter Store の `/realtime-chat/stg/frontend/deployed-commit` から、前に配置し終えた commit を読み、今の commit との `frontend/` の差分を見る。差分がなければ、2〜9を省いて終わる。手で動かしたとき、値がないとき、値が `deploying` のとき、その commit が見つからないときは、配置する
+| ジョブ | AWS のロール | すること |
+|---|---|---|
+| `frontend` | 引き受ける | 下の1。git と aws コマンドだけを動かす |
+| `frontend-build` | 引き受けない | 下の2。依存のパッケージを入れてビルドし、`dist/` を成果物（artifact）として渡す |
+| `frontend-publish` | 引き受ける | 下の3〜10。リポジトリのスクリプトと aws コマンドだけを動かす |
+
+依存のパッケージ（pnpm install で入るコード）は、ロールの認証情報があるジョブでは動きません。乗っ取られたパッケージがビルドに入っても、デプロイ用のロールの権限は使えません。ただし、そのパッケージが作った画面のファイルは S3 に置かれます。
+
+1. Parameter Store の `/realtime-chat/stg/frontend/deployed-commit` から、前に配置し終えた commit を読み、今の commit との `frontend/` の差分を見る。差分がなければ、2〜10を省いて終わる。手で動かしたとき、値がないとき、値が `deploying` のとき、その commit が見つからないときは、配置する
 2. `pnpm run build`（型検査と vite build）で `frontend/dist/` を作る
 3. Parameter Store の `/realtime-chat/stg/frontend/bucket-name` と `cloudfront-distribution-id` から、配置先を読む
 4. `deployed-commit` に `deploying` を書く
 5. `assets/` の下のファイルを置く。名前に中身のハッシュが付くので、`Cache-Control: public, max-age=31536000, immutable` を付ける
-6. `assets/` で `dist/assets/` にないファイルを、7日おいてから消す（`.github/scripts/prune-frontend-assets.sh`）。古い `index.html` を開いたままの画面は、その `index.html` が指すファイルを後から読むためです
-   - 初めて見つけたときに `_deploy/superseded/assets/<名前>` に空の印を置き、印の LastModified から7日たった後のデプロイで、ファイルと印を消す。ファイルの LastModified はアップロードの時刻で、`dist/` からなくなった時刻ではないので使わない
-   - `dist/assets/` に戻ってきたファイルの印も消す。新しい `index.html` を置く手順7より前に消すので、手順7の後に run が止まっても、公開した `index.html` が指すファイルに古い印は残らない
-   - バケットの一覧を取れなかったときは、印を変えずに止まる
-7. ほかのファイル（`index.html` など）を置く。`Cache-Control: no-cache` を付け、ブラウザに毎回確かめさせる。CloudFront は、キャッシュのポリシー（Managed-CachingOptimized）の最小の TTL の1秒だけキャッシュする。その後、`assets/` の外で `dist/` にないファイルを消す
+6. `dist/assets/` にあるファイルと、もう S3 にないファイルの、消す予定の印を消す（`prune-frontend-assets.sh unmark`）。新しい `index.html` を置く手順7より前に消すので、手順7の後に run が止まっても、公開した `index.html` が指すファイルに古い印は残らない
+7. ほかのファイル（`index.html` など）を置く。`Cache-Control: no-cache` を付け、ブラウザに毎回確かめさせる。CloudFront は、キャッシュのポリシー（Managed-CachingOptimized）の最小の TTL の1秒だけキャッシュする。その後、`assets/` と `_deploy/` の外で `dist/` にないファイルを消す。`_deploy/` の印は、手順6と手順9で扱う
 8. CloudFront の `/index.html` のキャッシュを消し、終わるまで待つ。画面の URL は CloudFront Functions が `/index.html` に書き換えてからキャッシュを引くので、このパスだけを消せば足りる
-9. 今の commit を `deployed-commit` に書く
+9. `assets/` で `dist/assets/` にないファイルを、7日おいてから消す（`prune-frontend-assets.sh retire`）。古い `index.html` を開いたままの画面は、その `index.html` が指すファイルを後から読むためです
+   - 初めて見つけたときに `_deploy/superseded/assets/<名前>` に空の印を置き、印の LastModified から7日たった後のデプロイで、ファイルと印を消す。ファイルの LastModified はアップロードの時刻で、`dist/` からなくなった時刻ではないので使わない
+   - 新しい `index.html` を公開した後にだけ、印を置き、消す。公開の前に止まった run は印を置かないので、公開中の `index.html` が指すファイルに印は付かない
+10. 今の commit を `deployed-commit` に書く
 
+- 手順6と手順9は、バケットの一覧を取れなかったときは、印を変えずに止まります。
 - 失敗したときは、Actions の画面で deploy-stg を develop で動かします（Run workflow）。手で動かすと、差分を見ずに develop の最新の commit を配置します。失敗した run を動かし直すと、その run の commit を配置するので、後に新しい commit を配置し終えていると、画面とイメージが古い commit に戻ります。
-- 5〜8の途中で止まると、S3 は新しい版になりかけで、`deployed-commit` は `deploying` のままです。次の run は、`frontend/` の差分がなくても配置します。`deploying` を書かずに前の commit を残すと、`frontend/` を前の commit と同じ中身に戻した push で、差分なしとして配置を省き、S3 に途中の版が残ります。
+- 5〜9の途中で止まると、S3 は新しい版になりかけで、`deployed-commit` は `deploying` のままです。次の run は、`frontend/` の差分がなくても配置します。`deploying` を書かずに前の commit を残すと、`frontend/` を前の commit と同じ中身に戻した push で、差分なしとして配置を省き、S3 に途中の版が残ります。
 - 最初は、Terraform の apply でバケット、ディストリビューション、Parameter Store の値、ロールの権限を作ってから、Actions の画面で deploy-stg を develop で動かします（Run workflow）。apply の前にマージのときに動いた run は、Parameter Store の値がないので失敗します。
 - 画面の型検査、lint、テストは PR の CI（ci.yml の `frontend`）で通しているので、デプロイではビルドだけをします。

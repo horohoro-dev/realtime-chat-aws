@@ -20,14 +20,15 @@
 # サービスのイメージのタグが5で書いたタグと違うとき（4の後、5が終わる前に止まったときなど）は、すべての手順を動かす
 #
 # frontend のジョブ（backend のジョブが成功した後に動く）
-# 1. 画面をビルドし、S3 のバケットに置く。ファイル名にハッシュが付く assets/ は長くキャッシュさせ、
-#    index.html などはキャッシュさせない。古いファイルは、新しいファイルを置いた後に消す。
-#    dist にない assets/ のファイルは、古い index.html を開いている画面のために7日残す
+# frontend が配置するかを決め、frontend-build が AWS の権限なしで画面をビルドし、frontend-publish が置く
+# 1. 画面を S3 のバケットに置く。ファイル名にハッシュが付く assets/ は長くキャッシュさせ、
+#    index.html などはキャッシュさせない。古いファイルは、新しいファイルを置いた後に消す
 # 2. CloudFront の index.html のキャッシュを消す
-# 3. 配置し終えた commit を Parameter Store（/realtime-chat/stg/frontend/deployed-commit）に書く。
+# 3. dist にない assets/ のファイルは、古い index.html を開いている画面のために7日残してから消す
+# 4. 配置し終えた commit を Parameter Store（/realtime-chat/stg/frontend/deployed-commit）に書く。
 #    1の前には配置中を表す値を書き、途中で止まったら次の run が必ず配置する
 #
-# push で動いたときは、3で書いた commit から frontend/ が変わっていなければ1〜3を省く
+# push で動いたときは、4で書いた commit から frontend/ が変わっていなければ、ビルドと1〜4を省く
 #
 # AWS には GitHub Actions の OIDC で、ロール github-deploy-stg を引き受けて入る。
 # ロールの ARN は、リポジトリの Secrets の AWS_DEPLOY_ROLE_ARN_STG に置く（値は infra/stg の output role_arn_github_deploy）。
@@ -294,18 +295,19 @@ jobs:
             --image-manifest "$(jq -r .imageManifest <<< "$image")" \
             --image-manifest-media-type "$(jq -r .imageManifestMediaType <<< "$image")" > /dev/null
 
-  # 新しい画面が新しい API を呼べるよう、backend が成功した後にだけ配置する
+  # 新しい画面が新しい API を呼べるよう、backend が成功した後にだけ配置する。
+  # 依存のパッケージを入れてビルドするジョブ（frontend-build）は、AWS のロールを引き受けない。
+  # ロールを引き受けるジョブは、リポジトリのスクリプトと aws コマンドだけを動かす
   frontend:
     needs: backend
     if: github.ref == 'refs/heads/develop'
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 5
     permissions:
       contents: read
       id-token: write
-    defaults:
-      run:
-        working-directory: frontend
+    outputs:
+      deploy: ${{ steps.changes.outputs.deploy }}
     steps:
       # 前に配置した commit との差分を見るので、履歴をすべて取る
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -324,7 +326,6 @@ jobs:
       # 配置の途中は FRONTEND_DEPLOYING の値が入っている
       - name: 前に配置した commit からの変更で、配置するかを決める
         id: changes
-        working-directory: .
         env:
           EVENT_NAME: ${{ github.event_name }}
         run: |
@@ -353,24 +354,64 @@ jobs:
           fi
           echo "deploy=$deploy" >> "$GITHUB_OUTPUT"
 
-      - if: steps.changes.outputs.deploy == 'true'
-        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+  frontend-build:
+    needs: frontend
+    if: needs.frontend.outputs.deploy == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
         with:
           package_json_file: frontend/package.json
-      - if: steps.changes.outputs.deploy == 'true'
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version-file: frontend/.nvmrc
           cache: pnpm
           cache-dependency-path: frontend/pnpm-lock.yaml
-      - if: steps.changes.outputs.deploy == 'true'
-        run: pnpm install --frozen-lockfile
+      - run: pnpm install --frozen-lockfile
       # 型検査（tsc --noEmit）の後に vite build で dist/ を作る
-      - if: steps.changes.outputs.deploy == 'true'
-        run: pnpm run build
+      - run: pnpm run build
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: frontend-dist
+          path: frontend/dist
+          if-no-files-found: error
+          retention-days: 1
+
+  frontend-publish:
+    needs: frontend-build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/scripts
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: frontend-dist
+          path: dist
+
+      - uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
+        with:
+          role-to-assume: ${{ secrets.AWS_DEPLOY_ROLE_ARN_STG }}
+          aws-region: ${{ env.AWS_REGION }}
+          # 公開リポジトリの Actions のログに、AWS のアカウント ID を出さない
+          mask-aws-account-id: true
 
       - name: 配置先のバケットとディストリビューションを決める
-        if: steps.changes.outputs.deploy == 'true'
         run: |
           bucket=$(aws ssm get-parameter --name "$FRONTEND_PARAMETER_PREFIX/bucket-name" --query Parameter.Value --output text)
           distribution=$(aws ssm get-parameter --name "$FRONTEND_PARAMETER_PREFIX/cloudfront-distribution-id" --query Parameter.Value --output text)
@@ -381,24 +422,21 @@ jobs:
 
       # 配置の途中で止まったときに、次の run が差分なしとして配置を省かないよう、S3 を変える前に印を書く
       - name: 配置を始めたことを Parameter Store に書く
-        if: steps.changes.outputs.deploy == 'true'
         run: |
           aws ssm put-parameter --name "$FRONTEND_DEPLOYED_COMMIT_PARAMETER" --value "$FRONTEND_DEPLOYING" \
             --type String --overwrite > /dev/null
 
       # 1. assets/ のファイルは名前に中身のハッシュが付くので、1年キャッシュさせる
-      # 2. dist/assets にない assets/ のファイルは、古い index.html を開いている画面が読むので、
-      #    7日おいてから消す（.github/scripts/prune-frontend-assets.sh）。
-      #    dist/assets に戻ってきたファイルの消す予定の印も、ここで消す。新しい index.html を置いた後に
-      #    止まっても、その index.html が指すファイルに古い印が残らない
+      # 2. dist/assets にあるファイルの、消す予定の印を外す（.github/scripts/prune-frontend-assets.sh）。
+      #    3の後に止まっても、公開した index.html が指すファイルに古い印が残らない
       # 3. index.html などのほかのファイルは、ブラウザに毎回確かめさせる
-      # 4. dist/ にない、assets/ の外のファイルを消す。3で置いたファイルは S3 と大きさが同じなので、置き直さない
-      - name: 画面のファイルを S3 に置き、古いファイルを消す
-        if: steps.changes.outputs.deploy == 'true'
+      # 4. dist/ にない、assets/ と _deploy/ の外のファイルを消す。3で置いたファイルは S3 と大きさが同じなので、
+      #    置き直さない
+      - name: 画面のファイルを S3 に置く
         run: |
           aws s3 sync dist/assets "s3://$FRONTEND_BUCKET/assets" --no-progress \
             --cache-control "public, max-age=31536000, immutable"
-          ../.github/scripts/prune-frontend-assets.sh "$FRONTEND_BUCKET" dist 7
+          .github/scripts/prune-frontend-assets.sh unmark "$FRONTEND_BUCKET" dist
           aws s3 sync dist "s3://$FRONTEND_BUCKET" --no-progress --exclude "assets/*" \
             --cache-control "no-cache"
           aws s3 sync dist "s3://$FRONTEND_BUCKET" --no-progress --delete --size-only \
@@ -406,14 +444,17 @@ jobs:
 
       # 画面の URL（/、/rooms/1 など）は、CloudFront Functions が /index.html に書き換えてからキャッシュを引く
       - name: CloudFront の index.html のキャッシュを消す
-        if: steps.changes.outputs.deploy == 'true'
         run: |
           id=$(aws cloudfront create-invalidation --distribution-id "$CLOUDFRONT_DISTRIBUTION_ID" \
             --paths /index.html --query Invalidation.Id --output text)
           aws cloudfront wait invalidation-completed --distribution-id "$CLOUDFRONT_DISTRIBUTION_ID" --id "$id"
 
+      # dist/assets にない assets/ のファイルは、古い index.html を開いている画面が読むので、7日おいてから消す。
+      # 新しい index.html が公開された後にだけ、印を置き、期限の過ぎたファイルを消す
+      - name: 古い assets に印を置き、期限の過ぎたものを消す
+        run: .github/scripts/prune-frontend-assets.sh retire "$FRONTEND_BUCKET" dist 7
+
       - name: 配置し終えた commit を Parameter Store に書く
-        if: steps.changes.outputs.deploy == 'true'
         run: |
           aws ssm put-parameter --name "$FRONTEND_DEPLOYED_COMMIT_PARAMETER" --value "$GITHUB_SHA" \
             --type String --overwrite > /dev/null
