@@ -74,6 +74,25 @@ module "route53" {
         evaluate_target_health = true
       }
     }
+    # 画面と API。CloudFront のエイリアスでは、ヘルスチェックの評価を使えない
+    app = {
+      name = local.app_host
+      type = "A"
+      alias = {
+        name                   = module.cloudfront.domain_name
+        zone_id                = module.cloudfront.hosted_zone_id
+        evaluate_target_health = false
+      }
+    }
+    app_ipv6 = {
+      name = local.app_host
+      type = "AAAA"
+      alias = {
+        name                   = module.cloudfront.domain_name
+        zone_id                = module.cloudfront.hosted_zone_id
+        evaluate_target_health = false
+      }
+    }
   }
 }
 
@@ -142,6 +161,22 @@ module "alb" {
   public_subnet_ids  = values(local.public_subnet_ids)
   security_group_ids = [module.security_group.alb_id]
   certificate_arn    = module.acm_ap_northeast_1.arn
+}
+
+module "s3" {
+  source                               = "../modules/aws/s3"
+  env                                  = local.env
+  frontend_cloudfront_distribution_arn = module.cloudfront.distribution_arn
+}
+
+# 画面（S3）と /api/*（ALB）を、app_host の1つのドメインで配信する
+module "cloudfront" {
+  source                               = "../modules/aws/cloudfront"
+  env                                  = local.env
+  domain_name                          = local.app_host
+  certificate_arn                      = module.acm_us_east_1.arn
+  frontend_bucket_regional_domain_name = module.s3.bucket_regional_domain_name_frontend
+  api_origin_domain_name               = local.alb_host
 }
 
 module "ecs" {
