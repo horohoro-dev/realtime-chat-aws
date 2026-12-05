@@ -37,7 +37,9 @@ resource "aws_db_instance" "main" {
   identifier     = "rc-db-${var.env}"
   engine         = "postgres"
   engine_version = "17"
-  instance_class = var.instance_class
+  # 標準サポートが終わったメジャーバージョンを延長サポート（有料）に移さない。期限までにアップグレードする
+  engine_lifecycle_support = "open-source-rds-extended-support-disabled"
+  instance_class           = var.instance_class
 
   db_name  = var.db_name
   username = var.master_username
@@ -45,9 +47,10 @@ resource "aws_db_instance" "main" {
   manage_master_user_password         = true
   iam_database_authentication_enabled = true
 
-  allocated_storage = 20
-  storage_type      = "gp3"
-  storage_encrypted = true
+  allocated_storage     = 20
+  max_allocated_storage = 100
+  storage_type          = "gp3"
+  storage_encrypted     = true
 
   db_subnet_group_name   = aws_db_subnet_group.main.name
   parameter_group_name   = aws_db_parameter_group.main.name
@@ -60,6 +63,12 @@ resource "aws_db_instance" "main" {
   backup_window           = "18:00-18:30"
   maintenance_window      = "sun:19:00-sun:19:30"
   copy_tags_to_snapshot   = true
+
+  # Performance Insights は保持が7日なら無料
+  performance_insights_enabled          = true
+  performance_insights_retention_period = 7
+  monitoring_interval                   = 60
+  monitoring_role_arn                   = var.monitoring_role_arn
 
   auto_minor_version_upgrade = true
   deletion_protection        = true

@@ -76,8 +76,9 @@ module "ec2" {
 }
 
 module "rds" {
-  source     = "../modules/aws/rds"
-  env        = local.env
-  subnet_ids = values(local.private_subnet_ids)
-  vpc_id     = module.vpc.realtime_chat_id
+  source              = "../modules/aws/rds"
+  env                 = local.env
+  subnet_ids          = values(local.private_subnet_ids)
+  vpc_id              = module.vpc.realtime_chat_id
+  monitoring_role_arn = module.iam_role.role_arn_rds_monitoring
 }

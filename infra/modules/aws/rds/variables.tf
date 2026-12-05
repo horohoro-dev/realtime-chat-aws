@@ -30,3 +30,8 @@ variable "multi_az" {
   type    = bool
   default = false
 }
+
+variable "monitoring_role_arn" {
+  type        = string
+  description = "拡張モニタリングで RDS が OS の指標を CloudWatch Logs に送るための IAM ロールの ARN"
+}
