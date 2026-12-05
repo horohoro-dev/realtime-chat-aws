@@ -102,7 +102,7 @@ Route 53 → CloudFront ＋ WAF
 ログインの流れ：
 
 1. 画面のログインのボタンは、どの環境でも Django の入口 `/api/login/?next=<元の画面の URL>` に飛ばします。
-   - stg と prd では、Django が state と nonce をセッションに置き、Cognito の `/oauth2/authorize` に `prompt=login` を付けて飛ばします。Cognito のセッション（1時間）が残っていても、毎回サインインさせます。
+   - stg と prd では、Django が state と nonce をセッションに置き、Cognito の `/oauth2/authorize` に飛ばします。
    - ローカルとテストでは、仮のログイン `/api/auth/login/` に飛ばします。画面は環境を知らなくて済みます。
 2. Cognito は、ログインと登録の画面を出します。HTML は作らず、Terraform で Cognito が用意する既定の見た目のスタイルを付けます。
 3. Cognito は、認可コードを付けて `/api/login/callback/` に戻します。Django は次のことをします。
@@ -126,7 +126,7 @@ Route 53 → CloudFront ＋ WAF
 
 - 画面のログアウトのボタンは `POST /api/logout/`（CSRF のトークンが要る）を呼びます。Django はセッションを終え、次に画面が移る URL を返します。
 - stg と prd では、Cognito の `/logout` の URL を返します。Cognito は自分のセッションも終えて、画面のトップに戻します。画面は、応答の前にログアウトのボタンが消えても、この URL に移ります。
-- Django のセッションを終えた後、Cognito の `/logout` に移る前に止まると（通信が切れたなど）、Cognito のセッションが残ります。ログインの入口が `prompt=login` を付けるので、そのセッションで黙ってログインし直すことはありません。
+- Django のセッションを終えた後、Cognito の `/logout` に移る前に止まると（通信が切れたなど）、Cognito のセッションが残ります。Cognito のセッションは最後にサインインしてから1時間で切れるので、その間にログインのボタンを押すと、パスワードを聞かれずにログインします。ログインのたびにサインインさせる（`prompt=login`）と手間が大きいので、この残り方は受け入れます。
 - ローカルとテストでは、画面のトップを返します。
 
 方針（決定）：開発用の仮のログイン（`/api/auth/`）と Django の管理画面（`/admin/`）は、stg と prd の URL に含めません。ローカルとテストでだけ使います。
