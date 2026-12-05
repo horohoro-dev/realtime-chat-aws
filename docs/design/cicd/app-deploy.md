@@ -8,12 +8,12 @@
 
 | 管理するもの | 道具 | 場所 |
 |---|---|---|
-| ECS のタスク定義とサービス | [ecspresso](https://github.com/kayac/ecspresso) | `deploy/ecspresso/<アプリ>/<env>/` |
+| ECS のタスク定義とサービス | [ecspresso](https://github.com/kayac/ecspresso) | `backend/ecspresso/<アプリ>/<env>/` |
 | それ以外の AWS のリソース | Terraform | `infra/modules/aws/` の、AWS のコンソールのサービスごとのモジュール（下の表） |
 
 | モジュール | 作るもの |
 |---|---|
-| `ecr`（中身は `ecr_unit`） | ECR のリポジトリとライフサイクルポリシー。リポジトリ1つ分の設定を `ecr_unit` にまとめ、`ecr` がアプリごとに呼ぶ |
+| `ecr`（中身は `ecr_unit`） | ECR のリポジトリとライフサイクルポリシー。リポジトリ1つ分の設定を `ecr_unit` にまとめ、`ecr` がアプリごとに呼ぶ。タグのないイメージは1日で消し、ほかは新しいほうから環境ごとの数（stg は5個）を残す |
 | `alb` | ALB、ターゲットグループ、リスナー |
 | `ecs` | ECS のクラスター（キャパシティプロバイダー、ECS Exec のログ、Container Insights） |
 | `security_group` | ALB、バックエンドのタスク、RDS の SG |
@@ -32,16 +32,18 @@
 
 ## 2. ecspresso の定義
 
+ecspresso の定義は、デプロイするイメージを作るアプリのフォルダ（`backend/`）に置きます。タスク定義のコマンド、ポート、環境変数はアプリのコードに合わせて変わるので、コードと一緒に変更して確かめます。フロントエンドは S3 と CloudFront で配信し、ECS を使わないので、ecspresso の定義はありません。
+
 | フォルダ | 使い方 | 中身 |
 |---|---|---|
-| `deploy/ecspresso/backend/stg/` | `ecspresso deploy` | API のサービス。stg は FARGATE_SPOT、タスク数 1、ECS Exec を有効にする。FARGATE_SPOT はタスクを止める2分前に SIGTERM を送るので、コンテナの `stopTimeout` を上限の120秒にして、処理中のリクエストを終える時間を取る |
-| `deploy/ecspresso/db-migrator/stg/` | `ecspresso run` | `python manage.py migrate` を1回だけのタスクとして動かす。中断されないよう FARGATE で動かす |
+| `backend/ecspresso/api/stg/` | `ecspresso deploy` | API のサービス。stg は FARGATE_SPOT、タスク数 1、ECS Exec を有効にする。FARGATE_SPOT はタスクを止める2分前に SIGTERM を送るので、コンテナの `stopTimeout` を上限の120秒にして、処理中のリクエストを終える時間を取る |
+| `backend/ecspresso/db-migrator/stg/` | `ecspresso run` | `python manage.py migrate` を1回だけのタスクとして動かす。中断されないよう FARGATE で動かす |
 
 どちらも同じイメージを使います。DB の利用者名とパスワードは、RDS が管理するマスターのシークレットの JSON のキー（`username`、`password`）から、ECS が環境変数 `DB_USER`、`DB_PASSWORD` に入れます。Django の `SECRET_KEY` は、Terraform が作った Secrets Manager のシークレットから入れます。
 
 ## 3. 流れ
 
-develop への push で `.github/workflows/deploy-stg.yml` が動きます。対象は `backend/`、`deploy/ecspresso/`、このワークフローが変わったときです。Actions の画面から手で動かすこともできます（develop を選んだときだけ）。
+develop への push で `.github/workflows/deploy-stg.yml` が動きます。対象は `backend/`（ecspresso の定義を含む）と、このワークフローが変わったときです。Actions の画面から手で動かすこともできます（develop を選んだときだけ）。
 
 1. イメージをビルドし、commit の SHA の先頭12文字をタグにして ECR に push する。タグは書き換えられないので、同じ commit のイメージが ECR にあれば push しない
 2. タグを `/realtime-chat/stg/backend/image-tag` に書く
@@ -79,9 +81,9 @@ develop への push で `.github/workflows/deploy-stg.yml` が動きます。対
 ecspresso の定義の確かめや、ECS Exec でタスクに入るときに使います。AWS の認証は IAM Identity Center で行います（`make aws-login ENV=stg`）。
 
 ```bash
-ecspresso diff --config deploy/ecspresso/backend/stg/ecspresso.yml
+ecspresso diff --config backend/ecspresso/api/stg/ecspresso.yml
 ```
 
 ```bash
-ecspresso exec --config deploy/ecspresso/backend/stg/ecspresso.yml --command "python manage.py check --deploy"
+ecspresso exec --config backend/ecspresso/api/stg/ecspresso.yml --command "python manage.py check --deploy"
 ```

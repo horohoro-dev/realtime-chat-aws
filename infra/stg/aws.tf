@@ -121,8 +121,9 @@ module "rds" {
 }
 
 module "ecr" {
-  source = "../modules/aws/ecr"
-  env    = local.env
+  source           = "../modules/aws/ecr"
+  env              = local.env
+  keep_image_count = local.ecr.keep_image_count
 }
 
 module "alb" {

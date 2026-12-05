@@ -16,8 +16,12 @@ locals {
   github_repository = "horohoro-dev/realtime-chat-aws"
   deploy_branch     = "develop"
 
+  ecr = {
+    keep_image_count = 5
+  }
+
   ecs = {
-    # 名前は deploy/ecspresso/ の定義と合わせる
+    # 名前は backend/ecspresso/ の定義と合わせる
     service_name_backend    = "rc-backend-${local.env}"
     task_family_db_migrator = "rc-db-migrator-${local.env}"
     container_insights      = "disabled"

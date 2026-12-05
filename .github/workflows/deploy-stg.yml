@@ -14,7 +14,6 @@ on:
     branches: [develop]
     paths:
       - "backend/**"
-      - "deploy/ecspresso/**"
       - ".github/workflows/deploy-stg.yml"
   workflow_dispatch:
 
@@ -91,14 +90,14 @@ jobs:
 
       # 終了コードが 0 でなければ ecspresso run が失敗し、後の手順は動かない
       - name: マイグレーションを動かす
-        run: ecspresso run --config deploy/ecspresso/db-migrator/stg/ecspresso.yml
+        run: ecspresso run --config backend/ecspresso/db-migrator/stg/ecspresso.yml
 
       # サービスがまだないとき（最初のデプロイ）は作る
       - name: サービスを更新する
         run: |
           active=$(aws ecs describe-services --cluster "$ECS_CLUSTER" --services "$ECS_SERVICE" \
             --query 'length(services[?status==`ACTIVE`])' --output text)
-          config=deploy/ecspresso/backend/stg/ecspresso.yml
+          config=backend/ecspresso/api/stg/ecspresso.yml
           if [ "$active" = "0" ]; then
             ecspresso create --config "$config"
             ecspresso wait --config "$config"

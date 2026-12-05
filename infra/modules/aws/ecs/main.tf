@@ -1,4 +1,4 @@
-# ECS のタスク定義とサービスは、ecspresso（deploy/ecspresso/）で作り、デプロイのたびに更新する
+# ECS のタスク定義とサービスは、ecspresso（backend/ecspresso/）で作り、デプロイのたびに更新する
 resource "aws_ecs_cluster" "main" {
   name = "rc-${var.env}"
 
