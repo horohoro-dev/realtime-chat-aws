@@ -242,7 +242,7 @@ describe("ルームの作成", () => {
 
     expect(await screen.findByRole("link", { name: "ログインする" })).toHaveAttribute(
       "href",
-      `/api/auth/login/?next=${encodeURIComponent("/rooms/new")}`,
+      `/api/login/?next=${encodeURIComponent("/rooms/new")}`,
     );
     expect(screen.queryByRole("textbox", { name: "ルーム名" })).not.toBeInTheDocument();
     expect(receiveMe).toHaveBeenCalledTimes(2);

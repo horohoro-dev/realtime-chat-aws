@@ -34,6 +34,22 @@
         {
           "name": "AWS_REGION",
           "value": "ap-northeast-1"
+        },
+        {
+          "name": "APP_ORIGIN",
+          "value": "https://stg.horohoro-dev-rc.com"
+        },
+        {
+          "name": "COGNITO_ISSUER",
+          "value": "{{ ssm `/realtime-chat/stg/ecspresso/cognito-issuer` }}"
+        },
+        {
+          "name": "COGNITO_DOMAIN_URL",
+          "value": "{{ ssm `/realtime-chat/stg/ecspresso/cognito-domain-url` }}"
+        },
+        {
+          "name": "COGNITO_CLIENT_ID",
+          "value": "{{ ssm `/realtime-chat/stg/ecspresso/cognito-client-id` }}"
         }
       ],
       "essential": true,
@@ -62,6 +78,10 @@
         {
           "name": "SECRET_KEY",
           "valueFrom": "{{ ssm `/realtime-chat/stg/ecspresso/django-secret-key-secret-arn` }}"
+        },
+        {
+          "name": "COGNITO_CLIENT_SECRET",
+          "valueFrom": "{{ ssm `/realtime-chat/stg/ecspresso/cognito-client-secret-arn` }}"
         }
       ],
       "stopTimeout": 120

@@ -11,7 +11,7 @@ module "iam_role" {
   hcp_workspace    = local.hcp_workspace
   ecs = {
     ecr_repository_arns          = [module.ecr.arn_backend]
-    api_task_secret_arns         = [module.secrets_manager.arn_django_secret_key]
+    api_task_secret_arns         = [module.secrets_manager.arn_django_secret_key, module.secrets_manager.arn_cognito_client_secret]
     api_log_group_arns           = [module.cloudwatch_log_group.arn_ecs_api]
     db_migrator_task_secret_arns = [module.rds.master_user_secret_arn, module.secrets_manager.arn_django_secret_key]
     db_migrator_log_group_arns   = [module.cloudwatch_log_group.arn_ecs_db_migrator]
@@ -235,6 +235,10 @@ module "parameter_store" {
     "db-app-user"                         = local.rds.app_username
     "db-master-user-secret-arn"           = module.rds.master_user_secret_arn
     "django-secret-key-secret-arn"        = module.secrets_manager.arn_django_secret_key
+    "cognito-issuer"                      = module.cognito.issuer
+    "cognito-domain-url"                  = module.cognito.domain_url
+    "cognito-client-id"                   = module.cognito.client_id_backend
+    "cognito-client-secret-arn"           = module.secrets_manager.arn_cognito_client_secret
   }
   frontend = {
     "bucket-name"                = module.s3.bucket_frontend

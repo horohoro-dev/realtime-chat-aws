@@ -19,7 +19,8 @@
 | `security_group` | ALB、API のタスク、マイグレーションのタスク、RDS の SG |
 | `iam_role` | タスクの実行ロール（API 用とマイグレーション用）、API のタスクロール（ECS Exec と、DB への IAM 認証の接続）、デプロイ用のロール |
 | `cloudwatch_log_group` | タスクのロググループ |
-| `secrets_manager` | Django の `SECRET_KEY` のシークレット |
+| `secrets_manager` | Django の `SECRET_KEY` と、Cognito のアプリのクライアントシークレットのシークレット |
+| `cognito` | Cognito のユーザープール、マネージドログインのドメインとその A レコード、Django 用のアプリのクライアントと見た目のスタイル |
 | `parameter_store` | ecspresso が読む値（`/realtime-chat/<env>/ecspresso/*`）と、フロントエンドのデプロイが読む値（`/realtime-chat/<env>/frontend/*`） |
 | `s3` | フロントエンドのバケット（パブリックアクセスをすべてブロックし、CloudFront の OAC からだけ読ませる） |
 | `cloudfront` | 画面と API を1つのドメインで配信するディストリビューション、OAC、画面の URL に `index.html` を返す CloudFront Functions |
@@ -29,7 +30,7 @@
 
 | Parameter Store の名前 | 中身 | 書くもの |
 |---|---|---|
-| `/realtime-chat/<env>/ecspresso/*` | サブネット、SG、ターゲットグループ、ロール、DB の接続先、シークレットの ARN | Terraform（`infra/modules/aws/parameter_store`） |
+| `/realtime-chat/<env>/ecspresso/*` | サブネット、SG、ターゲットグループ、ロール、DB の接続先、シークレットの ARN、Cognito の発行者の URL とマネージドログインの URL とクライアントの ID | Terraform（`infra/modules/aws/parameter_store`） |
 | `/realtime-chat/<env>/backend/image-tag` | デプロイするイメージのタグ（commit の SHA の先頭12文字） | デプロイのワークフロー、または `make update-image-tag` |
 
 ### ECR のイメージの残し方
@@ -58,6 +59,17 @@ ecspresso の定義は、デプロイするイメージを作るアプリのフ�
 | `backend/ecspresso/db-migrator/stg/` | `ecspresso run` | タスク定義 `rc-db-migrator-stg`。`python manage.py migrate` と `python manage.py grant_app_db_user` を1回だけのタスクとして動かす。中断されないよう FARGATE で動かす |
 
 どちらも同じイメージを使います。Django の `SECRET_KEY` は、Terraform が作った Secrets Manager のシークレットから入れます。
+
+API のタスクには、Cognito のログインの設定も入れます（マイグレーションのタスクには入れません）。
+
+| 環境変数 | 値の出どころ |
+|---|---|
+| `APP_ORIGIN` | タスク定義に書く（`https://stg.horohoro-dev-rc.com`）。ログインのコールバックとログアウトの戻り先の URL を組み立てる |
+| `COGNITO_ISSUER`、`COGNITO_DOMAIN_URL`、`COGNITO_CLIENT_ID` | Parameter Store の `cognito-issuer`、`cognito-domain-url`、`cognito-client-id` |
+| `COGNITO_CLIENT_SECRET` | Secrets Manager の `realtime-chat/<env>/backend/cognito-client-secret`。ARN は Parameter Store の `cognito-client-secret-arn`。読めるのは API の実行ロールだけ |
+
+- クライアントシークレットの値は Cognito が作り、Terraform は `aws_cognito_user_pool_client` の属性として受け取って Secrets Manager に入れます。そのため、値は Terraform の state にも残ります。
+- Cognito の値を足したときは、Terraform の apply を先に済ませてから、API をデプロイします（下の「流れ」の最後の項目）。
 
 DB には、タスクごとに別の利用者で接続します。
 

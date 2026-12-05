@@ -8,3 +8,29 @@ class UserSerializer(serializers.ModelSerializer):
         model = User
         fields = ("id", "username")
         read_only_fields = fields
+
+
+class MeSerializer(serializers.ModelSerializer):
+    # 利用者名をまだ決めていないときは null
+    username = serializers.SerializerMethodField()
+
+    class Meta:
+        model = User
+        fields = ("id", "username")
+        read_only_fields = fields
+
+    def get_username(self, user: User) -> str | None:
+        return user.username if user.username_chosen else None
+
+
+class UsernameSerializer(serializers.ModelSerializer):
+    """使える文字、長さ、重複の検査は、User.username のフィールドの決まりに従う。"""
+
+    class Meta:
+        model = User
+        fields = ("username",)
+
+
+class LogoutSerializer(serializers.Serializer):
+    # ログアウトの後に画面が移る URL
+    next_url = serializers.CharField(read_only=True)
