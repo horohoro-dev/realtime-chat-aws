@@ -11,10 +11,12 @@ resource "aws_db_parameter_group" "main" {
   name   = "rc-db-${var.env}"
   family = "postgres17"
 
-  # TLS を使わない接続を DB が拒否する
+  # TLS を使わない接続を DB が拒否する。
+  # AWS はこのパラメーターの apply_method を、immediate で設定しても pending-reboot として返す
   parameter {
-    name  = "rds.force_ssl"
-    value = "1"
+    name         = "rds.force_ssl"
+    value        = "1"
+    apply_method = "pending-reboot"
   }
 
   tags = {
