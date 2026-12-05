@@ -56,12 +56,7 @@ function LogoutButton() {
   const logout = useLogout();
 
   function handlePress() {
-    logout.mutate(undefined, {
-      // 移り先は画面のトップか Cognito のログアウトの URL。どちらもページを読み直す
-      onSuccess: (nextUrl) => {
-        window.location.assign(nextUrl);
-      },
-    });
+    logout.mutate();
   }
 
   return (

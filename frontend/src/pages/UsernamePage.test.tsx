@@ -1,6 +1,7 @@
 import { fireEvent, screen } from "@testing-library/react";
 import { HttpResponse, http } from "msw";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { meKeys } from "../api/queries/me.ts";
 import { renderRoute } from "../test/renderRoute.tsx";
 import { server } from "../test/server.ts";
 
@@ -11,6 +12,15 @@ async function submitUsername(username: string) {
   fireEvent.change(input, { target: { value: username } });
   fireEvent.click(screen.getByRole("button", { name: "決める" }));
   return input;
+}
+
+// resolve を呼ぶまで返らない promise。API の応答の順番を決めるのに使う
+function gate() {
+  const handle: { resolve?: () => void } = {};
+  const promise = new Promise<void>((resolve) => {
+    handle.resolve = resolve;
+  });
+  return { promise, resolve: () => handle.resolve?.() };
 }
 
 afterEach(() => {
@@ -48,6 +58,34 @@ describe("利用者名を決める", () => {
     ).toBeInTheDocument();
     expect(screen.getByText("bob でログイン中")).toBeInTheDocument();
     expect(receive).toHaveBeenCalledExactlyOnceWith({ username: "bob" });
+  });
+
+  it("保存の前に始まった利用者の取得が後で返っても、決めた利用者名を残す", async () => {
+    const staleMeRequest = vi.fn();
+    const { promise: staleMeGate, resolve: releaseStaleMe } = gate();
+    server.use(
+      http.get("/api/me/", () => HttpResponse.json(newcomer), { once: true }),
+      http.get("/api/me/", async () => {
+        staleMeRequest();
+        await staleMeGate;
+        return HttpResponse.json(newcomer);
+      }),
+      http.post("/api/me/username/", () => HttpResponse.json({ id: 3, username: "bob" })),
+    );
+
+    const { queryClient } = renderRoute("/rooms/new");
+    await screen.findByRole("textbox", { name: "利用者名" });
+    void queryClient.refetchQueries({ queryKey: meKeys.all });
+    await vi.waitFor(() => {
+      expect(staleMeRequest).toHaveBeenCalledOnce();
+    });
+    await submitUsername("bob");
+    expect(await screen.findByText("bob でログイン中")).toBeInTheDocument();
+    releaseStaleMe();
+
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(screen.getByText("bob でログイン中")).toBeInTheDocument();
+    expect(screen.getByRole("heading", { level: 2 })).toHaveTextContent("新しいルーム");
   });
 
   it("400 のときは、入力欄の下に username の項目の誤りを出す", async () => {
@@ -97,6 +135,32 @@ describe("ログアウト", () => {
 
     renderRoute("/");
     fireEvent.click(await screen.findByRole("button", { name: "ログアウト" }));
+
+    await vi.waitFor(() => {
+      expect(assign).toHaveBeenCalledExactlyOnceWith("https://auth.example.com/logout?client_id=x");
+    });
+  });
+
+  it("応答の前にログアウトのボタンが消えても、返った URL に移る", async () => {
+    const assign = vi.fn();
+    vi.stubGlobal("location", { ...window.location, assign });
+    const { promise: logoutGate, resolve: releaseLogout } = gate();
+    server.use(
+      http.get("/api/me/", () => HttpResponse.json({ id: 1, username: "alice" })),
+      http.get("/api/rooms/", () => HttpResponse.json([])),
+      http.post("/api/logout/", async () => {
+        await logoutGate;
+        return HttpResponse.json({ next_url: "https://auth.example.com/logout?client_id=x" });
+      }),
+    );
+
+    const { queryClient } = renderRoute("/");
+    fireEvent.click(await screen.findByRole("button", { name: "ログアウト" }));
+    queryClient.setQueryData(meKeys.all, null);
+    await vi.waitFor(() => {
+      expect(screen.queryByRole("button", { name: "ログアウト" })).not.toBeInTheDocument();
+    });
+    releaseLogout();
 
     await vi.waitFor(() => {
       expect(assign).toHaveBeenCalledExactlyOnceWith("https://auth.example.com/logout?client_id=x");

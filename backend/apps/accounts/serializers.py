@@ -31,6 +31,14 @@ class UsernameSerializer(serializers.ModelSerializer):
         fields = ("username",)
 
 
+class UsernameErrorSerializer(serializers.Serializer):
+    username = serializers.ListField(child=serializers.CharField(), read_only=True)
+
+
+class DetailSerializer(serializers.Serializer):
+    detail = serializers.CharField(read_only=True)
+
+
 class LogoutSerializer(serializers.Serializer):
     # ログアウトの後に画面が移る URL
     next_url = serializers.CharField(read_only=True)

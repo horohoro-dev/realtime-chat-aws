@@ -58,8 +58,16 @@ paths:
                 $ref: '#/components/schemas/Me'
           description: ''
         '400':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UsernameError'
           description: 利用者名が決まりに合わないか、ほかの人が使っている
         '409':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Detail'
           description: 利用者名はもう決まっている
   /api/rooms/:
     get:
@@ -212,6 +220,14 @@ paths:
           description: ''
 components:
   schemas:
+    Detail:
+      type: object
+      properties:
+        detail:
+          type: string
+          readOnly: true
+      required:
+      - detail
     Logout:
       type: object
       properties:
@@ -331,6 +347,16 @@ components:
           description: この項目は必須です。半角アルファベット、半角数字、@/./+/-/_ で150文字以下にしてください。
       required:
       - id
+      - username
+    UsernameError:
+      type: object
+      properties:
+        username:
+          type: array
+          items:
+            type: string
+          readOnly: true
+      required:
       - username
     UsernameRequest:
       type: object
