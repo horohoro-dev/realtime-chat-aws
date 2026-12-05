@@ -15,12 +15,16 @@ resource "aws_lb" "main" {
 }
 
 resource "aws_lb_target_group" "api" {
-  name                 = "rc-api-${var.env}"
-  target_type          = "ip"
-  protocol             = "HTTP"
-  port                 = 8000
-  vpc_id               = var.vpc_id
-  deregistration_delay = 30
+  name        = "rc-api-${var.env}"
+  target_type = "ip"
+  protocol    = "HTTP"
+  port        = 8000
+  vpc_id      = var.vpc_id
+
+  # タスクを止めるとき、ALB はこの秒数だけ処理中のリクエストの終わりを待ち、残った接続を切る。
+  # API のリクエストはこれより短く終わる前提にする（添付ファイルはブラウザから S3 に直接上げる）。
+  # WebSocket の接続は、この秒数が過ぎると切れる。クライアントがつなぎ直す
+  deregistration_delay = 10
 
   # /api/health/ は DB に触らずに 200 を返す（backend/config/middleware.py）。
   # 新しいタスクは interval × healthy_threshold（約20秒）で healthy になる
