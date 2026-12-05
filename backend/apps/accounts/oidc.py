@@ -60,7 +60,7 @@ def _client(config: CognitoSettings) -> DjangoOAuth2App:
         client_secret=config.client_secret,
         authorize_url=f"{config.domain_url}/oauth2/authorize",
         access_token_url=f"{config.domain_url}/oauth2/token",
-        client_kwargs={"scope": "openid email profile", "default_timeout": HTTP_TIMEOUT_SECONDS},
+        client_kwargs={"scope": "openid email", "default_timeout": HTTP_TIMEOUT_SECONDS},
         issuer=config.issuer,
         jwks_uri=f"{config.issuer}/.well-known/jwks.json",
         id_token_signing_alg_values_supported=["RS256"],

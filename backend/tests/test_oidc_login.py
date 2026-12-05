@@ -75,7 +75,7 @@ def start_login(client, next_url="/rooms/1"):
     assert query["client_id"] == [CLIENT_ID]
     assert query["response_type"] == ["code"]
     assert query["redirect_uri"] == ["https://app.example.com/api/login/callback/"]
-    assert query["scope"] == ["openid email profile"]
+    assert query["scope"] == ["openid email"]
     return query["state"][0], query["nonce"][0]
 
 
