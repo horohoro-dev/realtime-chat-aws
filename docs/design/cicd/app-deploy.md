@@ -1,0 +1,91 @@
+# アプリのデプロイ
+
+作成日：2026-12-05
+
+バックエンド（Django）を ECS にデプロイする仕組みです。Terraform の plan と apply は [Terraform の CI/CD](terraform.md) にあります。
+
+## 1. Terraform と ecspresso の分担
+
+| 管理するもの | 道具 | 場所 |
+|---|---|---|
+| ECS のタスク定義とサービス | [ecspresso](https://github.com/kayac/ecspresso) | `backend/ecspresso/<タスク>/<env>/` |
+| それ以外の AWS のリソース | Terraform | `infra/modules/aws/` の、AWS のコンソールのサービスごとのモジュール（下の表） |
+
+| モジュール | 作るもの |
+|---|---|
+| `ecr`（中身は `ecr_unit`） | ECR のリポジトリとライフサイクルポリシー。リポジトリ1つ分の設定を `ecr_unit` にまとめ、`ecr` がアプリごとに呼ぶ。タグのないイメージは1日で消し、ほかは新しいほうから環境ごとの数（stg は5個）を残す |
+| `alb` | ALB、ターゲットグループ、リスナー |
+| `ecs` | ECS のクラスター（キャパシティプロバイダー、ECS Exec のログ、Container Insights） |
+| `security_group` | ALB、API のタスク、マイグレーションのタスク、RDS の SG |
+| `iam_role` | タスクの実行ロール、API のタスクロール、デプロイ用のロール |
+| `cloudwatch_log_group` | タスクのロググループ |
+| `secrets_manager` | Django の `SECRET_KEY` のシークレット |
+| `parameter_store` | ecspresso が読む値（`/realtime-chat/<env>/ecspresso/*`） |
+
+- タスク定義には、デプロイのたびに変わるイメージのタグが入ります。タスク定義を ecspresso に任せるので、イメージのタグを Terraform のコードに書かずに済み、Terraform の plan がタグを戻そうとすることもありません。
+- ecspresso の定義は、環境ごとの値を Terraform が置いた Parameter Store から `{{ ssm }}` で読みます。リポジトリにはアカウント ID やリソースの ID を書きません。
+
+| Parameter Store の名前 | 中身 | 書くもの |
+|---|---|---|
+| `/realtime-chat/<env>/ecspresso/*` | サブネット、SG、ターゲットグループ、ロール、DB の接続先、シークレットの ARN | Terraform（`infra/modules/aws/parameter_store`） |
+| `/realtime-chat/<env>/backend/image-tag` | デプロイするイメージのタグ（commit の SHA の先頭12文字） | デプロイのワークフロー、または `make update-image-tag` |
+
+## 2. ecspresso の定義
+
+ecspresso の定義は、デプロイするイメージを作るアプリのフォルダ（`backend/`）に置きます。タスク定義のコマンド、ポート、環境変数はアプリのコードに合わせて変わるので、コードと一緒に変更して確かめます。フロントエンドは S3 と CloudFront で配信し、ECS を使わないので、ecspresso の定義はありません。
+
+名前の付け方：ECR のリポジトリ（`rc-backend-<env>`）とイメージのタグは、`backend/` から作るイメージ1つに付けます。ECS のサービス、タスク定義、SG、タスクロール、ロググループ、ターゲットグループは、そのイメージで動かすタスクごとに `rc-api-<env>`、`rc-db-migrator-<env>` のように名前を付けます。`backend/` から動かすタスクが増えたら、タスクごとにフォルダと名前を足します。
+
+| フォルダ | 使い方 | 中身 |
+|---|---|---|
+| `backend/ecspresso/api/stg/` | `ecspresso deploy` | API のサービス `rc-api-stg`。stg は FARGATE_SPOT、タスク数 1、ECS Exec を有効にする。FARGATE_SPOT はタスクを止める2分前に SIGTERM を送るので、コンテナの `stopTimeout` を上限の120秒にして、処理中のリクエストを終える時間を取る |
+| `backend/ecspresso/db-migrator/stg/` | `ecspresso run` | タスク定義 `rc-db-migrator-stg`。`python manage.py migrate` を1回だけのタスクとして動かす。中断されないよう FARGATE で動かす |
+
+どちらも同じイメージを使います。DB の利用者名とパスワードは、RDS が管理するマスターのシークレットの JSON のキー（`username`、`password`）から、ECS が環境変数 `DB_USER`、`DB_PASSWORD` に入れます。Django の `SECRET_KEY` は、Terraform が作った Secrets Manager のシークレットから入れます。
+
+## 3. 流れ
+
+develop への push で `.github/workflows/deploy-stg.yml` が動きます。対象は `backend/`（ecspresso の定義を含む）と、このワークフローが変わったときです。Actions の画面から手で動かすこともできます（develop を選んだときだけ）。
+
+1. イメージをビルドし、commit の SHA の先頭12文字をタグにして ECR に push する。タグは書き換えられないので、同じ commit のイメージが ECR にあれば push しない
+2. タグを `/realtime-chat/stg/backend/image-tag` に書く
+3. `ecspresso run` でマイグレーションを動かし、終わるのを待つ。失敗したら、ここで止まる
+4. `ecspresso deploy` でサービスを新しいタスク定義に更新し、安定するまで待つ。サービスがまだないときは `ecspresso create` で作る
+
+- デプロイは同時に1つだけ動きます。後から来たものは、前のものが終わるのを待ちます。
+- サービスはデプロイのサーキットブレーカーを有効にしているので、新しいタスクが起動しないときは前のタスク定義に戻ります。
+- マイグレーションが成功してサービスの更新が失敗したときは、DB だけが新しい状態になります。マイグレーションは、前の版のアプリでも動くように書きます。
+
+## 4. デプロイ用のロール
+
+ワークフローは GitHub Actions の OIDC で、ロール `github-deploy-<env>` を引き受けます。Terraform の apply 用のロール（`hcp-terraform-apply-<env>`）とは分け、アプリのデプロイに要る権限だけを付けます。
+
+| 項目 | 内容 |
+|---|---|
+| 引き受けられるジョブ | `repo:horohoro-dev/realtime-chat-aws:ref:refs/heads/develop`（完全一致）。ジョブに `environment` を付けると `sub` の形が変わり、引き受けられなくなる |
+| ECR | ログインと、バックエンドのリポジトリへの push |
+| Parameter Store | イメージのタグの読み書きと、`/realtime-chat/<env>/ecspresso/*` の読み取り |
+| ECS | タスク定義の登録、stg のクラスターのサービスの作成と更新、マイグレーションのタスクの実行 |
+| IAM | タスクの実行ロールとタスクロールの `iam:PassRole`（`ecs-tasks.amazonaws.com` に渡すときだけ） |
+| CloudWatch Logs | マイグレーションのタスクのログの読み取り |
+
+ロールの ARN は、リポジトリの Secrets の `AWS_DEPLOY_ROLE_ARN_STG` に置きます。値は infra/stg の output `role_arn_github_deploy` です。
+
+## 5. 最初のデプロイ
+
+1. Terraform の変更を develop にマージし、stg のワークスペースで apply する
+2. output `role_arn_github_deploy` の値を、リポジトリの Secrets の `AWS_DEPLOY_ROLE_ARN_STG` に入れる
+3. Actions の画面で deploy-stg を develop で動かす（Run workflow）。マージのときに動いた run は、Secrets がないので失敗している
+4. ターゲットグループのターゲットが healthy になったことを確かめる
+
+## 6. 手元からの操作
+
+ecspresso の定義の確かめや、ECS Exec でタスクに入るときに使います。AWS の認証は IAM Identity Center で行います（`make aws-login ENV=stg`）。
+
+```bash
+ecspresso diff --config backend/ecspresso/api/stg/ecspresso.yml
+```
+
+```bash
+ecspresso exec --config backend/ecspresso/api/stg/ecspresso.yml --command "python manage.py check --deploy"
+```

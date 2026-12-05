@@ -1,0 +1,75 @@
+{
+  "containerDefinitions": [
+    {
+      "command": [
+        "python",
+        "manage.py",
+        "migrate",
+        "--noinput"
+      ],
+      "cpu": 0,
+      "environment": [
+        {
+          "name": "ALLOWED_HOSTS",
+          "value": "alb.stg.horohoro-dev-rc.com"
+        },
+        {
+          "name": "DB_HOST",
+          "value": "{{ ssm `/realtime-chat/stg/ecspresso/db-host` }}"
+        },
+        {
+          "name": "DB_PORT",
+          "value": "{{ ssm `/realtime-chat/stg/ecspresso/db-port` }}"
+        },
+        {
+          "name": "DB_NAME",
+          "value": "{{ ssm `/realtime-chat/stg/ecspresso/db-name` }}"
+        }
+      ],
+      "essential": true,
+      "image": "{{ ssm `/realtime-chat/stg/ecspresso/ecr-repository-url-backend` }}:{{ ssm `/realtime-chat/stg/backend/image-tag` }}",
+      "logConfiguration": {
+        "logDriver": "awslogs",
+        "options": {
+          "awslogs-group": "/ecs/rc-db-migrator-stg",
+          "awslogs-region": "ap-northeast-1",
+          "awslogs-stream-prefix": "ecs"
+        }
+      },
+      "name": "app",
+      "readonlyRootFilesystem": true,
+      "secrets": [
+        {
+          "name": "SECRET_KEY",
+          "valueFrom": "{{ ssm `/realtime-chat/stg/ecspresso/django-secret-key-secret-arn` }}"
+        },
+        {
+          "name": "DB_USER",
+          "valueFrom": "{{ ssm `/realtime-chat/stg/ecspresso/db-master-user-secret-arn` }}:username::"
+        },
+        {
+          "name": "DB_PASSWORD",
+          "valueFrom": "{{ ssm `/realtime-chat/stg/ecspresso/db-master-user-secret-arn` }}:password::"
+        }
+      ]
+    }
+  ],
+  "cpu": "256",
+  "executionRoleArn": "{{ ssm `/realtime-chat/stg/ecspresso/task-execution-role-arn` }}",
+  "family": "rc-db-migrator-stg",
+  "memory": "512",
+  "networkMode": "awsvpc",
+  "requiresCompatibilities": [
+    "FARGATE"
+  ],
+  "runtimePlatform": {
+    "cpuArchitecture": "X86_64",
+    "operatingSystemFamily": "LINUX"
+  },
+  "tags": [
+    {
+      "key": "Env",
+      "value": "stg"
+    }
+  ]
+}

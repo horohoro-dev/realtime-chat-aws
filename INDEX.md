@@ -1,7 +1,7 @@
 # リポジトリのフォルダ構成
 
 作成日：2026-11-25
-更新日：2026-11-25
+更新日：2026-12-05
 
 このリポジトリのフォルダ構成です。文書の目次は [docs/README.md](docs/README.md) にあります。
 
@@ -76,7 +76,10 @@ realtime-chat-aws/
 │   └── src/
 │       └── api/schema.d.ts       # api/openapi.yaml から生成した API の型。Biome の検査の対象外
 │
-├── infra/                        # （予定）Terraform
+├── infra/                        # Terraform。環境ごとのルート（stg、prd）と、共通のモジュール（modules/aws/）
+│
+├── deploy/
+│   └── ecspresso/                # ECS のタスク定義とサービス。<アプリ>/<env>/ の下に置く（docs/design/cicd/app-deploy.md）
 │
 └── .github/
     ├── ISSUE_TEMPLATE/task.yml   # issue ループの単位になる issue の項目
@@ -85,6 +88,7 @@ realtime-chat-aws/
     ├── dependabot.yml            # 依存ライブラリの更新
     ├── scripts/trivy-summary.jq  # Trivy の結果を、ジョブの概要の表にする
     └── workflows/
+        ├── deploy-stg.yml        # develop への push で、stg のバックエンドをデプロイする
         └── ci.yml                # PR の検査。changes で変更を判定し、必要なジョブだけ並列に動かす。テストと Trivy の結果を Artifact に残す
 ```
 

@@ -1,14 +1,3 @@
-# 受信の許可は、DB に接続するもの（ECS のタスクなど）の SG を指定して足す。RDS から外へは接続しないので、送信の許可はない
-resource "aws_security_group" "main" {
-  name        = "rc-rds-${var.env}"
-  description = "RDS PostgreSQL"
-  vpc_id      = var.vpc_id
-
-  tags = {
-    Name = "rc-rds-${var.env}"
-  }
-}
-
 resource "aws_db_subnet_group" "main" {
   name       = "rc-db-${var.env}"
   subnet_ids = var.subnet_ids
@@ -54,7 +43,7 @@ resource "aws_db_instance" "main" {
 
   db_subnet_group_name   = aws_db_subnet_group.main.name
   parameter_group_name   = aws_db_parameter_group.main.name
-  vpc_security_group_ids = [aws_security_group.main.id]
+  vpc_security_group_ids = var.security_group_ids
   publicly_accessible    = false
   multi_az               = var.multi_az
 

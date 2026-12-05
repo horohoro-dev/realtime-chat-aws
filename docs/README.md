@@ -14,6 +14,8 @@
 | [design/architecture.md](design/architecture.md) | AWS 構成の全体像と、論点ごとの方針 |
 | [design/step1-app.md](design/step1-app.md) | Step 1 のアプリのモデル、API、画面、仮のログイン |
 | [adr/](adr/README.md) | 設計の判断の記録（ADR） |
+| [design/cicd/terraform.md](design/cicd/terraform.md) | Terraform の plan と apply の仕組み（HCP Terraform） |
+| [design/cicd/app-deploy.md](design/cicd/app-deploy.md) | バックエンドを ECS にデプロイする仕組み（ecspresso、GitHub Actions） |
 | [operations/nat-instance-ami.md](operations/nat-instance-ami.md) | NAT インスタンスの AMI の作り方と、NAT インスタンスを作り直す手順 |
 
 作業が進んだら、次のフォルダを足します。
