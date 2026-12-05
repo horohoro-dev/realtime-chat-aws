@@ -55,12 +55,13 @@ HCP Terraform の動的な認証情報（dynamic provider credentials）を使�
 
 | ロール | 権限 | 信頼ポリシーで許す `sub` |
 |---|---|---|
-| `hcp-terraform-plan-<env>` | `ReadOnlyAccess` | `organization:horohoro-dev:project:realtime-chat:workspace:realtime-chat-<env>:run_phase:plan` |
+| `hcp-terraform-plan-<env>` | `ReadOnlyAccess` と、Terraform が値を書くシークレットの `secretsmanager:GetSecretValue`（stg は Cognito のクライアントシークレット） | `organization:horohoro-dev:project:realtime-chat:workspace:realtime-chat-<env>:run_phase:plan` |
 | `hcp-terraform-apply-<env>` | `AdministratorAccess` | 同じワークスペースの `run_phase:apply` |
 
 - `<env>` は `stg` か `prd` です。ロールは環境ごとに、その環境のアカウントにあります。
 - OIDC プロバイダー（`https://app.terraform.io`、audience は `aws.workload.identity`）とロールは、`infra/modules/aws/iam_role` にあります。
 - PR の speculative plan も `run_phase` は `plan` なので、plan 用のロールを引き受けます。
+- `ReadOnlyAccess` は Secrets Manager の値を読めません。`aws_secretsmanager_secret_version` に `secret_string` で値を書くと、plan の refresh で値を読むので、そのシークレットを `iam_role` の `hcp_plan_readable_secret_arns` に入れます。write-only の引数（`secret_string_wo`）で書くシークレット（Django の `SECRET_KEY`）は、refresh で値を読まないので要りません。plan が読める値は、値を作るリソースの属性として state にも入っているものに限ります。
 - 組織、プロジェクト、ワークスペースの名前を HCP 側で変えると、信頼ポリシーと合わなくなり、ロールを引き受けられなくなります。
 
 ワークスペースには、次の環境変数（Environment variable）を入れます。どれも Sensitive にはしません。

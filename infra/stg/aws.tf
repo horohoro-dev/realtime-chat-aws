@@ -9,6 +9,8 @@ module "iam_role" {
   hcp_organization = local.hcp_organization
   hcp_project      = local.hcp_project
   hcp_workspace    = local.hcp_workspace
+  # aws_cognito_user_pool_client が作る値を secret_string で書くので、plan の refresh で読む
+  hcp_plan_readable_secret_arns = [module.secrets_manager.arn_cognito_client_secret]
   ecs = {
     ecr_repository_arns          = [module.ecr.arn_backend]
     api_task_secret_arns         = [module.secrets_manager.arn_django_secret_key, module.secrets_manager.arn_cognito_client_secret]
