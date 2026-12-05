@@ -61,6 +61,26 @@ resource "aws_iam_role_policy_attachment" "hcp_terraform_plan" {
   policy_arn = each.value
 }
 
+# 同じ値は、値を作るリソースの属性として state にも入っている。plan は state を読めるので、
+# この権限で plan が読める値は増えない
+resource "aws_iam_role_policy" "hcp_terraform_plan_secrets" {
+  count = length(var.hcp_plan_readable_secret_arns) > 0 ? 1 : 0
+
+  name = "read-terraform-managed-secrets"
+  role = aws_iam_role.hcp_terraform_plan.id
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [
+      {
+        Sid      = "ReadTerraformManagedSecrets"
+        Effect   = "Allow"
+        Action   = "secretsmanager:GetSecretValue"
+        Resource = var.hcp_plan_readable_secret_arns
+      }
+    ]
+  })
+}
+
 /************************************************************
 hcp-terraform-apply
 ************************************************************/

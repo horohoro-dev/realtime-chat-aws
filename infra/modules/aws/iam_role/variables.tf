@@ -16,6 +16,14 @@ variable "hcp_workspace" {
   type = string
 }
 
+# plan のロールが値を読める Secrets Manager のシークレット。
+# Terraform が secret_string で値を書くシークレットは、plan の refresh で GetSecretValue を呼ぶ。
+# ReadOnlyAccess にはこの権限がないので、ここで足す
+variable "hcp_plan_readable_secret_arns" {
+  type    = list(string)
+  default = []
+}
+
 # null のときは、GitHub Actions の OIDC プロバイダーとデプロイ用のロールを作らない
 variable "github_deploy" {
   type = object({
