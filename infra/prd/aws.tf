@@ -86,9 +86,8 @@ module "ec2" {
     iam_instance_profile = module.iam_role.instance_profile_rc_nat
     security_group_id    = module.security_group.nat_id
   }
-  # 1c は 1a から作った AMI（NAT の設定を含む）から起動している
   nat_1c = {
-    ami_id               = "ami-0fcea072e58e324c4"
+    ami_id               = local.nat_1c_ami_id
     subnet_id            = module.subnet.id_public_1c
     iam_instance_profile = module.iam_role.instance_profile_rc_nat
     security_group_id    = module.security_group.nat_id
