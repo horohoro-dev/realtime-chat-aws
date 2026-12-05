@@ -139,6 +139,16 @@ def test_grant_app_db_user_is_idempotent(app_user, capsys):
 
 @pytest.mark.django_db
 @pytest.mark.usefixtures("rds_iam_role")
+def test_grant_app_db_user_enables_login_of_existing_role(app_user):
+    _execute(sql.SQL("CREATE ROLE {} NOLOGIN").format(sql.Identifier(app_user)))
+
+    call_command("grant_app_db_user", username=app_user)
+
+    assert _execute("SELECT rolcanlogin FROM pg_roles WHERE rolname = %s", [app_user])[0]
+
+
+@pytest.mark.django_db
+@pytest.mark.usefixtures("rds_iam_role")
 def test_grant_app_db_user_reads_env(app_user, monkeypatch):
     monkeypatch.setenv("DB_APP_USER", app_user)
 
