@@ -10,12 +10,14 @@
 #    失敗したら、サービスを更新せずに止める。
 # 4. ecspresso で ECS のサービスを更新し、安定するまで待つ
 # 5. API のタスク定義で、API の利用者で DB に接続できることを確かめる。
-#    失敗したら、サービスを4の前のタスク定義に戻し、ジョブを失敗にする
+#    失敗したら、サービスを4の前のタスク定義に戻し、ジョブを失敗にする。
+#    成功したら、タグを Parameter Store（/realtime-chat/stg/backend/verified-image-tag）に書く
 # 6. サービスが動かしているイメージに deployed-<タグ> のタグを足す
 #
 # push で動いたときは、サービスが動かしているイメージの commit からの差分を見て、
 # イメージに入るファイルと DB に関わるファイルが変わっていなければ1〜5を省き、
-# DB に関わるファイルが変わっていなければ3を省く
+# DB に関わるファイルが変わっていなければ3を省く。
+# サービスのイメージのタグが5で書いたタグと違うとき（4の後、5が終わる前に止まったときなど）は、すべての手順を動かす
 #
 # frontend のジョブ（backend のジョブが成功した後に動く）
 # 1. 画面をビルドし、S3 のバケットに置く。ファイル名にハッシュが付く assets/ は長くキャッシュさせ、
@@ -58,6 +60,7 @@ env:
   AWS_REGION: ap-northeast-1
   ECR_REPOSITORY: rc-backend-stg
   IMAGE_TAG_PARAMETER: /realtime-chat/stg/backend/image-tag
+  VERIFIED_IMAGE_TAG_PARAMETER: /realtime-chat/stg/backend/verified-image-tag
   ECR_REPOSITORY_URL_PARAMETER: /realtime-chat/stg/ecspresso/ecr-repository-url-backend
   # backend/ecspresso/api/stg/ecspresso.yml の cluster と service に合わせる
   ECS_CLUSTER: rc-stg
@@ -135,7 +138,17 @@ jobs:
             image=$(aws ecs describe-task-definition --task-definition "$td" \
               --query 'taskDefinition.containerDefinitions[?name==`app`].image | [0]' --output text)
             deployed="${image##*:}"
-            if ! git rev-parse --verify --quiet "${deployed}^{commit}" > /dev/null; then
+            if ! verified=$(aws ssm get-parameter --name "$VERIFIED_IMAGE_TAG_PARAMETER" \
+                --query Parameter.Value --output text 2> "$RUNNER_TEMP/ssm-error"); then
+              if ! grep -q ParameterNotFound "$RUNNER_TEMP/ssm-error"; then
+                cat "$RUNNER_TEMP/ssm-error" >&2
+                exit 1
+              fi
+              verified=""
+            fi
+            if [ "$verified" != "$deployed" ]; then
+              echo "サービスのイメージのタグ $deployed は、DB への接続を確かめ終えたタグ（${verified:-なし}）と違うので、すべての手順を動かします"
+            elif ! git rev-parse --verify --quiet "${deployed}^{commit}" > /dev/null; then
               echo "サービスのイメージのタグ $deployed の commit が見つからないので、すべての手順を動かします"
             elif git diff --quiet "$deployed" HEAD -- "${image_paths[@]}" "${db_paths[@]}"; then
               echo "$deployed からイメージと DB に関わるファイルが変わっていないので、デプロイを省きます"
@@ -242,6 +255,12 @@ jobs:
           fi
           ecspresso run --config backend/ecspresso/api/stg/ecspresso.yml --skip-task-definition \
             --overrides "{\"containerOverrides\":[{\"name\":\"app\",\"command\":$command}]}"
+
+      - name: DB への接続を確かめ終えたタグを Parameter Store に書く
+        if: steps.changes.outputs.deploy == 'true'
+        run: |
+          aws ssm put-parameter --name "$VERIFIED_IMAGE_TAG_PARAMETER" --value "$IMAGE_TAG" \
+            --type String --overwrite > /dev/null
 
       # デプロイのサーキットブレーカーは、タスクが起動しないときにしか戻さない。
       # DB に接続できないタスクは起動して ALB のヘルスチェックも通るので、ここで戻す。
@@ -368,20 +387,22 @@ jobs:
             --type String --overwrite > /dev/null
 
       # 1. assets/ のファイルは名前に中身のハッシュが付くので、1年キャッシュさせる
-      # 2. index.html などのほかのファイルは、ブラウザに毎回確かめさせる
-      # 3. dist/ にない、assets/ の外のファイルを消す。2で置いたファイルは S3 と大きさが同じなので、置き直さない
-      # 4. dist/assets にない assets/ のファイルは、古い index.html を開いている画面が読むので、
-      #    7日おいてから消す（.github/scripts/prune-frontend-assets.sh）
+      # 2. dist/assets にない assets/ のファイルは、古い index.html を開いている画面が読むので、
+      #    7日おいてから消す（.github/scripts/prune-frontend-assets.sh）。
+      #    dist/assets に戻ってきたファイルの消す予定の印も、ここで消す。新しい index.html を置いた後に
+      #    止まっても、その index.html が指すファイルに古い印が残らない
+      # 3. index.html などのほかのファイルは、ブラウザに毎回確かめさせる
+      # 4. dist/ にない、assets/ の外のファイルを消す。3で置いたファイルは S3 と大きさが同じなので、置き直さない
       - name: 画面のファイルを S3 に置き、古いファイルを消す
         if: steps.changes.outputs.deploy == 'true'
         run: |
           aws s3 sync dist/assets "s3://$FRONTEND_BUCKET/assets" --no-progress \
             --cache-control "public, max-age=31536000, immutable"
+          ../.github/scripts/prune-frontend-assets.sh "$FRONTEND_BUCKET" dist 7
           aws s3 sync dist "s3://$FRONTEND_BUCKET" --no-progress --exclude "assets/*" \
             --cache-control "no-cache"
           aws s3 sync dist "s3://$FRONTEND_BUCKET" --no-progress --delete --size-only \
             --exclude "assets/*" --exclude "_deploy/*"
-          ../.github/scripts/prune-frontend-assets.sh "$FRONTEND_BUCKET" dist 7
 
       # 画面の URL（/、/rooms/1 など）は、CloudFront Functions が /index.html に書き換えてからキャッシュを引く
       - name: CloudFront の index.html のキャッシュを消す

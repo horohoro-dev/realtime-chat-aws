@@ -83,7 +83,11 @@ describe("利用者名を決める", () => {
     expect(await screen.findByText("bob でログイン中")).toBeInTheDocument();
     releaseStaleMe();
 
-    await new Promise((resolve) => setTimeout(resolve, 0));
+    // 古い取得がキャッシュに書かれるなら、書き終えるまで fetching が続く
+    await vi.waitFor(() => {
+      expect(queryClient.isFetching({ queryKey: meKeys.all })).toBe(0);
+    });
+    expect(queryClient.getQueryData(meKeys.all)).toEqual({ id: 3, username: "bob" });
     expect(screen.getByText("bob でログイン中")).toBeInTheDocument();
     expect(screen.getByRole("heading", { level: 2 })).toHaveTextContent("新しいルーム");
   });

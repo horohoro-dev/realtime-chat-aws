@@ -36,6 +36,8 @@ locals {
   }
   # mk/aws.mk の IMAGE_TAG_PARAMETER と同じ名前
   image_tag_parameter_name_backend = "/realtime-chat/${local.env}/backend/image-tag"
+  # .github/workflows/deploy-stg.yml の VERIFIED_IMAGE_TAG_PARAMETER と同じ名前
+  verified_image_tag_parameter_name_backend = "/realtime-chat/${local.env}/backend/verified-image-tag"
 
   rds = {
     instance_class        = "db.t4g.micro"

@@ -101,7 +101,7 @@ push の前の commit（`github.event.before`）との差分では決めませ�
 2. タグを `/realtime-chat/stg/backend/image-tag` に書く
 3. `ecspresso run` でマイグレーションとアプリ用の DB の利用者の権限付与を動かし、終わるのを待つ。失敗したら、ここで止まる
 4. `ecspresso deploy` でサービスを新しいタスク定義に更新し、安定するまで待つ。サービスがまだないときは、`ecspresso deploy` がサービスを作る
-5. サービスが使っているタスク定義で、`python manage.py migrate --check` を1回だけのタスクとして動かす。API の利用者で DB に接続でき、適用していないマイグレーションがないことを確かめる。ALB のヘルスチェックは DB を使わないので、DB に接続できなくてもサービスは安定する。ここで失敗したら、サービスを手順4の前に使っていたタスク定義に戻し、安定するまで待ってから、ワークフローを失敗で終える。手順4でサービスを作ったとき（戻す先がないとき）は戻さない
+5. サービスが使っているタスク定義で、`python manage.py migrate --check` を1回だけのタスクとして動かす。API の利用者で DB に接続でき、適用していないマイグレーションがないことを確かめる。ALB のヘルスチェックは DB を使わないので、DB に接続できなくてもサービスは安定する。ここで失敗したら、サービスを手順4の前に使っていたタスク定義に戻し、安定するまで待ってから、ワークフローを失敗で終える。手順4でサービスを作ったとき（戻す先がないとき）は戻さない。成功したら、タグを `/realtime-chat/stg/backend/verified-image-tag` に書く
 6. サービスが動かしているイメージに `deployed-<タグ>` のタグを足す。同じイメージにタグを足すだけで、push し直さない（「ECR のイメージの残し方」）
 
 push で動いたときは、変更のない手順を省きます（下の「変更がない手順を省くとき」）。
@@ -111,7 +111,7 @@ push で動いたときは、変更のない手順を省きます（下の「変
 - 手順5で戻した後も、DB は手順3のマイグレーションを適用した状態のままです。
 - 手順5の戻す処理は、Run workflow で `fail_db_check` を選ぶと試せます。DB への接続の確認を、終了コード 1 で終わるコマンドに差し替えます。サービスは新しいタスク定義に更新された後、更新の前のタスク定義に戻り、run は失敗で終わります。Run workflow のボタンは、ワークフローが既定のブランチ（main）にあるときだけ画面に出ます。ないときは `gh workflow run deploy-stg.yml --ref develop -f fail_db_check=true` で動かします。
 - マイグレーションが成功してサービスの更新が失敗したときは、DB だけが新しい状態になります。マイグレーションは、前の版のアプリでも動くように書きます。
-- タスク定義が新しい Parameter Store の値やロールの権限を使うときは、Terraform の apply を先に済ませます。値がないと、`ecspresso run` がタスク定義を作れずに止まります。apply の後に、Actions の画面から run を動かし直します。
+- タスク定義が新しい Parameter Store の値やロールの権限を使うときは、Terraform の apply を先に済ませます。値がないと、`ecspresso run` がタスク定義を作れずに止まります。apply の後に、Actions の画面で deploy-stg を develop で動かします（Run workflow）。失敗した run を動かし直すと、その run の commit をデプロイするので、後に新しい commit をデプロイし終えていると、古い commit に戻ります。
 
 ### 変更がない手順を省くとき
 
@@ -136,6 +136,7 @@ push で動いたときは、サービスが今動かしているイメージの
 
 - `backend/tests/`、`backend/Makefile`、`backend/README.md`、このワークフロー、文書だけを変えたときは、デプロイを省きます。
 - 手で動かしたとき（Run workflow）、サービスがないとき、サービスのイメージのタグの commit が見つからないときは、すべての手順を動かします。
+- サービスのイメージのタグが `verified-image-tag`（手順5で DB への接続を確かめ終えたタグ）と違うときも、すべての手順を動かします。手順4でサービスを更新した後、手順5が終わる前に run が止まると、サービスは確かめていないタスク定義で動いています。このとき差分だけで決めると、次の run は手順5を省いて成功し、`frontend` のジョブも動きます。値がまだないとき（最初の run）も、すべての手順を動かします。
 - マイグレーションを省いて、適用していないマイグレーションが残っていたときは、手順5の `migrate --check` が失敗し、サービスを前のタスク定義に戻します。そのときは Run workflow で動かし直すと、マイグレーションを動かします。
 - デプロイを省いたときは、Parameter Store の `image-tag` も書き換えません。サービスが動かしているイメージのタグのままにします。
 
@@ -147,7 +148,7 @@ push で動いたときは、サービスが今動かしているイメージの
 |---|---|
 | 引き受けられるジョブ | `repo:horohoro-dev@<オーナーの ID>/realtime-chat-aws@<リポジトリの ID>:ref:refs/heads/develop`（完全一致）。GitHub の OIDC のトークンの `sub` には、名前のあとに数字の ID が付く。ID は `infra/stg/variables.tf` の locals に書く。ジョブに `environment` を付けると `sub` の形が変わり、引き受けられなくなる |
 | ECR | ログインと、バックエンドのリポジトリへの push、デプロイしたイメージへのタグの追加 |
-| Parameter Store | イメージのタグの読み書きと、`/realtime-chat/<env>/ecspresso/*` の読み取り |
+| Parameter Store | イメージのタグ（`image-tag`、`verified-image-tag`）の読み書きと、`/realtime-chat/<env>/ecspresso/*` の読み取り |
 | ECS | タスク定義の登録、stg のクラスターのサービスの作成と更新、更新が終わるまでの待機（サービスのデプロイの読み取り）、マイグレーションと、DB への接続の確認の1回だけのタスクの実行 |
 | IAM | タスクの実行ロール（API 用とマイグレーション用）とタスクロールの `iam:PassRole`（`ecs-tasks.amazonaws.com` に渡すときだけ） |
 | CloudWatch Logs | 1回だけのタスクのログの読み取り |
@@ -216,13 +217,15 @@ ecspresso exec --config backend/ecspresso/api/stg/ecspresso.yml --command "pytho
 3. Parameter Store の `/realtime-chat/stg/frontend/bucket-name` と `cloudfront-distribution-id` から、配置先を読む
 4. `deployed-commit` に `deploying` を書く
 5. `assets/` の下のファイルを置く。名前に中身のハッシュが付くので、`Cache-Control: public, max-age=31536000, immutable` を付ける
-6. ほかのファイル（`index.html` など）を置く。`Cache-Control: no-cache` を付け、ブラウザに毎回確かめさせる。CloudFront は、キャッシュのポリシー（Managed-CachingOptimized）の最小の TTL の1秒だけキャッシュする
-7. 古いファイルを消す。開いている画面が古い `index.html` から読むファイルを、新しいファイルを置く前に消さないよう、置いた後に消す
-   - `assets/` の外で `dist/` にないファイルは、すぐに消す
-   - `assets/` で `dist/assets/` にないファイルは、7日おいてから消す（`.github/scripts/prune-frontend-assets.sh`）。古い `index.html` を開いたままの画面は、その `index.html` が指すファイルを後から読むためです。初めて見つけたときに `_deploy/superseded/assets/<名前>` に空の印を置き、印の LastModified から7日たった後のデプロイで、ファイルと印を消す。ファイルの LastModified はアップロードの時刻で、`dist/` からなくなった時刻ではないので使わない
+6. `assets/` で `dist/assets/` にないファイルを、7日おいてから消す（`.github/scripts/prune-frontend-assets.sh`）。古い `index.html` を開いたままの画面は、その `index.html` が指すファイルを後から読むためです
+   - 初めて見つけたときに `_deploy/superseded/assets/<名前>` に空の印を置き、印の LastModified から7日たった後のデプロイで、ファイルと印を消す。ファイルの LastModified はアップロードの時刻で、`dist/` からなくなった時刻ではないので使わない
+   - `dist/assets/` に戻ってきたファイルの印も消す。新しい `index.html` を置く手順7より前に消すので、手順7の後に run が止まっても、公開した `index.html` が指すファイルに古い印は残らない
+   - バケットの一覧を取れなかったときは、印を変えずに止まる
+7. ほかのファイル（`index.html` など）を置く。`Cache-Control: no-cache` を付け、ブラウザに毎回確かめさせる。CloudFront は、キャッシュのポリシー（Managed-CachingOptimized）の最小の TTL の1秒だけキャッシュする。その後、`assets/` の外で `dist/` にないファイルを消す
 8. CloudFront の `/index.html` のキャッシュを消し、終わるまで待つ。画面の URL は CloudFront Functions が `/index.html` に書き換えてからキャッシュを引くので、このパスだけを消せば足りる
 9. 今の commit を `deployed-commit` に書く
 
-- 失敗したときは、その run を動かし直します。5〜8の途中で止まると、S3 は新しい版になりかけで、`deployed-commit` は `deploying` のままです。次の run は、`frontend/` の差分がなくても配置します。`deploying` を書かずに前の commit を残すと、`frontend/` を前の commit と同じ中身に戻した push で、差分なしとして配置を省き、S3 に途中の版が残ります。
+- 失敗したときは、Actions の画面で deploy-stg を develop で動かします（Run workflow）。手で動かすと、差分を見ずに develop の最新の commit を配置します。失敗した run を動かし直すと、その run の commit を配置するので、後に新しい commit を配置し終えていると、画面とイメージが古い commit に戻ります。
+- 5〜8の途中で止まると、S3 は新しい版になりかけで、`deployed-commit` は `deploying` のままです。次の run は、`frontend/` の差分がなくても配置します。`deploying` を書かずに前の commit を残すと、`frontend/` を前の commit と同じ中身に戻した push で、差分なしとして配置を省き、S3 に途中の版が残ります。
 - 最初は、Terraform の apply でバケット、ディストリビューション、Parameter Store の値、ロールの権限を作ってから、Actions の画面で deploy-stg を develop で動かします（Run workflow）。apply の前にマージのときに動いた run は、Parameter Store の値がないので失敗します。
 - 画面の型検査、lint、テストは PR の CI（ci.yml の `frontend`）で通しているので、デプロイではビルドだけをします。
