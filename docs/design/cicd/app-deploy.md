@@ -50,7 +50,7 @@ develop への push で `.github/workflows/deploy-stg.yml` が動きます。対
 1. イメージをビルドし、commit の SHA の先頭12文字をタグにして ECR に push する。タグは書き換えられないので、同じ commit のイメージが ECR にあれば push しない
 2. タグを `/realtime-chat/stg/backend/image-tag` に書く
 3. `ecspresso run` でマイグレーションを動かし、終わるのを待つ。失敗したら、ここで止まる
-4. `ecspresso deploy` でサービスを新しいタスク定義に更新し、安定するまで待つ。サービスがまだないときは `ecspresso create` で作る
+4. `ecspresso deploy` でサービスを新しいタスク定義に更新し、安定するまで待つ。サービスがまだないときは、`ecspresso deploy` がサービスを作る
 
 - デプロイは同時に1つだけ動きます。後から来たものは、前のものが終わるのを待ちます。
 - サービスはデプロイのサーキットブレーカーを有効にしているので、新しいタスクが起動しないときは前のタスク定義に戻ります。
