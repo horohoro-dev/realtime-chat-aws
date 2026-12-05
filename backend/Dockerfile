@@ -47,7 +47,7 @@ USER 10001:10001
 
 EXPOSE 8000
 
-# 起動には SECRET_KEY、ALLOWED_HOSTS、DATABASE_URL の環境変数が要る（config/settings/deployed.py）。
+# 起動に要る環境変数は config/settings/deployed.py の冒頭にある。
 # gunicorn の制御用のソケットは、既定では $HOME の下に作られ、app の利用者には書けない。使わないので無効にする
 CMD ["gunicorn", "--bind", "0.0.0.0:8000", "--access-logfile", "-", "--no-control-socket", \
      "config.wsgi:application"]
