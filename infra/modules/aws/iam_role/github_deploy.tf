@@ -121,10 +121,20 @@ resource "aws_iam_role_policy" "github_deploy" {
       {
         Sid    = "Services"
         Effect = "Allow"
-        Action = ["ecs:CreateService", "ecs:DescribeServices", "ecs:UpdateService"]
+        Action = ["ecs:CreateService", "ecs:DescribeServices", "ecs:UpdateService", "ecs:ListServiceDeployments"]
         Resource = [
           for name in var.github_deploy.ecs_service_names :
           "${format(local.github_deploy_arn_prefix, "ecs")}:service/${var.github_deploy.ecs_cluster_name}/${name}"
+        ]
+      },
+      # ecspresso deploy は、サービスの更新が終わるまで、サービスのデプロイ（service-deployment）の状態を読んで待つ
+      {
+        Sid    = "ServiceDeployments"
+        Effect = "Allow"
+        Action = "ecs:DescribeServiceDeployments"
+        Resource = [
+          for name in var.github_deploy.ecs_service_names :
+          "${format(local.github_deploy_arn_prefix, "ecs")}:service-deployment/${var.github_deploy.ecs_cluster_name}/${name}/*"
         ]
       },
       {
