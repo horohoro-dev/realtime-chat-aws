@@ -20,6 +20,7 @@ jobs:
     outputs:
       backend: ${{ steps.filter.outputs.backend }}
       frontend: ${{ steps.filter.outputs.frontend }}
+      workflows: ${{ steps.filter.outputs.workflows }}
     steps:
       - uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
         id: filter
@@ -35,6 +36,8 @@ jobs:
               - 'frontend/**'
               - 'api/openapi.yaml'
               - '.github/workflows/ci.yml'
+            workflows:
+              - '.github/workflows/**'
 
   backend-lint:
     needs: changes
@@ -367,6 +370,29 @@ jobs:
             exit 1
           fi
 
+  actions-pin:
+    needs: changes
+    if: needs.changes.outputs.workflows == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # pinact v5.0.2 の go.mod は Go 1.27 以上を求める
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: "1.27"
+          cache: false
+      - name: pinact を入れる
+        run: go install github.com/suzuki-shunsuke/pinact/v5/cmd/pinact@v5.0.2
+      # SHA で固定していない uses: の行と、版のコメントがタグの SHA と合わない行があれば失敗する。
+      # コメントの照合はアクションのリポジトリのタグを GitHub の API で引く
+      - name: アクションが SHA で固定され、版のコメントが SHA と合っているかを確かめる
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: pinact run --check --verify-comment
+
   # main と develop のブランチ保護の必須チェックはこのジョブだけ。if で飛ばしたジョブは skipped になり、失敗に数えない
   ci-result:
     needs:
@@ -378,6 +404,7 @@ jobs:
       - frontend
       - e2e
       - security-scan
+      - actions-pin
     if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 5
