@@ -20,6 +20,7 @@ locals {
   deploy_branch        = "develop"
 
   ecr = {
+    # すべてのイメージを新しいほうから数えて残す数。デプロイしたイメージもこの数に入る
     keep_image_count = 5
     # デプロイが成功したイメージ（deployed- のタグ）を残す数
     keep_deployed_image_count = 5
