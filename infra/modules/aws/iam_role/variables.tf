@@ -36,6 +36,8 @@ variable "github_deploy" {
     ecr_repository_arn = string
     # デプロイで使うイメージのタグを書き込む Parameter Store の名前（/ から始まる）
     image_tag_parameter_name = string
+    # デプロイの後に DB への接続を確かめ終えたイメージのタグを書き込む Parameter Store の名前（/ から始まる）
+    verified_image_tag_parameter_name = string
     # ecspresso が読む値を置いた Parameter Store のパス（/ から始まる）
     ecspresso_parameter_prefix = string
     ecs_cluster_arn            = string
