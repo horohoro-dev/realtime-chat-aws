@@ -126,6 +126,9 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        Detail: {
+            readonly detail: string;
+        };
         Logout: {
             readonly next_url: string;
         };
@@ -168,6 +171,9 @@ export interface components {
              * @description この項目は必須です。半角アルファベット、半角数字、@/./+/-/_ で150文字以下にしてください。
              */
             readonly username: string;
+        };
+        UsernameError: {
+            readonly username: string[];
         };
         /** @description 使える文字、長さ、重複の検査は、User.username のフィールドの決まりに従う。 */
         UsernameRequest: {
@@ -250,14 +256,18 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["UsernameError"];
+                };
             };
             /** @description 利用者名はもう決まっている */
             409: {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["Detail"];
+                };
             };
         };
     };

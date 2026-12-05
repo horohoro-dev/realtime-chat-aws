@@ -2,7 +2,9 @@ from django.db import transaction
 from django.shortcuts import get_object_or_404
 from django.utils.functional import cached_property
 from rest_framework import generics
+from rest_framework.permissions import IsAuthenticated
 
+from apps.accounts.permissions import HasChosenUsername
 from apps.rooms.models import Membership, Message, Room
 from apps.rooms.serializers import MemberSerializer, MessageSerializer, RoomSerializer
 
@@ -14,6 +16,7 @@ def member_rooms(user):
 
 
 class RoomListCreateView(generics.ListCreateAPIView):
+    permission_classes = (IsAuthenticated, HasChosenUsername)
     serializer_class = RoomSerializer
 
     def get_queryset(self):
@@ -26,6 +29,7 @@ class RoomListCreateView(generics.ListCreateAPIView):
 
 
 class RoomDetailView(generics.RetrieveAPIView):
+    permission_classes = (IsAuthenticated, HasChosenUsername)
     serializer_class = RoomSerializer
     lookup_url_kwarg = "room_id"
 
@@ -34,6 +38,7 @@ class RoomDetailView(generics.RetrieveAPIView):
 
 
 class MemberListCreateView(generics.ListCreateAPIView):
+    permission_classes = (IsAuthenticated, HasChosenUsername)
     serializer_class = MemberSerializer
 
     @cached_property
@@ -54,6 +59,7 @@ class MemberListCreateView(generics.ListCreateAPIView):
 
 
 class MessageListCreateView(generics.ListCreateAPIView):
+    permission_classes = (IsAuthenticated, HasChosenUsername)
     serializer_class = MessageSerializer
 
     @cached_property

@@ -93,6 +93,58 @@ def test_choose_username_requires_login(client, db):
     assert choose(client, "bob").status_code == 403
 
 
+def test_choose_username_keeps_other_fields(client, newcomer):
+    client.force_login(newcomer)
+    User.objects.filter(pk=newcomer.pk).update(email="new@example.com")
+
+    choose(client, "bob")
+
+    newcomer.refresh_from_db()
+    assert newcomer.username == "bob"
+    assert newcomer.email == "new@example.com"
+
+
+def test_choose_username_rechecks_locked_row(client, newcomer):
+    """要求を受けた後にほかの要求が利用者名を決めていたら、409 にする。"""
+    client.force_login(newcomer)
+    User.objects.filter(pk=newcomer.pk).update(username="carol", username_chosen=True)
+
+    response = choose(client, "bob")
+
+    assert response.status_code == 409
+    newcomer.refresh_from_db()
+    assert newcomer.username == "carol"
+
+
+@pytest.mark.parametrize(
+    ("method", "path"),
+    [
+        ("get", "/api/rooms/"),
+        ("post", "/api/rooms/"),
+        ("get", "/api/rooms/1/"),
+        ("get", "/api/rooms/1/members/"),
+        ("get", "/api/rooms/1/messages/"),
+        ("post", "/api/rooms/1/messages/"),
+    ],
+)
+def test_rooms_api_requires_chosen_username(client, newcomer, method, path):
+    client.force_login(newcomer)
+
+    response = getattr(client, method)(path, {}, content_type="application/json")
+
+    assert response.status_code == 403
+    assert response.json() == {"detail": "利用者名を決めてから使ってください。"}
+
+
+def test_newcomer_cannot_create_room(client, newcomer):
+    client.force_login(newcomer)
+
+    response = client.post("/api/rooms/", {"name": "雑談"}, content_type="application/json")
+
+    assert response.status_code == 403
+    assert not Room.objects.exists()
+
+
 def test_user_without_username_cannot_be_invited(client, newcomer, alice_room):
     alice, room = alice_room
     client.force_login(alice)

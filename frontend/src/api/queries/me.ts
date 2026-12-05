@@ -53,16 +53,19 @@ export function useChooseUsername() {
       }
       return { status: "chosen", me: data };
     },
-    onSuccess: (result) => {
+    onSuccess: async (result) => {
       if (result.status === "chosen") {
+        // 保存の前に始まった取得の応答が、保存した利用者名を古い値で上書きしないようにする
+        await queryClient.cancelQueries({ queryKey: meKeys.all });
         queryClient.setQueryData(meKeys.all, result.me);
       }
     },
   });
 }
 
-// Django のセッションを終え、画面が次に移る URL を返す。
-// Cognito を使う環境では Cognito のログアウトの URL が返り、そこで Cognito のセッションも終わる
+// Django のセッションを終え、返った URL へページごと移る。
+// Cognito を使う環境では Cognito のログアウトの URL が返り、そこで Cognito のセッションも終わる。
+// 応答の前にボタンが画面から消えても移るよう、移る処理はフックの onSuccess に置く
 export function useLogout() {
   return useMutation({
     mutationFn: async (): Promise<string> => {
@@ -74,6 +77,9 @@ export function useLogout() {
         );
       }
       return data.next_url;
+    },
+    onSuccess: (nextUrl) => {
+      window.location.assign(nextUrl);
     },
   });
 }

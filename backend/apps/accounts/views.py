@@ -20,7 +20,13 @@ from rest_framework.response import Response
 
 from apps.accounts.models import User
 from apps.accounts.oidc import cognito_client, cognito_settings
-from apps.accounts.serializers import LogoutSerializer, MeSerializer, UsernameSerializer
+from apps.accounts.serializers import (
+    DetailSerializer,
+    LogoutSerializer,
+    MeSerializer,
+    UsernameErrorSerializer,
+    UsernameSerializer,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -116,23 +122,29 @@ def me(request: Request) -> Response:
     request=UsernameSerializer,
     responses={
         200: MeSerializer,
-        400: OpenApiResponse(description="利用者名が決まりに合わないか、ほかの人が使っている"),
-        409: OpenApiResponse(description="利用者名はもう決まっている"),
+        400: OpenApiResponse(
+            response=UsernameErrorSerializer,
+            description="利用者名が決まりに合わないか、ほかの人が使っている",
+        ),
+        409: OpenApiResponse(response=DetailSerializer, description="利用者名はもう決まっている"),
     },
 )
 @api_view(["POST"])
 def choose_username(request: Request) -> Response:
     """Cognito で初めてログインした利用者が、利用者名を1回だけ決める。"""
-    user = request.user
-    if user.username_chosen:
-        return Response(
-            {"detail": "利用者名はもう決まっています。"}, status=status.HTTP_409_CONFLICT
-        )
-    serializer = UsernameSerializer(user, data=request.data)
-    serializer.is_valid(raise_exception=True)
     try:
         with transaction.atomic():
-            serializer.save(username_chosen=True)
+            # 同じ利用者の要求が同時に来ても1つだけが通るよう、行をロックしてから確かめる
+            user = User.objects.select_for_update().get(pk=request.user.pk)
+            if user.username_chosen:
+                return Response(
+                    {"detail": "利用者名はもう決まっています。"}, status=status.HTTP_409_CONFLICT
+                )
+            serializer = UsernameSerializer(user, data=request.data)
+            serializer.is_valid(raise_exception=True)
+            user.username = serializer.validated_data["username"]
+            user.username_chosen = True
+            user.save(update_fields=["username", "username_chosen"])
     except IntegrityError:
         return Response(
             {"username": ["この利用者名はほかの人が使っています。"]},
