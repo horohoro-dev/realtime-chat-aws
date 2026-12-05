@@ -86,15 +86,14 @@ DB には、タスクごとに別の利用者で接続します。
 
 develop への push で `.github/workflows/deploy-stg.yml` が動きます。対象は `backend/`（ecspresso の定義を含む）、`frontend/`、このワークフローが変わったときです。Actions の画面から手で動かすこともできます（develop を選んだときだけ）。
 
-最初の `changes` のジョブが、push の前の commit（`github.event.before`）と今の commit の差分を見て、動かすジョブを決めます。
+`backend`（下の1〜6）と `frontend`（「7. フロントエンドのデプロイ」）の2つのジョブが、毎回同時に動きます。どちらのジョブも、前に配置し終えた commit と今の commit の差分を見て、変わっていなければ配置を省きます。
 
-| 変わったもの | 動かすジョブ |
+| ジョブ | 前に配置し終えた commit の置き場所 |
 |---|---|
-| `backend/` | `backend`（下の1〜6） |
-| `frontend/` | `frontend`（「7. フロントエンドのデプロイ」） |
-| このワークフロー | 両方 |
+| `backend` | サービスが動かしているイメージのタグ（commit の SHA の先頭12文字） |
+| `frontend` | Parameter Store の `/realtime-chat/<env>/frontend/deployed-commit`（ワークフローが配置の後に書く） |
 
-手で動かしたとき、push の前の commit が見つからないときも、両方を動かします。2つのジョブは同時に動きます。
+push の前の commit（`github.event.before`）との差分では決めません。デプロイの run は1つずつ順に動き、前の run を待っている run は、後から来た run に置き換えられます。たとえば、`backend/` だけを変えた push の run が待っている間に、`frontend/` だけを変えた push が来ると、前の run は動きません。後の run が直前の push との差分だけを見ると、`backend/` の変更が配置されずに残ります。配置し終えた commit と比べれば、置き換えられた run の変更も配置します。
 
 `backend` のジョブは次のとおりです。
 
@@ -107,7 +106,7 @@ develop への push で `.github/workflows/deploy-stg.yml` が動きます。対
 
 push で動いたときは、変更のない手順を省きます（下の「変更がない手順を省くとき」）。
 
-- デプロイは同時に1つだけ動きます。後から来たものは、前のものが終わるのを待ちます。
+- デプロイは同時に1つだけ動きます。後から来たものは、前のものが終わるのを待ちます。待っている run は1つだけで、さらに後から来た run に置き換えられます。
 - サービスはデプロイのサーキットブレーカーを有効にしているので、新しいタスクが起動しないときは前のタスク定義に戻ります。タスクが起動して DB に接続できないときは、サーキットブレーカーでは戻らないので、手順5でワークフローが戻します。
 - 手順5で戻した後も、DB は手順3のマイグレーションを適用した状態のままです。
 - 手順5の戻す処理は、Run workflow で `fail_db_check` を選ぶと試せます。DB への接続の確認を、終了コード 1 で終わるコマンドに差し替えます。サービスは新しいタスク定義に更新された後、更新の前のタスク定義に戻り、run は失敗で終わります。Run workflow のボタンは、ワークフローが既定のブランチ（main）にあるときだけ画面に出ます。ないときは `gh workflow run deploy-stg.yml --ref develop -f fail_db_check=true` で動かします。
@@ -154,7 +153,7 @@ push で動いたときは、サービスが今動かしているイメージの
 | CloudWatch Logs | 1回だけのタスクのログの読み取り |
 | S3 | フロントエンドのバケットの一覧、オブジェクトの書き込みと削除。ほかのバケットには触れない |
 | CloudFront | stg のディストリビューションのキャッシュの削除と、削除の状態の読み取り |
-| Parameter Store（フロントエンド） | `/realtime-chat/<env>/frontend/*` の読み取り（バケットの名前とディストリビューションの ID） |
+| Parameter Store（フロントエンド） | `/realtime-chat/<env>/frontend/*` の読み取り（バケットの名前、ディストリビューションの ID、配置し終えた commit）と、`deployed-commit` の書き込み |
 
 デプロイ用のロールは、マイグレーションの実行ロールを渡せるので、マスターのシークレットを環境変数に入れるタスクを動かせます。デプロイ用のロールを引き受けられるのは develop ブランチのジョブだけなので、develop に入るコードは PR のレビューを通します。
 
@@ -212,13 +211,15 @@ ecspresso exec --config backend/ecspresso/api/stg/ecspresso.yml --command "pytho
 
 `frontend` のジョブは次のとおりです。
 
-1. `pnpm run build`（型検査と vite build）で `frontend/dist/` を作る
-2. Parameter Store の `/realtime-chat/stg/frontend/bucket-name` と `cloudfront-distribution-id` から、配置先を読む
-3. `assets/` の下のファイルを置く。名前に中身のハッシュが付くので、`Cache-Control: public, max-age=31536000, immutable` を付ける
-4. ほかのファイル（`index.html` など）を置く。`Cache-Control: no-cache` を付け、ブラウザに毎回確かめさせる。CloudFront は、キャッシュのポリシー（Managed-CachingOptimized）の最小の TTL の1秒だけキャッシュする
-5. `dist/` にないファイルを消す。開いている画面が古い `index.html` から読むファイルを、新しいファイルを置く前に消さないよう、最後に消す
-6. CloudFront の `/index.html` のキャッシュを消し、終わるまで待つ。画面の URL は CloudFront Functions が `/index.html` に書き換えてからキャッシュを引くので、このパスだけを消せば足りる
+1. Parameter Store の `/realtime-chat/stg/frontend/deployed-commit` から、前に配置し終えた commit を読み、今の commit との `frontend/` の差分を見る。差分がなければ、2〜7を省いて終わる。手で動かしたとき、値がないとき、その commit が見つからないときは、配置する
+2. `pnpm run build`（型検査と vite build）で `frontend/dist/` を作る
+3. Parameter Store の `/realtime-chat/stg/frontend/bucket-name` と `cloudfront-distribution-id` から、配置先を読む
+4. `assets/` の下のファイルを置く。名前に中身のハッシュが付くので、`Cache-Control: public, max-age=31536000, immutable` を付ける
+5. ほかのファイル（`index.html` など）を置く。`Cache-Control: no-cache` を付け、ブラウザに毎回確かめさせる。CloudFront は、キャッシュのポリシー（Managed-CachingOptimized）の最小の TTL の1秒だけキャッシュする
+6. `dist/` にないファイルを消す。開いている画面が古い `index.html` から読むファイルを、新しいファイルを置く前に消さないよう、最後に消す
+7. CloudFront の `/index.html` のキャッシュを消し、終わるまで待つ。画面の URL は CloudFront Functions が `/index.html` に書き換えてからキャッシュを引くので、このパスだけを消せば足りる
+8. 今の commit を `deployed-commit` に書く
 
-- 失敗したときは、その run を動かし直します。差分は push の前後の commit で見るので、動かし直しても同じジョブが動きます。
+- 失敗したときは、その run を動かし直します。`deployed-commit` は配置し終えたときにだけ書くので、動かし直すと配置します。後の run が先に動いたときも、その run が失敗した run の変更も配置します。
 - 最初は、Terraform の apply でバケット、ディストリビューション、Parameter Store の値、ロールの権限を作ってから、Actions の画面で deploy-stg を develop で動かします（Run workflow）。apply の前にマージのときに動いた run は、Parameter Store の値がないので失敗します。
 - 画面の型検査、lint、テストは PR の CI（ci.yml の `frontend`）で通しているので、デプロイではビルドだけをします。

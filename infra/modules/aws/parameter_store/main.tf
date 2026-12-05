@@ -15,7 +15,9 @@ resource "aws_ssm_parameter" "ecspresso" {
 /************************************************************
 フロントエンドのデプロイが読む値
 ************************************************************/
-# .github/workflows/deploy-stg.yml が /realtime-chat/<env>/frontend/<キー> を読む
+# .github/workflows/deploy-stg.yml が /realtime-chat/<env>/frontend/<キー> を読む。
+# 配置し終えた commit（/realtime-chat/<env>/frontend/deployed-commit）は、
+# そのワークフローが書くので、ここでは作らない
 resource "aws_ssm_parameter" "frontend" {
   for_each = var.frontend
 

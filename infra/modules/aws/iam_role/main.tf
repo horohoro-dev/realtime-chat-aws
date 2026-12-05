@@ -546,6 +546,13 @@ resource "aws_iam_role_policy" "github_deploy" {
         Action   = ["ssm:GetParameter", "ssm:GetParameters"]
         Resource = "${format(local.github_deploy_arn_prefix, "ssm")}:parameter${var.github_deploy.frontend_parameter_prefix}/*"
       },
+      # 配置し終えた commit。次のデプロイは、この commit からの差分で画面を配置し直すかを決める
+      {
+        Sid      = "FrontendDeployedCommitParameter"
+        Effect   = "Allow"
+        Action   = "ssm:PutParameter"
+        Resource = "${format(local.github_deploy_arn_prefix, "ssm")}:parameter${var.github_deploy.frontend_parameter_prefix}/deployed-commit"
+      },
       # aws s3 sync は、一覧で差分を見て、変わったファイルを置き、なくなったファイルを消す
       {
         Sid      = "FrontendBucketList"
