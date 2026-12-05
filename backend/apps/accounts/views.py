@@ -58,7 +58,12 @@ def login(request: HttpRequest) -> HttpResponse:
         query = urlencode({"next": next_url})
         return HttpResponseRedirect(f"{DEV_LOGIN_PATH}?{query}")
     request.session[LOGIN_NEXT_SESSION_KEY] = next_url
-    return cognito_client().authorize_redirect(request, cognito_settings().callback_url)
+    # Cognito のマネージドログインは、1時間のセッションの Cookie が残っていると、
+    # パスワードを聞かずにログインさせる。ログアウトの途中で Cognito のログアウトに
+    # 移れなかったときに、その Cookie で黙ってログインし直さないよう、毎回サインインさせる
+    return cognito_client().authorize_redirect(
+        request, cognito_settings().callback_url, prompt="login"
+    )
 
 
 def _login_failed() -> HttpResponse:

@@ -17,11 +17,13 @@
 # イメージに入るファイルと DB に関わるファイルが変わっていなければ1〜5を省き、
 # DB に関わるファイルが変わっていなければ3を省く
 #
-# frontend のジョブ
+# frontend のジョブ（backend のジョブが成功した後に動く）
 # 1. 画面をビルドし、S3 のバケットに置く。ファイル名にハッシュが付く assets/ は長くキャッシュさせ、
-#    index.html などはキャッシュさせない。古いファイルは、新しいファイルを置いた後に消す
+#    index.html などはキャッシュさせない。古いファイルは、新しいファイルを置いた後に消す。
+#    dist にない assets/ のファイルは、古い index.html を開いている画面のために7日残す
 # 2. CloudFront の index.html のキャッシュを消す
-# 3. 配置し終えた commit を Parameter Store（/realtime-chat/stg/frontend/deployed-commit）に書く
+# 3. 配置し終えた commit を Parameter Store（/realtime-chat/stg/frontend/deployed-commit）に書く。
+#    1の前には配置中を表す値を書き、途中で止まったら次の run が必ず配置する
 #
 # push で動いたときは、3で書いた commit から frontend/ が変わっていなければ1〜3を省く
 #
@@ -64,6 +66,7 @@ env:
   ECSPRESSO_SHA256: 62d82c0cd9929c6896c5d507ec79fae6f51524448a6e48a06eb85a864dee4adc
   FRONTEND_PARAMETER_PREFIX: /realtime-chat/stg/frontend
   FRONTEND_DEPLOYED_COMMIT_PARAMETER: /realtime-chat/stg/frontend/deployed-commit
+  FRONTEND_DEPLOYING: deploying
 
 jobs:
   backend:
@@ -272,7 +275,9 @@ jobs:
             --image-manifest "$(jq -r .imageManifest <<< "$image")" \
             --image-manifest-media-type "$(jq -r .imageManifestMediaType <<< "$image")" > /dev/null
 
+  # 新しい画面が新しい API を呼べるよう、backend が成功した後にだけ配置する
   frontend:
+    needs: backend
     if: github.ref == 'refs/heads/develop'
     runs-on: ubuntu-24.04
     timeout-minutes: 20
@@ -296,7 +301,8 @@ jobs:
           # 公開リポジトリの Actions のログに、AWS のアカウント ID を出さない
           mask-aws-account-id: true
 
-      # Parameter Store の deployed-commit は、配置とキャッシュの削除が終わった後にだけ書く
+      # Parameter Store の deployed-commit には、配置とキャッシュの削除が終わった後にだけ commit を書く。
+      # 配置の途中は FRONTEND_DEPLOYING の値が入っている
       - name: 前に配置した commit からの変更で、配置するかを決める
         id: changes
         working-directory: .
@@ -316,6 +322,8 @@ jobs:
             echo "手で動かしたので、配置します"
           elif [ -z "$deployed" ]; then
             echo "前に配置した commit が Parameter Store にないので、配置します"
+          elif [ "$deployed" = "$FRONTEND_DEPLOYING" ]; then
+            echo "前の配置が途中で止まったので、配置します"
           elif ! git rev-parse --verify --quiet "${deployed}^{commit}" > /dev/null; then
             echo "前に配置した commit $deployed が見つからないので、配置します"
           elif git diff --quiet "$deployed" HEAD -- frontend; then
@@ -352,10 +360,18 @@ jobs:
             echo "CLOUDFRONT_DISTRIBUTION_ID=$distribution"
           } >> "$GITHUB_ENV"
 
-      # 開いている画面が古い index.html から読むファイルを消さないよう、置いてから消す。
+      # 配置の途中で止まったときに、次の run が差分なしとして配置を省かないよう、S3 を変える前に印を書く
+      - name: 配置を始めたことを Parameter Store に書く
+        if: steps.changes.outputs.deploy == 'true'
+        run: |
+          aws ssm put-parameter --name "$FRONTEND_DEPLOYED_COMMIT_PARAMETER" --value "$FRONTEND_DEPLOYING" \
+            --type String --overwrite > /dev/null
+
       # 1. assets/ のファイルは名前に中身のハッシュが付くので、1年キャッシュさせる
       # 2. index.html などのほかのファイルは、ブラウザに毎回確かめさせる
-      # 3. dist/ にないファイルを消す。1と2で置いたファイルは S3 と大きさが同じなので、置き直さない
+      # 3. dist/ にない、assets/ の外のファイルを消す。2で置いたファイルは S3 と大きさが同じなので、置き直さない
+      # 4. dist/assets にない assets/ のファイルは、古い index.html を開いている画面が読むので、
+      #    7日おいてから消す（.github/scripts/prune-frontend-assets.sh）
       - name: 画面のファイルを S3 に置き、古いファイルを消す
         if: steps.changes.outputs.deploy == 'true'
         run: |
@@ -363,7 +379,9 @@ jobs:
             --cache-control "public, max-age=31536000, immutable"
           aws s3 sync dist "s3://$FRONTEND_BUCKET" --no-progress --exclude "assets/*" \
             --cache-control "no-cache"
-          aws s3 sync dist "s3://$FRONTEND_BUCKET" --no-progress --delete --size-only
+          aws s3 sync dist "s3://$FRONTEND_BUCKET" --no-progress --delete --size-only \
+            --exclude "assets/*" --exclude "_deploy/*"
+          ../.github/scripts/prune-frontend-assets.sh "$FRONTEND_BUCKET" dist 7
 
       # 画面の URL（/、/rooms/1 など）は、CloudFront Functions が /index.html に書き換えてからキャッシュを引く
       - name: CloudFront の index.html のキャッシュを消す

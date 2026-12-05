@@ -86,7 +86,7 @@ DB には、タスクごとに別の利用者で接続します。
 
 develop への push で `.github/workflows/deploy-stg.yml` が動きます。対象は `backend/`（ecspresso の定義を含む）、`frontend/`、このワークフローが変わったときです。Actions の画面から手で動かすこともできます（develop を選んだときだけ）。
 
-`backend`（下の1〜6）と `frontend`（「7. フロントエンドのデプロイ」）の2つのジョブが、毎回同時に動きます。どちらのジョブも、前に配置し終えた commit と今の commit の差分を見て、変わっていなければ配置を省きます。
+`backend`（下の1〜6）と `frontend`（「7. フロントエンドのデプロイ」）の2つのジョブが、毎回この順に動きます。`frontend` は `backend` が成功したときだけ動くので、新しい画面が、まだ配置されていない API を呼ぶことはありません。`backend` が失敗したときは、画面も前の版のままです。どちらのジョブも、前に配置し終えた commit と今の commit の差分を見て、変わっていなければ配置を省きます。
 
 | ジョブ | 前に配置し終えた commit の置き場所 |
 |---|---|
@@ -211,15 +211,18 @@ ecspresso exec --config backend/ecspresso/api/stg/ecspresso.yml --command "pytho
 
 `frontend` のジョブは次のとおりです。
 
-1. Parameter Store の `/realtime-chat/stg/frontend/deployed-commit` から、前に配置し終えた commit を読み、今の commit との `frontend/` の差分を見る。差分がなければ、2〜7を省いて終わる。手で動かしたとき、値がないとき、その commit が見つからないときは、配置する
+1. Parameter Store の `/realtime-chat/stg/frontend/deployed-commit` から、前に配置し終えた commit を読み、今の commit との `frontend/` の差分を見る。差分がなければ、2〜9を省いて終わる。手で動かしたとき、値がないとき、値が `deploying` のとき、その commit が見つからないときは、配置する
 2. `pnpm run build`（型検査と vite build）で `frontend/dist/` を作る
 3. Parameter Store の `/realtime-chat/stg/frontend/bucket-name` と `cloudfront-distribution-id` から、配置先を読む
-4. `assets/` の下のファイルを置く。名前に中身のハッシュが付くので、`Cache-Control: public, max-age=31536000, immutable` を付ける
-5. ほかのファイル（`index.html` など）を置く。`Cache-Control: no-cache` を付け、ブラウザに毎回確かめさせる。CloudFront は、キャッシュのポリシー（Managed-CachingOptimized）の最小の TTL の1秒だけキャッシュする
-6. `dist/` にないファイルを消す。開いている画面が古い `index.html` から読むファイルを、新しいファイルを置く前に消さないよう、最後に消す
-7. CloudFront の `/index.html` のキャッシュを消し、終わるまで待つ。画面の URL は CloudFront Functions が `/index.html` に書き換えてからキャッシュを引くので、このパスだけを消せば足りる
-8. 今の commit を `deployed-commit` に書く
+4. `deployed-commit` に `deploying` を書く
+5. `assets/` の下のファイルを置く。名前に中身のハッシュが付くので、`Cache-Control: public, max-age=31536000, immutable` を付ける
+6. ほかのファイル（`index.html` など）を置く。`Cache-Control: no-cache` を付け、ブラウザに毎回確かめさせる。CloudFront は、キャッシュのポリシー（Managed-CachingOptimized）の最小の TTL の1秒だけキャッシュする
+7. 古いファイルを消す。開いている画面が古い `index.html` から読むファイルを、新しいファイルを置く前に消さないよう、置いた後に消す
+   - `assets/` の外で `dist/` にないファイルは、すぐに消す
+   - `assets/` で `dist/assets/` にないファイルは、7日おいてから消す（`.github/scripts/prune-frontend-assets.sh`）。古い `index.html` を開いたままの画面は、その `index.html` が指すファイルを後から読むためです。初めて見つけたときに `_deploy/superseded/assets/<名前>` に空の印を置き、印の LastModified から7日たった後のデプロイで、ファイルと印を消す。ファイルの LastModified はアップロードの時刻で、`dist/` からなくなった時刻ではないので使わない
+8. CloudFront の `/index.html` のキャッシュを消し、終わるまで待つ。画面の URL は CloudFront Functions が `/index.html` に書き換えてからキャッシュを引くので、このパスだけを消せば足りる
+9. 今の commit を `deployed-commit` に書く
 
-- 失敗したときは、その run を動かし直します。`deployed-commit` は配置し終えたときにだけ書くので、動かし直すと配置します。後の run が先に動いたときも、その run が失敗した run の変更も配置します。
+- 失敗したときは、その run を動かし直します。5〜8の途中で止まると、S3 は新しい版になりかけで、`deployed-commit` は `deploying` のままです。次の run は、`frontend/` の差分がなくても配置します。`deploying` を書かずに前の commit を残すと、`frontend/` を前の commit と同じ中身に戻した push で、差分なしとして配置を省き、S3 に途中の版が残ります。
 - 最初は、Terraform の apply でバケット、ディストリビューション、Parameter Store の値、ロールの権限を作ってから、Actions の画面で deploy-stg を develop で動かします（Run workflow）。apply の前にマージのときに動いた run は、Parameter Store の値がないので失敗します。
 - 画面の型検査、lint、テストは PR の CI（ci.yml の `frontend`）で通しているので、デプロイではビルドだけをします。
