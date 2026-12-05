@@ -29,6 +29,7 @@ module "iam_role" {
     # 値はデプロイのワークフローが書くので、Terraform では作らない
     verified_image_tag_parameter_name = local.verified_image_tag_parameter_name_backend
     ecspresso_parameter_prefix        = module.parameter_store.ecspresso_prefix
+    rds_instance_arn                  = module.rds.arn
     ecs_cluster_arn                   = module.ecs.cluster_arn
     ecs_cluster_name                  = module.ecs.cluster_name
     ecs_service_names                 = [local.ecs.service_name_api]

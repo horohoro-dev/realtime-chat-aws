@@ -228,6 +228,6 @@ Route 53 → CloudFront ＋ WAF
 
 止めている間の制約：
 
-- 止めている間に `backend/` を変える PR を develop にマージすると、deploy-stg は API のタスクを起動できずに失敗する見込みです。起動してから deploy-stg を develop で Run workflow して動かし直します。
+- 止めている間に `backend/` を変える PR を develop にマージすると、deploy-stg は RDS が止まっているのを見て、ECS を変えずに失敗で終えます（`docs/design/cicd/app-deploy.md` の手順0）。画面のジョブも動きません。起動してから deploy-stg を develop で Run workflow して動かし直します。
 
 マルチ AZ やバックアップなど、可用性を示すための構成は、料金を理由に省きません。

@@ -503,6 +503,13 @@ resource "aws_iam_role_policy" "github_deploy" {
         ]
         Resource = var.github_deploy.ecr_repository_arn
       },
+      # DB が止まっている時間帯には、サービスを更新せずにデプロイを失敗で終える
+      {
+        Sid      = "RdsStatus"
+        Effect   = "Allow"
+        Action   = "rds:DescribeDBInstances"
+        Resource = var.github_deploy.rds_instance_arn
+      },
       {
         Sid      = "ImageTagParameter"
         Effect   = "Allow"

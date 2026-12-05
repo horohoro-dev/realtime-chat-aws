@@ -40,8 +40,10 @@ variable "github_deploy" {
     verified_image_tag_parameter_name = string
     # ecspresso が読む値を置いた Parameter Store のパス（/ から始まる）
     ecspresso_parameter_prefix = string
-    ecs_cluster_arn            = string
-    ecs_cluster_name           = string
+    # 状態を読める RDS の DB インスタンス
+    rds_instance_arn = string
+    ecs_cluster_arn  = string
+    ecs_cluster_name = string
     # 更新、作成できる ECS のサービスの名前
     ecs_service_names = list(string)
     # 1回だけのタスク（run-task）として動かせるタスク定義のファミリー

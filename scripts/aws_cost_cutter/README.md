@@ -64,5 +64,5 @@ MODE=up WITH_ECS=false ./scripts/aws_cost_cutter/main.sh
 
 ## 気をつけること
 
-- 止めている間は、NAT と RDS が止まっているので、`backend/` を変える PR を develop にマージしても、デプロイ（deploy-stg）は API のタスクを起動できずに失敗する見込みです。起動してから、GitHub の Actions で deploy-stg を develop で Run workflow して動かし直してください
+- 止めている間に `backend/` を変える PR を develop にマージすると、デプロイ（deploy-stg）は RDS が止まっているのを見て、配置せずに失敗で終えます。起動してから、GitHub の Actions で deploy-stg を develop で Run workflow して動かし直してください
 - 時間外に起動したものは、次の 3:00 のスケジュールが止めます

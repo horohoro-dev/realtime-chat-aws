@@ -4,6 +4,7 @@
 # 置き換えられるので、置き換えられた run の変更も、配置し終えた commit との差分で拾う
 #
 # backend のジョブ
+# 0. RDS が available でなければ（stg を止めている時間帯）、何も変えずに失敗で終える
 # 1. イメージをビルドし、commit の SHA の先頭12文字をタグにして ECR に push する
 # 2. タグを Parameter Store（/realtime-chat/stg/backend/image-tag）に書く。ecspresso の定義はこの値を読む
 # 3. マイグレーションと、API が接続する DB の利用者の権限付与を、1回だけのタスクとして動かす。
@@ -15,7 +16,7 @@
 # 6. サービスが動かしているイメージに deployed-<タグ> のタグを足す
 #
 # push で動いたときは、サービスが動かしているイメージの commit からの差分を見て、
-# イメージに入るファイルと DB に関わるファイルが変わっていなければ1〜5を省き、
+# イメージに入るファイルと DB に関わるファイルが変わっていなければ0〜5を省き、
 # DB に関わるファイルが変わっていなければ3を省く。
 # サービスのイメージのタグが5で書いたタグと違うとき（4の後、5が終わる前に止まったときなど）は、すべての手順を動かす
 #
@@ -66,6 +67,8 @@ env:
   # backend/ecspresso/api/stg/ecspresso.yml の cluster と service に合わせる
   ECS_CLUSTER: rc-stg
   ECS_SERVICE_API: rc-api-stg
+  # infra/stg の RDS の識別子。夜間は EventBridge Scheduler が止める
+  RDS_INSTANCE: rc-db-stg
   ECSPRESSO_VERSION: 2.8.2
   ECSPRESSO_SHA256: 62d82c0cd9929c6896c5d507ec79fae6f51524448a6e48a06eb85a864dee4adc
   FRONTEND_PARAMETER_PREFIX: /realtime-chat/stg/frontend
@@ -170,6 +173,18 @@ jobs:
             echo "deployed_tag=$deployed"
             echo "task_definition=$td"
           } >> "$GITHUB_OUTPUT"
+
+      # stg を止めている時間帯（docs/design/architecture.md の 4.1）は NAT も止まっていて、
+      # API のタスクはイメージもシークレットも取れない。ECS を変えずに失敗で終え、起動した後に動かし直させる
+      - name: stg が動いているかを確かめる
+        if: steps.changes.outputs.deploy == 'true'
+        run: |
+          status=$(aws rds describe-db-instances --db-instance-identifier "$RDS_INSTANCE" \
+            --query 'DBInstances[0].DBInstanceStatus' --output text)
+          if [ "$status" != "available" ]; then
+            echo "::error::RDS（$RDS_INSTANCE）が $status なので、stg は止まっています。配置しません。make aws-up ENV=stg で起動してから、deploy-stg を develop で Run workflow してください"
+            exit 1
+          fi
 
       - name: イメージのタグとリポジトリを決める
         if: steps.changes.outputs.deploy == 'true'
