@@ -1,6 +1,7 @@
 # develop への push で、stg のバックエンドとフロントエンドをデプロイする。
-# push で変わったファイルを見て、backend/ が変わったときは backend のジョブを、
-# frontend/ が変わったときは frontend のジョブを動かす。このワークフローが変わったときと、手で動かしたときは両方を動かす
+# どちらのジョブも、前に配置し終えた commit からの差分を見て、変わっていなければ配置を省く。
+# 直前の push との差分では決めない。デプロイの run は1つずつ順に動き、待っている run は後から来た run に
+# 置き換えられるので、置き換えられた run の変更も、配置し終えた commit との差分で拾う
 #
 # backend のジョブ
 # 1. イメージをビルドし、commit の SHA の先頭12文字をタグにして ECR に push する
@@ -20,6 +21,9 @@
 # 1. 画面をビルドし、S3 のバケットに置く。ファイル名にハッシュが付く assets/ は長くキャッシュさせ、
 #    index.html などはキャッシュさせない。古いファイルは、新しいファイルを置いた後に消す
 # 2. CloudFront の index.html のキャッシュを消す
+# 3. 配置し終えた commit を Parameter Store（/realtime-chat/stg/frontend/deployed-commit）に書く
+#
+# push で動いたときは、3で書いた commit から frontend/ が変わっていなければ1〜3を省く
 #
 # AWS には GitHub Actions の OIDC で、ロール github-deploy-stg を引き受けて入る。
 # ロールの ARN は、リポジトリの Secrets の AWS_DEPLOY_ROLE_ARN_STG に置く（値は infra/stg の output role_arn_github_deploy）。
@@ -59,52 +63,11 @@ env:
   ECSPRESSO_VERSION: 2.8.2
   ECSPRESSO_SHA256: 62d82c0cd9929c6896c5d507ec79fae6f51524448a6e48a06eb85a864dee4adc
   FRONTEND_PARAMETER_PREFIX: /realtime-chat/stg/frontend
+  FRONTEND_DEPLOYED_COMMIT_PARAMETER: /realtime-chat/stg/frontend/deployed-commit
 
 jobs:
-  # push の前の commit（github.event.before）と今の commit の差分で、動かすジョブを決める
-  changes:
-    if: github.ref == 'refs/heads/develop'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 5
-    outputs:
-      backend: ${{ steps.diff.outputs.backend }}
-      frontend: ${{ steps.diff.outputs.frontend }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-          fetch-depth: 0
-      - name: 変わったファイルで、動かすジョブを決める
-        id: diff
-        env:
-          EVENT_NAME: ${{ github.event_name }}
-          BEFORE: ${{ github.event.before }}
-        run: |
-          backend=true
-          frontend=true
-          if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
-            echo "手で動かしたので、すべてのジョブを動かします"
-          elif ! git rev-parse --verify --quiet "${BEFORE}^{commit}" > /dev/null; then
-            echo "push の前の commit $BEFORE が見つからないので、すべてのジョブを動かします"
-          elif ! git diff --quiet "$BEFORE" HEAD -- .github/workflows/deploy-stg.yml; then
-            echo "このワークフローが変わったので、すべてのジョブを動かします"
-          else
-            if git diff --quiet "$BEFORE" HEAD -- backend; then
-              backend=false
-            fi
-            if git diff --quiet "$BEFORE" HEAD -- frontend; then
-              frontend=false
-            fi
-          fi
-          echo "backend=$backend frontend=$frontend"
-          {
-            echo "backend=$backend"
-            echo "frontend=$frontend"
-          } >> "$GITHUB_OUTPUT"
-
   backend:
-    needs: changes
-    if: needs.changes.outputs.backend == 'true'
+    if: github.ref == 'refs/heads/develop'
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     permissions:
@@ -310,8 +273,7 @@ jobs:
             --image-manifest-media-type "$(jq -r .imageManifestMediaType <<< "$image")" > /dev/null
 
   frontend:
-    needs: changes
-    if: needs.changes.outputs.frontend == 'true'
+    if: github.ref == 'refs/heads/develop'
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     permissions:
@@ -321,20 +283,11 @@ jobs:
       run:
         working-directory: frontend
     steps:
+      # 前に配置した commit との差分を見るので、履歴をすべて取る
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
-        with:
-          package_json_file: frontend/package.json
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with:
-          node-version-file: frontend/.nvmrc
-          cache: pnpm
-          cache-dependency-path: frontend/pnpm-lock.yaml
-      - run: pnpm install --frozen-lockfile
-      # 型検査（tsc --noEmit）の後に vite build で dist/ を作る
-      - run: pnpm run build
+          fetch-depth: 0
 
       - uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
         with:
@@ -343,7 +296,54 @@ jobs:
           # 公開リポジトリの Actions のログに、AWS のアカウント ID を出さない
           mask-aws-account-id: true
 
+      # Parameter Store の deployed-commit は、配置とキャッシュの削除が終わった後にだけ書く
+      - name: 前に配置した commit からの変更で、配置するかを決める
+        id: changes
+        working-directory: .
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+        run: |
+          deploy=true
+          if ! deployed=$(aws ssm get-parameter --name "$FRONTEND_DEPLOYED_COMMIT_PARAMETER" \
+              --query Parameter.Value --output text 2> "$RUNNER_TEMP/ssm-error"); then
+            if ! grep -q ParameterNotFound "$RUNNER_TEMP/ssm-error"; then
+              cat "$RUNNER_TEMP/ssm-error" >&2
+              exit 1
+            fi
+            deployed=""
+          fi
+          if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
+            echo "手で動かしたので、配置します"
+          elif [ -z "$deployed" ]; then
+            echo "前に配置した commit が Parameter Store にないので、配置します"
+          elif ! git rev-parse --verify --quiet "${deployed}^{commit}" > /dev/null; then
+            echo "前に配置した commit $deployed が見つからないので、配置します"
+          elif git diff --quiet "$deployed" HEAD -- frontend; then
+            echo "$deployed から frontend/ が変わっていないので、配置を省きます"
+            deploy=false
+          else
+            echo "$deployed から frontend/ が変わったので、配置します"
+          fi
+          echo "deploy=$deploy" >> "$GITHUB_OUTPUT"
+
+      - if: steps.changes.outputs.deploy == 'true'
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          package_json_file: frontend/package.json
+      - if: steps.changes.outputs.deploy == 'true'
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: frontend/.nvmrc
+          cache: pnpm
+          cache-dependency-path: frontend/pnpm-lock.yaml
+      - if: steps.changes.outputs.deploy == 'true'
+        run: pnpm install --frozen-lockfile
+      # 型検査（tsc --noEmit）の後に vite build で dist/ を作る
+      - if: steps.changes.outputs.deploy == 'true'
+        run: pnpm run build
+
       - name: 配置先のバケットとディストリビューションを決める
+        if: steps.changes.outputs.deploy == 'true'
         run: |
           bucket=$(aws ssm get-parameter --name "$FRONTEND_PARAMETER_PREFIX/bucket-name" --query Parameter.Value --output text)
           distribution=$(aws ssm get-parameter --name "$FRONTEND_PARAMETER_PREFIX/cloudfront-distribution-id" --query Parameter.Value --output text)
@@ -357,6 +357,7 @@ jobs:
       # 2. index.html などのほかのファイルは、ブラウザに毎回確かめさせる
       # 3. dist/ にないファイルを消す。1と2で置いたファイルは S3 と大きさが同じなので、置き直さない
       - name: 画面のファイルを S3 に置き、古いファイルを消す
+        if: steps.changes.outputs.deploy == 'true'
         run: |
           aws s3 sync dist/assets "s3://$FRONTEND_BUCKET/assets" --no-progress \
             --cache-control "public, max-age=31536000, immutable"
@@ -366,7 +367,14 @@ jobs:
 
       # 画面の URL（/、/rooms/1 など）は、CloudFront Functions が /index.html に書き換えてからキャッシュを引く
       - name: CloudFront の index.html のキャッシュを消す
+        if: steps.changes.outputs.deploy == 'true'
         run: |
           id=$(aws cloudfront create-invalidation --distribution-id "$CLOUDFRONT_DISTRIBUTION_ID" \
             --paths /index.html --query Invalidation.Id --output text)
           aws cloudfront wait invalidation-completed --distribution-id "$CLOUDFRONT_DISTRIBUTION_ID" --id "$id"
+
+      - name: 配置し終えた commit を Parameter Store に書く
+        if: steps.changes.outputs.deploy == 'true'
+        run: |
+          aws ssm put-parameter --name "$FRONTEND_DEPLOYED_COMMIT_PARAMETER" --value "$GITHUB_SHA" \
+            --type String --overwrite > /dev/null
