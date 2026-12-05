@@ -14,6 +14,8 @@ module "iam_role" {
   }
   github_deploy = {
     repository                 = local.github_repository
+    owner_id                   = local.github_owner_id
+    repository_id              = local.github_repository_id
     branch                     = local.deploy_branch
     ecr_repository_arn         = module.ecr.arn_backend
     image_tag_parameter_name   = local.image_tag_parameter_name_backend

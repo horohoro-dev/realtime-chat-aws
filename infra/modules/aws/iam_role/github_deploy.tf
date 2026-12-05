@@ -6,7 +6,9 @@ GitHub Actions のデプロイ用のロール
 # タスク定義に渡す ECS のロール（ecs.tf）が要るので、github_deploy を渡すときは ecs も渡す
 
 locals {
-  github_deploy_enabled = var.github_deploy != null
+  github_deploy_enabled         = var.github_deploy != null
+  github_deploy_owner           = local.github_deploy_enabled ? split("/", var.github_deploy.repository)[0] : null
+  github_deploy_repository_name = local.github_deploy_enabled ? split("/", var.github_deploy.repository)[1] : null
 }
 
 data "aws_caller_identity" "current" {}
@@ -35,8 +37,9 @@ resource "aws_iam_role" "github_deploy" {
         Condition = {
           StringEquals = {
             "token.actions.githubusercontent.com:aud" = "sts.amazonaws.com"
+            # GitHub の OIDC のトークンの sub は repo:<オーナー>@<オーナーの ID>/<リポジトリ>@<リポジトリの ID>:ref:refs/heads/<ブランチ> の形。
             # ワークフローのジョブに environment を付けると sub の形が変わり、引き受けられなくなる
-            "token.actions.githubusercontent.com:sub" = "repo:${var.github_deploy.repository}:ref:refs/heads/${var.github_deploy.branch}"
+            "token.actions.githubusercontent.com:sub" = "repo:${local.github_deploy_owner}@${var.github_deploy.owner_id}/${local.github_deploy_repository_name}@${var.github_deploy.repository_id}:ref:refs/heads/${var.github_deploy.branch}"
           }
         }
       }

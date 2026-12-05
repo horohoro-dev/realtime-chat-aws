@@ -62,7 +62,7 @@ develop への push で `.github/workflows/deploy-stg.yml` が動きます。対
 
 | 項目 | 内容 |
 |---|---|
-| 引き受けられるジョブ | `repo:horohoro-dev/realtime-chat-aws:ref:refs/heads/develop`（完全一致）。ジョブに `environment` を付けると `sub` の形が変わり、引き受けられなくなる |
+| 引き受けられるジョブ | `repo:horohoro-dev@<オーナーの ID>/realtime-chat-aws@<リポジトリの ID>:ref:refs/heads/develop`（完全一致）。GitHub の OIDC のトークンの `sub` には、名前のあとに数字の ID が付く。ID は `infra/stg/variables.tf` の locals に書く。ジョブに `environment` を付けると `sub` の形が変わり、引き受けられなくなる |
 | ECR | ログインと、バックエンドのリポジトリへの push |
 | Parameter Store | イメージのタグの読み書きと、`/realtime-chat/<env>/ecspresso/*` の読み取り |
 | ECS | タスク定義の登録、stg のクラスターのサービスの作成と更新、マイグレーションのタスクの実行 |
