@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # 環境の API のタスク、RDS、NAT インスタンスを、手元から止めて動かす。
-# 夜間と休日は EventBridge Scheduler が止める（infra/modules/aws/eventbridge_scheduler）。
+# stg は時間外に EventBridge Scheduler が止める（infra/modules/aws/eventbridge_scheduler）。
 # 使い方は scripts/aws_cost_cutter/README.md
 #
+# 環境にまだないリソース（ECS のクラスター、RDS）は飛ばす。
 # 対象ごとに失敗を数え、1つが失敗してもほかの対象は続ける。失敗があれば、最後に終了コード 1 で終わる。
 # 関数の中の aws コマンドは、失敗したら return 1 で戻る（if の条件の中では set -e が効かないため）
 set -uo pipefail
@@ -23,16 +24,35 @@ RDS_INSTANCE_NAME=rc-db-$ENV
 NAT_INSTANCE_NAME_PATTERN="rc-nat-*-$ENV"
 
 if [[ "$MODE" != up && "$MODE" != down ]]; then
-  echo "使い方: MODE=up|down ENV=stg $0" >&2
+  echo "使い方: MODE=up|down ENV=stg|prd $0" >&2
   exit 2
 fi
-# prd を止めるかは、まだ決めていない
-if [[ "$ENV" != stg ]]; then
-  echo "ENV は stg だけを指定できます: $ENV" >&2
+if [[ "$ENV" != stg && "$ENV" != prd ]]; then
+  echo "ENV は stg か prd を指定してください: $ENV" >&2
   exit 2
 fi
 
 failed=()
+rds_changed=false
+
+# aws コマンドを動かし、標準出力をそのまま出す。
+# 失敗したとき、エラーに not_found（ResourceNotFound などのエラーの名前）が含まれていれば 3 を返す。
+# ほかの失敗は、エラーを出して 1 を返す
+aws_lookup() {
+  local not_found=$1 err rc
+  shift
+  err=$(mktemp)
+  "$@" 2> "$err"
+  rc=$?
+  if [[ $rc -ne 0 ]] && grep -q "$not_found" "$err"; then
+    rc=3
+  elif [[ $rc -ne 0 ]]; then
+    cat "$err" >&2
+    rc=1
+  fi
+  rm -f "$err"
+  return $rc
+}
 
 # 対象を1つ動かす。失敗したら記録して、次の対象に進む
 run_target() {
@@ -46,10 +66,18 @@ run_target() {
 }
 
 set_ecs_desired_count() {
-  local count=$1 found
-  # サービスがないとき、describe-services は失敗せずに空の一覧を返す
-  found=$(aws ecs describe-services --cluster "$ECS_CLUSTER_NAME" --services "$ECS_SERVICE_NAME" \
-    --query 'services[?status==`ACTIVE`].serviceName' --output text) || return 1
+  local count=$1 found rc
+  # サービスがないとき、describe-services は失敗せずに空の一覧を返す。クラスターがないときは失敗する
+  found=$(aws_lookup ClusterNotFoundException aws ecs describe-services \
+    --cluster "$ECS_CLUSTER_NAME" --services "$ECS_SERVICE_NAME" \
+    --query 'services[?status==`ACTIVE`].serviceName' --output text)
+  rc=$?
+  if [[ $rc -eq 3 ]]; then
+    echo "ECS のクラスター $ECS_CLUSTER_NAME がないので、飛ばします"
+    return 0
+  elif [[ $rc -ne 0 ]]; then
+    return 1
+  fi
   if [[ -z "$found" || "$found" == None ]]; then
     echo "ECS のサービス $ECS_SERVICE_NAME がないので、飛ばします"
     return 0
@@ -69,15 +97,24 @@ verb() {
 
 # from の状態のときだけ action（stop か start）する。それ以外の状態なら飛ばす
 change_rds() {
-  local action=$1 from=$2 status
-  status=$(aws rds describe-db-instances --db-instance-identifier "$RDS_INSTANCE_NAME" \
-    --query 'DBInstances[0].DBInstanceStatus' --output text) || return 1
+  local action=$1 from=$2 status rc
+  status=$(aws_lookup DBInstanceNotFound aws rds describe-db-instances \
+    --db-instance-identifier "$RDS_INSTANCE_NAME" \
+    --query 'DBInstances[0].DBInstanceStatus' --output text)
+  rc=$?
+  if [[ $rc -eq 3 ]]; then
+    echo "RDS の $RDS_INSTANCE_NAME がないので、飛ばします"
+    return 0
+  elif [[ $rc -ne 0 ]]; then
+    return 1
+  fi
   if [[ "$status" != "$from" ]]; then
     echo "RDS の $RDS_INSTANCE_NAME は $status なので、飛ばします"
     return 0
   fi
   aws rds "$action-db-instance" --db-instance-identifier "$RDS_INSTANCE_NAME" > /dev/null || return 1
   echo "RDS の $RDS_INSTANCE_NAME を$(verb "$action")います"
+  rds_changed=true
 }
 
 # 止まっているか動いている NAT インスタンスの ID を、nat_ids に入れる
@@ -181,7 +218,7 @@ if [[ "$WITH_ECS" == true ]]; then
     run_target "ECS のサービス $ECS_SERVICE_NAME" set_ecs_desired_count "$DESIRED_COUNT"
   fi
 fi
-if [[ ${#failed[@]} -eq 0 ]]; then
+if [[ ${#failed[@]} -eq 0 && "$rds_changed" == true ]]; then
   echo "RDS が使えるようになるまで、数分から10分ほどかかります。それまで API はエラーを返します"
 fi
 finish
