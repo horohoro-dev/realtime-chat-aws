@@ -15,6 +15,17 @@ locals {
   # 1c の NAT インスタンスの AMI。1a から作った AMI で、NAT の設定（IP 転送、iptables）を含む
   nat_1c_ami_id = "ami-0fcea072e58e324c4"
 
+  # GitHub Actions のデプロイ（.github/workflows/deploy-prd.yml）は、この GitHub の Environment を付けたジョブで動く。
+  # Environment の保護のルールで、人の承認と、main ブランチだけからのデプロイを決める
+  github_repository = "horohoro-dev/realtime-chat-aws"
+  # GitHub の API（GET /repos/<owner>/<name>）の owner.id と id
+  github_owner_id      = 246857510
+  github_repository_id = 1471770363
+  deploy_environment   = "prd"
+  # .github/workflows/deploy-prd.yml の IMAGE_TAG_PARAMETER、VERIFIED_IMAGE_TAG_PARAMETER と同じ名前
+  image_tag_parameter_name_backend          = "/realtime-chat/${local.env}/backend/image-tag"
+  verified_image_tag_parameter_name_backend = "/realtime-chat/${local.env}/backend/verified-image-tag"
+
   ecr = {
     # すべてのイメージを新しいほうから数えて残す数。デプロイしたイメージもこの数に入る
     keep_image_count = 5

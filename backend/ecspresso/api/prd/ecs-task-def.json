@@ -1,0 +1,109 @@
+{
+  "containerDefinitions": [
+    {
+      "cpu": 0,
+      "environment": [
+        {
+          "name": "ALLOWED_HOSTS",
+          "value": "alb.horohoro-dev-rc.com"
+        },
+        {
+          "name": "CSRF_TRUSTED_ORIGINS",
+          "value": "https://horohoro-dev-rc.com"
+        },
+        {
+          "name": "DB_HOST",
+          "value": "{{ ssm `/realtime-chat/prd/ecspresso/db-host` }}"
+        },
+        {
+          "name": "DB_PORT",
+          "value": "{{ ssm `/realtime-chat/prd/ecspresso/db-port` }}"
+        },
+        {
+          "name": "DB_NAME",
+          "value": "{{ ssm `/realtime-chat/prd/ecspresso/db-name` }}"
+        },
+        {
+          "name": "DB_USER",
+          "value": "{{ ssm `/realtime-chat/prd/ecspresso/db-app-user` }}"
+        },
+        {
+          "name": "DB_IAM_AUTH",
+          "value": "true"
+        },
+        {
+          "name": "AWS_REGION",
+          "value": "ap-northeast-1"
+        },
+        {
+          "name": "APP_ORIGIN",
+          "value": "https://horohoro-dev-rc.com"
+        },
+        {
+          "name": "COGNITO_ISSUER",
+          "value": "{{ ssm `/realtime-chat/prd/ecspresso/cognito-issuer` }}"
+        },
+        {
+          "name": "COGNITO_DOMAIN_URL",
+          "value": "{{ ssm `/realtime-chat/prd/ecspresso/cognito-domain-url` }}"
+        },
+        {
+          "name": "COGNITO_CLIENT_ID",
+          "value": "{{ ssm `/realtime-chat/prd/ecspresso/cognito-client-id` }}"
+        }
+      ],
+      "essential": true,
+      "image": "{{ ssm `/realtime-chat/prd/ecspresso/ecr-repository-url-backend` }}:{{ ssm `/realtime-chat/prd/backend/image-tag` }}",
+      "linuxParameters": {
+        "initProcessEnabled": true
+      },
+      "logConfiguration": {
+        "logDriver": "awslogs",
+        "options": {
+          "awslogs-group": "/ecs/rc-api-prd",
+          "awslogs-region": "ap-northeast-1",
+          "awslogs-stream-prefix": "ecs"
+        }
+      },
+      "name": "app",
+      "portMappings": [
+        {
+          "containerPort": 8000,
+          "hostPort": 8000,
+          "protocol": "tcp"
+        }
+      ],
+      "readonlyRootFilesystem": false,
+      "secrets": [
+        {
+          "name": "SECRET_KEY",
+          "valueFrom": "{{ ssm `/realtime-chat/prd/ecspresso/django-secret-key-secret-arn` }}"
+        },
+        {
+          "name": "COGNITO_CLIENT_SECRET",
+          "valueFrom": "{{ ssm `/realtime-chat/prd/ecspresso/cognito-client-secret-arn` }}"
+        }
+      ],
+      "stopTimeout": 120
+    }
+  ],
+  "cpu": "256",
+  "executionRoleArn": "{{ ssm `/realtime-chat/prd/ecspresso/task-execution-role-arn-api` }}",
+  "family": "rc-api-prd",
+  "memory": "512",
+  "networkMode": "awsvpc",
+  "requiresCompatibilities": [
+    "FARGATE"
+  ],
+  "runtimePlatform": {
+    "cpuArchitecture": "X86_64",
+    "operatingSystemFamily": "LINUX"
+  },
+  "tags": [
+    {
+      "key": "Env",
+      "value": "prd"
+    }
+  ],
+  "taskRoleArn": "{{ ssm `/realtime-chat/prd/ecspresso/task-role-arn-api` }}"
+}

@@ -31,7 +31,11 @@ variable "github_deploy" {
     # GitHub が付ける、オーナーとリポジトリの数字の ID。名前を変えても変わらない
     owner_id      = number
     repository_id = number
-    branch        = string # このブランチへの push のジョブだけがロールを引き受けられる
+    # ロールを引き受けられるジョブ。どちらか一方を渡す。
+    # branch：このブランチで動く、environment を付けないジョブ。
+    # environment：この GitHub の Environment を付けたジョブ。Environment の保護のルール（承認、ブランチ）が先に効く
+    branch      = optional(string)
+    environment = optional(string)
     # イメージを push できる ECR のリポジトリ
     ecr_repository_arn = string
     # デプロイで使うイメージのタグを書き込む Parameter Store の名前（/ から始まる）
@@ -59,9 +63,31 @@ variable "github_deploy" {
   default = null
 
   validation {
+    condition     = var.github_deploy == null || ((var.github_deploy.branch == null) != (var.github_deploy.environment == null))
+    error_message = "github_deploy には branch と environment のどちらか一方だけを渡す"
+  }
+
+  validation {
     condition     = var.github_deploy == null || var.ecs != null
     error_message = "デプロイ用のロールは ECS のロールを PassRole するので、github_deploy を渡すときは ecs も渡す"
   }
+}
+
+# null のときは、GitHub Actions がイメージを読むロールを作らない。
+# 別のアカウントの環境にデプロイするジョブが、この環境で確かめたイメージを読むときに渡す
+variable "github_image_source" {
+  type = object({
+    repository    = string # owner/name
+    owner_id      = number
+    repository_id = number
+    # この GitHub の Environment を付けたジョブだけがロールを引き受けられる
+    environment = string
+    # イメージを取得できる ECR のリポジトリ
+    ecr_repository_arn = string
+    # DB への接続を確かめ終えたイメージのタグを置いた Parameter Store の名前（/ から始まる）
+    verified_image_tag_parameter_name = string
+  })
+  default = null
 }
 
 # null のときは、EventBridge Scheduler でリソースを止めて動かすロールを作らない

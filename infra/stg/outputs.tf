@@ -39,6 +39,11 @@ output "role_arn_github_deploy" {
   value = module.iam_role.role_arn_github_deploy
 }
 
+# GitHub の Environment prd の Secrets の AWS_IMAGE_SOURCE_ROLE_ARN_STG に入れる値
+output "role_arn_github_image_source" {
+  value = module.iam_role.role_arn_github_image_source
+}
+
 output "ecr_repository_url_backend" {
   value = module.ecr.repository_url_backend
 }
