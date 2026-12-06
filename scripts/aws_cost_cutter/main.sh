@@ -114,12 +114,11 @@ change_all_nat() {
   done
 }
 
-# API のタスクは、起動のときに NAT を通ってイメージとシークレットを取り、DB に接続する
-wait_for_rds_and_nat() {
-  echo "RDS が使えるようになるのを待ちます（数分から10分ほど）"
-  aws rds wait db-instance-available --db-instance-identifier "$RDS_INSTANCE_NAME" || return 1
+# API のタスクは、起動のときに NAT を通ってイメージとシークレットを取る。
+# DB にはリクエストのたびに接続し、ALB のヘルスチェックは DB を使わないので、RDS が起動中でもタスクは起動する
+wait_for_nat() {
   if [[ ${#nat_ids[@]} -gt 0 ]]; then
-    echo "NAT インスタンスが動くのを待ちます"
+    echo "NAT インスタンスが動くのを待ちます（1分ほど）"
     aws ec2 wait instance-running --instance-ids "${nat_ids[@]}" || return 1
   fi
 }
@@ -167,7 +166,7 @@ echo "次のリソースを起動します"
 echo "- RDS: $RDS_INSTANCE_NAME"
 echo "- NAT インスタンス: $NAT_INSTANCE_NAME_PATTERN"
 if [[ "$WITH_ECS" == true ]]; then
-  echo "- ECS のサービス: $ECS_SERVICE_NAME（$ECS_CLUSTER_NAME）のタスク数を $DESIRED_COUNT（RDS と NAT の起動を待ってから）"
+  echo "- ECS のサービス: $ECS_SERVICE_NAME（$ECS_CLUSTER_NAME）のタスク数を $DESIRED_COUNT（NAT が動くのを待ってから）"
 fi
 confirm
 
@@ -178,8 +177,11 @@ if [[ "$WITH_ECS" == true ]]; then
   if [[ ${#failed[@]} -gt 0 ]]; then
     echo "RDS か NAT インスタンスの起動に失敗したので、ECS のタスクは起動しません" >&2
     failed+=("ECS のサービス $ECS_SERVICE_NAME（起動していない）")
-  elif run_target "RDS と NAT インスタンスの起動の待ち" wait_for_rds_and_nat; then
+  elif run_target "NAT インスタンスの起動の待ち" wait_for_nat; then
     run_target "ECS のサービス $ECS_SERVICE_NAME" set_ecs_desired_count "$DESIRED_COUNT"
   fi
+fi
+if [[ ${#failed[@]} -eq 0 ]]; then
+  echo "RDS が使えるようになるまで、数分から10分ほどかかります。それまで API はエラーを返します"
 fi
 finish
