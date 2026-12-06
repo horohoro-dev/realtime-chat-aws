@@ -1,6 +1,5 @@
 """環境に共通の設定。環境ごとの差は local.py と test.py で上書きする。"""
 
-import socket
 from pathlib import Path
 
 BASE_DIR = Path(__file__).resolve().parent.parent.parent
@@ -78,23 +77,17 @@ def redis_channel_layers(url: str, prefix: str = "asgi") -> dict[str, dict]:
     Pub/Sub のチャンネルは URL の DB の番号で分かれない。同じ Valkey を使う環境の間で
     配信を分けるときは、prefix を変える。
     """
-    host: dict[str, object] = {
+    host = {
         "address": url,
         # 接続先に届かないときや応答がないとき、メッセージの送信の応答を待たせ続けない。
         # 受信は 0.1 秒ごとに問い合わせるので、配信がない間もこの時間では切れない
         "socket_connect_timeout": 5,
         "socket_timeout": 15,
-        # 購読の接続は 0.1 秒ごとの受信の期限切れを例外にしないので、相手が応答しなくなっても
-        # socket_timeout では切れず、配信が止まったままになる。
-        # この秒数ごとに購読の接続へ PING を送る
+        # 購読の接続は Valkey へ何も送らないので、相手が応答しなくなっても切れず、
+        # 配信が止まったままになる。この秒数ごとに PING を送り、TCP の再送が
+        # あきらめられたとき（Linux の既定で約15分）に切れて、つなぎ直す
         "health_check_interval": 30,
     }
-    # 送ったデータ（PING を含む）に相手からの確認が 30 秒来なければ、OS が接続を切る。
-    # 切れると channels_redis が受信の例外を記録し、つなぎ直して購読し直す。
-    # TCP_USER_TIMEOUT は Linux にだけあり、ない OS ではこの検出をしない
-    if hasattr(socket, "TCP_USER_TIMEOUT"):
-        host["socket_keepalive"] = True
-        host["socket_keepalive_options"] = {socket.TCP_USER_TIMEOUT: 30_000}
     return {
         "default": {
             "BACKEND": REDIS_CHANNEL_LAYER_BACKEND,

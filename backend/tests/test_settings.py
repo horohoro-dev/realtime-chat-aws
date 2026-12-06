@@ -1,11 +1,8 @@
 import importlib
-import socket
 import sys
 
 import pytest
 from django.core.management import call_command
-
-from config.settings.base import redis_channel_layers
 
 
 def test_system_check_passes():
@@ -63,15 +60,6 @@ def test_e2e_uses_another_prefix_than_local(monkeypatch):
     assert channel_layer_addresses(e2e) == ["redis://127.0.0.1:6379/0"]
     assert channel_layer_prefix(e2e) == "e2e"
     assert channel_layer_prefix(e2e) != channel_layer_prefix(local)
-
-
-@pytest.mark.skipif(not hasattr(socket, "TCP_USER_TIMEOUT"), reason="TCP_USER_TIMEOUT のない OS")
-def test_channel_layer_drops_unacknowledged_connection():
-    (host,) = redis_channel_layers("redis://127.0.0.1:6379/0")["default"]["CONFIG"]["hosts"]
-
-    assert host["health_check_interval"] == 30
-    assert host["socket_keepalive"] is True
-    assert host["socket_keepalive_options"] == {socket.TCP_USER_TIMEOUT: 30_000}
 
 
 def test_e2e_reads_e2e_channel_layer_url(monkeypatch):
