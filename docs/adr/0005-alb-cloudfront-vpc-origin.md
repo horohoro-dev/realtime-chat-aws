@@ -40,7 +40,7 @@ ALB を内部向けにし、CloudFront が VPC の中に置く ENI からだけ�
 | ALB を作り直すか | 作り直さない | 作り直す（`internal` は作り直しの属性）。apply の間、API が止まる |
 | WebSocket（Step 5） | 使える | 文書の非対応の一覧（gRPC など）には入っていない。stg で確かめる |
 
-AWS の文書も、プライベートサブネットの内部向けの ALB には VPC オリジンを使うことを勧めています。秘密の値の管理と入れ替えがなく、ALB の外側の口がなくなるので、案2にしました。
+秘密の値の管理と入れ替えがなく、ALB の外側の口がなくなるので、案2にしました。AWS の文書（[Restrict access to Application Load Balancers](https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/restrict-access-to-load-balancer.html)）には、プライベートサブネットの内部向けの ALB を VPC オリジンで CloudFront につなげることが書かれています。どちらの案を勧めるかは書かれていません。
 
 ## 結果
 
