@@ -13,8 +13,12 @@ ENV=${ENV:-stg}
 AWS_PROFILE=${AWS_PROFILE:-realtime-chat-$ENV}
 AWS_REGION=${AWS_REGION:-ap-northeast-1}
 WITH_ECS=${WITH_ECS:-true}
-# backend/ecspresso/api/<環境>/ecs-service-def.json の desiredCount と合わせる
-DESIRED_COUNT=${DESIRED_COUNT:-1}
+# backend/ecspresso/api/<環境>/ecs-service-def.json の desiredCount と合わせる。prd は 1a と 1c に1つずつ置く
+if [[ "$ENV" == prd ]]; then
+  DESIRED_COUNT=${DESIRED_COUNT:-2}
+else
+  DESIRED_COUNT=${DESIRED_COUNT:-1}
+fi
 export AWS_PROFILE AWS_REGION
 
 # 名前は infra/ と backend/ecspresso/ の定義と合わせる

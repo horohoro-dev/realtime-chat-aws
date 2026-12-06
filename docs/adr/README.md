@@ -9,6 +9,7 @@ ADR（Architecture Decision Record）は、構成や技術を選んだ理由を�
 | [0001](0001-realtime-websocket-elasticache.md) | リアルタイム通信を ECS 上の WebSocket と ElastiCache で行う | 決定 |
 | [0002](0002-terraform-cicd-github-actions.md) | Terraform の plan と apply を GitHub Actions で動かし、出力の全文を S3 に置く | 置き換え（0003） |
 | [0003](0003-terraform-hcp-terraform.md) | Terraform の plan と apply を HCP Terraform の VCS 連携で動かす | 決定 |
+| [0004](0004-prd-rds-multi-az-instance.md) | prd の RDS をマルチ AZ 配置（インスタンス）にする | 決定 |
 
 ## 書き方
 
