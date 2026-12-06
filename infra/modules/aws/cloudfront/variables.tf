@@ -27,3 +27,18 @@ variable "api_origin_domain_name" {
   type        = string
   description = "/api/* を送る ALB のドメイン名。ALB の証明書に含まれる名前にする"
 }
+
+variable "api_alb_arn" {
+  type        = string
+  description = "/api/* を送る内部向けの ALB の ARN"
+}
+
+variable "vpc_id" {
+  type        = string
+  description = "ALB を置いた VPC"
+}
+
+variable "web_acl_arn" {
+  type        = string
+  description = "ディストリビューションに付ける WAF の Web ACL（us-east-1、CLOUDFRONT のスコープ）の ARN"
+}

@@ -81,6 +81,15 @@ locals {
     }
   }
 
+  waf = {
+    # 1つの IP から5分に2000件まで。画面は3秒ごとにメッセージを取り直すので、1つの画面で5分に約100件になる
+    rate_limit = {
+      limit                 = 2000
+      evaluation_window_sec = 300
+    }
+    log_retention_in_days = 30
+  }
+
   # 日本時間の毎日 12:00〜翌 3:00 だけ動かす。変えたときは、prd に画面を配置するワークフローが渡す VITE_SERVICE_HOURS（メンテナンスのページに出す時間帯）も変える
   scheduler = {
     timezone = "Asia/Tokyo"

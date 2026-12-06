@@ -1,3 +1,7 @@
+output "vpc_origin_security_group_id" {
+  value = data.aws_security_group.vpc_origin.id
+}
+
 output "distribution_id" {
   value = aws_cloudfront_distribution.main.id
 }

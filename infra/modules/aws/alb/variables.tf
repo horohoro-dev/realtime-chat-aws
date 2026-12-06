@@ -6,8 +6,9 @@ variable "vpc_id" {
   type = string
 }
 
-variable "public_subnet_ids" {
-  type = list(string)
+variable "subnet_ids" {
+  type        = list(string)
+  description = "ALB を置くプライベートサブネット。2つ以上の AZ のものが要る"
 }
 
 variable "security_group_ids" {

@@ -22,7 +22,7 @@ Route 53 → CloudFront ＋ WAF
              |                    |
              | 画面の配信          | /api/* と /ws/*
              v                    v
-   S3（フロントエンド）       ALB（パブリックサブネット、2つの AZ）
+   S3（フロントエンド）       ALB（内部向け、プライベートサブネット、2つの AZ）
                                   |
                                   v
                     ECS on Fargate（Django。プライベートサブネット、2つの AZ）
@@ -146,10 +146,22 @@ Route 53 → CloudFront ＋ WAF
 
 ### 3.8 WAF と Shield
 
-方針（未決定）：
+方針（決定）：WAF の Web ACL を、stg と prd の CloudFront に付けます（`infra/modules/aws/wafv2`）。CloudFront 用なので us-east-1 に作ります。ALB は内部向けにし、CloudFront の VPC オリジンからだけ受けるので、WAF を通らずに ALB に届く道はありません（[ADR-0005](../adr/0005-alb-cloudfront-vpc-origin.md)）。
 
-- WAF は CloudFront に付けます。
+| 優先順 | ルール | 中身 |
+|---|---|---|
+| 0 | `ip-reputation` | AWS のマネージドルール `AWSManagedRulesAmazonIpReputationList`。攻撃や bot に使われている IP を止める |
+| 1 | `rate-limit` | 1つの IP から5分に2000件を超えたら、下回るまで止める。画面は3秒ごとにメッセージを取り直すので、1つの画面で5分に約100件になる |
+| 2 | `common` | `AWSManagedRulesCommonRuleSet`。OWASP の上位の攻撃（XSS、大きすぎる本文など） |
+| 3 | `known-bad-inputs` | `AWSManagedRulesKnownBadInputsRuleSet`。Log4j などの既知の悪い入力 |
+
+- どのルールにも当たらないリクエストは通します。
+- 誤検知が出たルールは、マネージドルールの中のそのルールだけを、止めずに数える（`rule_action_overrides` で Count にする）形で除外します。除外した理由は、モジュールのコードのコメントに書きます。
+- ログは us-east-1 の CloudWatch Logs（`aws-waf-logs-rc-<env>`）に送り、30日残します。誤検知を調べるために、止めたリクエストと数えたリクエストだけを残します。Cookie（セッションと CSRF のトークン）は伏せます。
+- 料金（AWS の料金の一覧で 2026-12-06 に確かめた。2027-01-31 までの料金）：1つの環境で、Web ACL が月 5 USD、ルールとルールグループが1つにつき月 1 USD（4つで月 4 USD）、リクエストが 100 万件あたり 0.60 USD です。使う WCU は既定の 1500 の中に収まります。ログの取り込みは 1 GB あたり 0.50 USD で、WAF の料金にはリクエスト 100 万件あたり 500 MB までのログの取り込みが含まれます。2027-02-01 から料金の体系が変わり、保護するリソースが1時間 0.01 USD（月 約 7.3 USD）とリクエストの料金になります。
+- VPC オリジンにしたことで ALB のパブリック IPv4（月 約 7.3 USD）がなくなるので、WAF の料金の多くはそれで相殺されます。
 - Shield Standard は追加の料金なしで自動的に有効です。Shield Advanced は月額の料金が高いため使いません。
+- WAF の検知を Slack に通知することは、Step 7 で決めます。
 
 ### 3.9 監視と通知
 
