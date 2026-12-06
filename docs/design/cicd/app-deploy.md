@@ -118,7 +118,7 @@ push の前の commit（`github.event.before`）との差分では決めませ�
 2. タグを `/realtime-chat/stg/backend/image-tag` に書く
 3. `ecspresso run` でマイグレーションとアプリ用の DB の利用者の権限付与を動かし、終わるのを待つ。失敗したら、ここで止まる
 4. `ecspresso deploy` でサービスを新しいタスク定義に更新し、安定するまで待つ。サービスがまだないときは、`ecspresso deploy` がサービスを作る
-5. サービスが使っているタスク定義で、`python manage.py migrate --check` を1回だけのタスクとして動かす。API の利用者で DB に接続でき、適用していないマイグレーションがないことを確かめる。ALB のヘルスチェックは DB を使わないので、DB に接続できなくてもサービスは安定する。ここで失敗したら、サービスを、`/realtime-chat/stg/backend/verified-task-definition` のタスク定義（前に DB への接続を確かめ終えたもの）に戻し、安定するまで待ってから、ワークフローを失敗で終える。値がないとき（最初のデプロイ）は戻さない。成功したら、タグを `/realtime-chat/stg/backend/verified-image-tag` に、サービスのタスク定義の ARN を `verified-task-definition` に書く
+5. サービスが使っているタスク定義で、`python manage.py migrate --check` を1回だけのタスクとして動かす。API の利用者で DB に接続でき、適用していないマイグレーションがないことを確かめる。ALB のヘルスチェックは DB を使わないので、DB に接続できなくてもサービスは安定する。ここで失敗したら、サービスを、`/realtime-chat/stg/backend/verified-task-definition` のタスク定義（前に DB への接続を確かめ終えたもの）に戻し、安定するまで待ってから、ワークフローを失敗で終える。値がないときは、この run の前にサービスが使っていたタスク定義に戻す。ただし、そのイメージのタグが `verified-image-tag` と同じときだけで、それ以外（サービスを作ったばかりのときなど）は戻さない。成功したら、タグを `/realtime-chat/stg/backend/verified-image-tag` に、確かめたタスク定義の ARN を `verified-task-definition` に書く。確かめている間に、ワークフローの外でサービスのタスク定義が変わっていたら、書かずに失敗で終える
 6. サービスが動かしているイメージに `deployed-<タグ>` のタグを足す。同じイメージにタグを足すだけで、push し直さない（「ECR のイメージの残し方」）
 
 push で動いたときは、変更のない手順を省きます（下の「変更がない手順を省くとき」）。
@@ -126,7 +126,7 @@ push で動いたときは、変更のない手順を省きます（下の「変
 - デプロイは同時に1つだけ動きます。後から来たものは、前のものが終わるのを待ちます。待っている run は1つだけで、さらに後から来た run に置き換えられます。
 - サービスはデプロイのサーキットブレーカーを有効にしているので、新しいタスクが起動しないときは前のタスク定義に戻ります。タスクが起動して DB に接続できないときは、サーキットブレーカーでは戻らないので、手順5でワークフローが戻します。
 - 手順5で戻した後も、DB は手順3のマイグレーションを適用した状態のままです。
-- 手順5の戻す処理は、Run workflow で `fail_db_check` を選ぶと試せます。DB への接続の確認を、終了コード 1 で終わるコマンドに差し替えます。サービスは新しいタスク定義に更新された後、`verified-task-definition` のタスク定義に戻り、run は失敗で終わります。Run workflow のボタンは、ワークフローが既定のブランチ（main）にあるときだけ画面に出ます。ないときは `gh workflow run deploy-stg.yml --ref develop -f fail_db_check=true` で動かします。
+- 手順5の戻す処理は、Run workflow で `fail_db_check` を選ぶと試せます。先に `fail_db_check` を選ばずに一度成功させ、`verified-task-definition` に ARN が入っていることを確かめてから試します。値がないと、戻す先が記録のタスク定義になりません。DB への接続の確認を、終了コード 1 で終わるコマンドに差し替えます。サービスは新しいタスク定義に更新された後、`verified-task-definition` のタスク定義に戻り、run は失敗で終わります。Run workflow のボタンは、ワークフローが既定のブランチ（main）にあるときだけ画面に出ます。ないときは `gh workflow run deploy-stg.yml --ref develop -f fail_db_check=true` で動かします。
 - マイグレーションが成功してサービスの更新が失敗したときは、DB だけが新しい状態になります。マイグレーションは、前の版のアプリでも動くように書きます。
 - タスク定義が新しい Parameter Store の値やロールの権限を使うときは、Terraform の apply を先に済ませます。値がないと、`ecspresso run` がタスク定義を作れずに止まります。apply の後に、Actions の画面で deploy-stg を develop で動かします（Run workflow）。失敗した run を動かし直すと、その run の commit をデプロイするので、後に新しい commit をデプロイし終えていると、古い commit に戻ります。
 
@@ -154,7 +154,8 @@ push で動いたときは、サービスが今動かしているイメージの
 - `backend/tests/`、`backend/Makefile`、`backend/README.md`、このワークフロー、文書だけを変えたときは、デプロイを省きます。
 - 手で動かしたとき（Run workflow）、サービスがないとき、サービスのイメージのタグの commit が見つからないときは、すべての手順を動かします。
 - サービスのタスク定義の ARN が `verified-task-definition`（手順5で DB への接続を確かめ終えたタスク定義）と違うときも、すべての手順を動かします。手順4でサービスを更新した後、手順5が終わる前に run が止まると、サービスは確かめていないタスク定義で動いています。このとき差分だけで決めると、次の run は手順5を省いて成功し、`frontend` のジョブも動きます。値がまだないとき（最初の run）も、すべての手順を動かします。
-- 比べるのはイメージのタグではなく、タスク定義の ARN（リビジョンまで）です。同じタグのまま、環境変数やロールだけを変えたタスク定義で止まったときも、確かめていないことが分かります。確かめ終えたタスク定義には、確かめ終えたイメージが入っているので、タグを別に比べる必要はありません。
+- タスク定義の ARN（リビジョンまで）で比べるので、同じタグのまま、環境変数やロールだけを変えたタスク定義で止まったときも、確かめていないことが分かります。
+- サービスのイメージのタグが `verified-image-tag` と違うときも、すべての手順を動かします。手順5は、タグとタスク定義を順に書くので、間で止まると2つの値がそろいません。deploy-prd は `verified-image-tag` のイメージを写すので、そろうまで動かし直します。
 - 手順5で戻す先も、この run の前にサービスが使っていたタスク定義ではなく、`verified-task-definition` です。前の run が手順4の後、手順5の前に止まっていても、確かめていないタスク定義に戻りません。
 - マイグレーションを省いて、適用していないマイグレーションが残っていたときは、手順5の `migrate --check` が失敗し、サービスを前のタスク定義に戻します。そのときは Run workflow で動かし直すと、マイグレーションを動かします。
 - デプロイを省いたときは、Parameter Store の `image-tag` も書き換えません。サービスが動かしているイメージのタグのままにします。
@@ -291,7 +292,7 @@ Environment `prd` は、GitHub のリポジトリの Settings の Environments �
    - タグの commit から main の今の commit までに、イメージに入るファイル（Dockerfile が COPY するもの）が変わっていない
    - stg の ECR で、タグ `<タグ>` と `deployed-<タグ>` が同じダイジェストを指す。`deployed-<タグ>` は、deploy-stg が DB への接続を確かめた後にだけ付く。verified-image-tag はタグの名前しか持たないので、確かめたイメージが ECR から消えた後に同じタグで別のイメージが push されても、確かめていないイメージを写さないようにする。写すときは、タグではなくこのダイジェストで指す
 1. prd のロールに切り替え、サービスが動かしているイメージのタグの commit から、動かす手順を決める（deploy-stg の「変更がない手順を省くとき」と同じ。比べるファイルは `backend/ecspresso/*/prd/`）。デプロイするのに手順0の条件を満たさないときは、何も変えずに失敗で終える
-2. prd の RDS が `available` でなければ、何も変えずに失敗で終える。prd を止めている時間帯（3:00〜12:00）は、起動した後（`make aws-up ENV=prd` か、11:30 の起動のスケジュール）に、deploy-prd を main で動かす
+2. prd の RDS が `available` でなければ、何も変えずに失敗で終える。prd を止めている時間帯（3:00〜12:00）は、12:00 に API のタスク数が戻った後か、`make aws-up ENV=prd` で起動して RDS が `available` になった後に、deploy-prd を main で動かす。11:30 のスケジュールは RDS と NAT だけを起動するので、11:30〜12:00 には動かさない（下の注意）
 3. stg の ECR のイメージを、同じタグのまま prd の ECR に写す（下の「イメージの写し方」）
 4. タグを `/realtime-chat/prd/backend/image-tag` に書き、マイグレーション、サービスの更新、DB への接続の確認、`verified-image-tag` の書き込み、`deployed-` のタグの追加を行う。deploy-stg の手順2〜6と同じ（`.github/actions/backend-deploy`）。DB への接続の確認に失敗したら、サービスを `/realtime-chat/prd/backend/verified-task-definition` のタスク定義に戻す
 5. `/realtime-chat/prd/frontend/deployed-commit` から `frontend/` かこのワークフローが変わっていれば、画面を S3 に置き、CloudFront のキャッシュを消す。「7. フロントエンドのデプロイ」の手順4〜10と同じ

@@ -22,8 +22,8 @@ locals {
   github_owner_id      = 246857510
   github_repository_id = 1471770363
   deploy_environment   = "prd"
-  # .github/workflows/deploy-prd.yml が backend-deploy に渡す image-tag-parameter、verified-image-tag-parameter、
-  # VERIFIED_TASK_DEFINITION_PARAMETER と同じ名前
+  # .github/workflows/deploy-prd.yml が backend-deploy に渡す image-tag-parameter、
+  # VERIFIED_IMAGE_TAG_PARAMETER、VERIFIED_TASK_DEFINITION_PARAMETER と同じ名前
   image_tag_parameter_name_backend                = "/realtime-chat/${local.env}/backend/image-tag"
   verified_image_tag_parameter_name_backend       = "/realtime-chat/${local.env}/backend/verified-image-tag"
   verified_task_definition_parameter_name_backend = "/realtime-chat/${local.env}/backend/verified-task-definition"

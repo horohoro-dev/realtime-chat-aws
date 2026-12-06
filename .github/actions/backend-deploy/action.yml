@@ -6,7 +6,7 @@
 #    失敗したら、サービスを更新せずに止める
 # 3. ecspresso で ECS のサービスを更新し、安定するまで待つ
 # 4. API のタスク定義で、API の利用者で DB に接続できることを確かめる。
-#    成功したら、タグとサービスのタスク定義の ARN を Parameter Store に書く。
+#    成功したら、タグと、確かめたタスク定義の ARN を Parameter Store に書く。
 #    失敗したら、サービスを、前に DB への接続を確かめ終えたタスク定義に戻し、失敗で終える
 # 5. サービスが動かしているイメージに deployed-<タグ> のタグを足す
 #
@@ -53,6 +53,10 @@ inputs:
   db-migrator-config:
     description: マイグレーションのタスクの ecspresso の設定のファイル
     required: true
+  fallback-task-definition:
+    description: 確かめ終えたタスク定義の記録がないときに戻す先（backend-plan の fallback-task-definition）
+    required: false
+    default: ""
   fail-db-check:
     description: true なら、DB への接続の確認をわざと失敗させ、戻す手順を試す
     required: false
@@ -111,9 +115,15 @@ runs:
       if: inputs.deploy == 'true'
       shell: bash
       env:
+        ECS_CLUSTER: ${{ inputs.ecs-cluster }}
+        ECS_SERVICE: ${{ inputs.ecs-service }}
         API_CONFIG: ${{ inputs.api-config }}
         FAIL_DB_CHECK: ${{ inputs.fail-db-check }}
       run: |
+        td=$(aws ecs describe-services --cluster "$ECS_CLUSTER" --services "$ECS_SERVICE" \
+          --query 'services[?status==`ACTIVE`].taskDefinition | [0]' --output text)
+        echo "確かめるタスク定義: ${td##*/}"
+        echo "task_definition=$td" >> "$GITHUB_OUTPUT"
         command='["python","manage.py","migrate","--check"]'
         if [ "$FAIL_DB_CHECK" = "true" ]; then
           echo "fail-db-check が true なので、確認をわざと失敗させます"
@@ -123,7 +133,8 @@ runs:
           --overrides "{\"containerOverrides\":[{\"name\":\"app\",\"command\":$command}]}"
 
     # verified-task-definition-parameter の ARN は、DB の確認に失敗したときの戻す先と、
-    # 次の run が手順を省くかの判定に使う。verified-image-tag-parameter のタグは、deploy-prd が stg から写すイメージを決めるのに使う
+    # 次の run が手順を省くかの判定に使う。verified-image-tag-parameter のタグは、deploy-prd が stg から写すイメージを決めるのに使う。
+    # 確認の間に、このワークフローの外でサービスが更新されていたら、確かめたタスク定義と言えないので、書かずに失敗で終える
     - name: DB への接続を確かめ終えたタグとタスク定義を Parameter Store に書く
       if: inputs.deploy == 'true'
       shell: bash
@@ -131,11 +142,16 @@ runs:
         ECS_CLUSTER: ${{ inputs.ecs-cluster }}
         ECS_SERVICE: ${{ inputs.ecs-service }}
         IMAGE_TAG: ${{ inputs.image-tag }}
+        CHECKED_TASK_DEFINITION: ${{ steps.db_check.outputs.task_definition }}
         VERIFIED_IMAGE_TAG_PARAMETER: ${{ inputs.verified-image-tag-parameter }}
         VERIFIED_TASK_DEFINITION_PARAMETER: ${{ inputs.verified-task-definition-parameter }}
       run: |
         td=$(aws ecs describe-services --cluster "$ECS_CLUSTER" --services "$ECS_SERVICE" \
           --query 'services[?status==`ACTIVE`].taskDefinition | [0]' --output text)
+        if [ "$td" != "$CHECKED_TASK_DEFINITION" ]; then
+          echo "::error::DB への接続を確かめている間に、サービスのタスク定義が ${CHECKED_TASK_DEFINITION##*/} から ${td##*/} に変わりました。確かめ終えたタスク定義を記録しません"
+          exit 1
+        fi
         echo "DB への接続を確かめ終えたタスク定義: ${td##*/}"
         aws ssm put-parameter --name "$VERIFIED_IMAGE_TAG_PARAMETER" --value "$IMAGE_TAG" \
           --type String --overwrite > /dev/null
@@ -146,7 +162,8 @@ runs:
     # DB に接続できないタスクは起動して ALB のヘルスチェックも通るので、ここで戻す。
     # 戻す先は、Parameter Store に記録した、DB への接続を確かめ終えたタスク定義。
     # 前の run がサービスを更新した後、確認の前に止まっていたときも、確かめていないタスク定義には戻らない。
-    # 記録がないとき（最初のデプロイ）は、戻す先がない
+    # 記録がないときは、fallback-task-definition（run の前にサービスが使っていた、確かめ終えたタグのタスク定義）に戻す。
+    # どちらもないとき（サービスを作ったばかりのとき）は、戻す先がない
     - name: DB に接続できなかったので、サービスを確かめ終えたタスク定義に戻す
       if: failure() && steps.db_check.outcome == 'failure'
       shell: bash
@@ -154,10 +171,15 @@ runs:
         ECS_CLUSTER: ${{ inputs.ecs-cluster }}
         ECS_SERVICE: ${{ inputs.ecs-service }}
         VERIFIED_TASK_DEFINITION_PARAMETER: ${{ inputs.verified-task-definition-parameter }}
+        FALLBACK_TASK_DEFINITION: ${{ inputs.fallback-task-definition }}
       run: |
         target=$("$GITHUB_WORKSPACE/.github/scripts/get-optional-parameter.sh" "$VERIFIED_TASK_DEFINITION_PARAMETER")
+        if [ -z "$target" ] && [ -n "$FALLBACK_TASK_DEFINITION" ]; then
+          echo "確かめ終えたタスク定義の記録がないので、run の前にサービスが使っていたタスク定義に戻します"
+          target="$FALLBACK_TASK_DEFINITION"
+        fi
         if [ -z "$target" ]; then
-          echo "::warning::DB への接続を確かめ終えたタスク定義が Parameter Store にないので、サービスを戻しません"
+          echo "::warning::戻す先のタスク定義がないので、サービスを戻しません"
           exit 0
         fi
         echo "戻す先: ${target##*/}"
