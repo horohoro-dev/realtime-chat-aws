@@ -17,7 +17,7 @@
 | `alb` | 内部向けの ALB、ターゲットグループ、リスナー |
 | `ecs` | ECS のクラスター（キャパシティプロバイダー、ECS Exec のログ、Container Insights） |
 | `security_group` | ALB、API のタスク、マイグレーションのタスク、RDS、ElastiCache（`elasticache_enabled` が true の環境だけ）の SG |
-| `elasticache` | WebSocket の配信（channel layer）に使う ElastiCache Serverless（Valkey）。今は stg にだけ置く |
+| `elasticache` | WebSocket の配信（channel layer）に使う ElastiCache Serverless（Valkey）。stg と prd に置く |
 | `iam_role` | タスクの実行ロール（API 用とマイグレーション用）、API のタスクロール（ECS Exec と、DB への IAM 認証の接続）、デプロイ用のロール |
 | `cloudwatch_log_group` | タスクのロググループ |
 | `secrets_manager` | Django の `SECRET_KEY` と、Cognito のアプリのクライアントシークレットのシークレット |
@@ -32,7 +32,7 @@
 
 | Parameter Store の名前 | 中身 | 書くもの |
 |---|---|---|
-| `/realtime-chat/<env>/ecspresso/*` | サブネット、SG、ターゲットグループ、ロール、DB の接続先、シークレットの ARN、Cognito の発行者の URL とマネージドログインの URL とクライアントの ID、channel layer の接続先（stg だけ） | Terraform（`infra/modules/aws/parameter_store`） |
+| `/realtime-chat/<env>/ecspresso/*` | サブネット、SG、ターゲットグループ、ロール、DB の接続先、シークレットの ARN、Cognito の発行者の URL とマネージドログインの URL とクライアントの ID、channel layer の接続先 | Terraform（`infra/modules/aws/parameter_store`） |
 | `/realtime-chat/<env>/backend/image-tag` | デプロイするイメージのタグ（commit の SHA の先頭12文字） | デプロイのワークフロー、または `make update-image-tag` |
 | `/realtime-chat/<env>/backend/verified-image-tag` | DB への接続を確かめ終えたイメージのタグ。deploy-prd は stg のこの値のイメージを写す | デプロイのワークフロー（「3. 流れ」の手順5） |
 | `/realtime-chat/<env>/backend/verified-task-definition` | DB への接続を確かめ終えたタスク定義の ARN（リビジョンまで）。サービスの更新か DB の確認に失敗したときの戻す先と、手順を省くかの判定に使う | デプロイのワークフロー（「3. 流れ」の手順5） |
@@ -77,13 +77,12 @@ API のタスクには、Cognito のログインの設定も入れます（マ�
 - クライアントシークレットの値は Cognito が作り、Terraform は `aws_cognito_user_pool_client` の属性として受け取って Secrets Manager に入れます。そのため、値は Terraform の state にも残ります。
 - Cognito の値を足したときは、Terraform の apply を先に済ませてから、API をデプロイします（下の「流れ」の最後の項目）。
 
-API のタスクには、WebSocket の配信に使う Valkey の接続先も入れます（stg だけ）。
+API のタスクには、WebSocket の配信に使う Valkey の接続先も入れます。
 
 | 環境変数 | 値の出どころ |
 |---|---|
 | `CHANNEL_LAYER_URL` | Parameter Store の `channel-layer-url`。Terraform が ElastiCache Serverless の接続先から `rediss://<ホスト>:<ポート>` を作って置く |
 
-- prd のタスク定義には `CHANNEL_LAYER_URL` がないので、prd の API は WebSocket の接続を拒みます（`backend/config/settings/deployed.py`）。HTTP の API は動きます。
 - Serverless は、パスワードや IAM の認証を使わずに受けます。SG で API のタスクからだけ受けるので、タスクロールに ElastiCache の権限は要りません。デプロイ用のロールは `/realtime-chat/<env>/ecspresso/*` を接頭辞で読めるので、パラメーターを足してもロールは変えません。
 - `channel-layer-url` を足したときは、Terraform の apply を先に済ませてから、API をデプロイします（下の「流れ」の最後の項目）。
 
@@ -235,7 +234,7 @@ ecspresso exec --config backend/ecspresso/api/stg/ecspresso.yml --command "pytho
 | パス | オリジン | キャッシュ | そのほか |
 |---|---|---|---|
 | `/api/*` | 内部向けの ALB に、VPC オリジンを通して HTTPS（オリジンのドメイン名は `alb.stg.horohoro-dev-rc.com`） | しない | すべての HTTP メソッド、ヘッダー、Cookie、クエリ文字列を送る。Host はオリジンの名前にする。応答は書き換えない |
-| `/ws/*`（stg だけ） | `/api/*` と同じ ALB | しない | WebSocket。メソッドは GET と HEAD だけ。ヘッダー（WebSocket のヘッダーと Origin を含む）、Cookie、クエリ文字列を送り、Host はオリジンの名前にする。ALB のアイドルタイムアウトは 60 秒のままで、画面が 30 秒ごとに ping を送る（[ADR-0007](../../adr/0007-websocket-elasticache-serverless.md)） |
+| `/ws/*` | `/api/*` と同じ ALB | しない | WebSocket。メソッドは GET と HEAD だけ。ヘッダー（WebSocket のヘッダーと Origin を含む）、Cookie、クエリ文字列を送り、Host はオリジンの名前にする。ALB のアイドルタイムアウトは 60 秒のままで、画面が 30 秒ごとに ping を送る（[ADR-0007](../../adr/0007-websocket-elasticache-serverless.md)） |
 | それ以外 | S3 のバケット（OAC で読む） | オブジェクトの `Cache-Control` に従う | CloudFront Functions が、パスの最後の部分に `.` がない URL（`/`、`/rooms/1` など）を `/index.html` に書き換える。AWS の管理するセキュリティのヘッダーを付ける |
 
 - http は受け付けず、https だけで受けます。http で来たリクエストには、CloudFront が 403 を返します。証明書は us-east-1 の ACM のもの（`stg.horohoro-dev-rc.com` と `auth.stg.horohoro-dev-rc.com`）です。
