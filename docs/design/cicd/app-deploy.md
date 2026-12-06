@@ -112,7 +112,7 @@ deploy-stg と deploy-prd に共通の手順は、composite action とスクリ�
 
 push の前の commit（`github.event.before`）との差分では決めません。デプロイの run は1つずつ順に動き、前の run を待っている run は、後から来た run に置き換えられます。たとえば、`backend/` だけを変えた push の run が待っている間に、`frontend/` だけを変えた push が来ると、前の run は動きません。後の run が直前の push との差分だけを見ると、`backend/` の変更が配置されずに残ります。配置し終えた commit と比べれば、置き換えられた run の変更も配置します。
 
-`backend` のジョブは次のとおりです。
+`backend` のジョブは次のとおりです。手順5で DB への接続を確かめる理由と、ジョブ全体の流れの要約は、[ADR-0007](../../adr/0007-deploy-db-check-and-rollback.md) にあります。
 
 0. RDS の状態を見て、`available` でなければ、何も変えずに失敗で終える。stg を止めている時間帯（`docs/design/architecture.md` の 4.1）は NAT も止まっていて、API のタスクはイメージもシークレットも取れない。起動した後（`make aws-up ENV=stg` か、12:00 の起動のスケジュール）に、Actions の画面で deploy-stg を develop で動かす（Run workflow）
 1. イメージをビルドし、commit の SHA の先頭12文字をタグにして ECR に push する。タグは書き換えられないので、同じ commit のイメージが ECR にあれば push しない。ビルドのレイヤーは GitHub Actions のキャッシュに週ごとに置き、依存が変わらなければ依存を入れる層を作り直さない。週が変わると全部の層を作り直し、Debian の更新を入れる
