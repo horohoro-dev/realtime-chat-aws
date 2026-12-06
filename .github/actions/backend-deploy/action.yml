@@ -201,9 +201,9 @@ runs:
           exit 0
         fi
         echo "戻す先: ${target##*/}"
-        td=$(aws ecs describe-services --cluster "$ECS_CLUSTER" --services "$ECS_SERVICE" \
-          --query 'services[?status==`ACTIVE`].taskDefinition | [0]' --output text)
-        if [ "$td" = "$target" ]; then
+        if td=$(aws ecs describe-services --cluster "$ECS_CLUSTER" --services "$ECS_SERVICE" \
+              --query 'services[?status==`ACTIVE`].taskDefinition | [0]' --output text) &&
+            [ "$td" = "$target" ]; then
           echo "サービスはすでに ${target##*/} を使っています"
         else
           aws ecs update-service --cluster "$ECS_CLUSTER" --service "$ECS_SERVICE" \
@@ -218,9 +218,18 @@ runs:
         else
           image_tag_restored=false
         fi
+        # services-stable は、サービスが落ち着いたことだけを見る。デプロイのサーキットブレーカーが
+        # 別のタスク定義に戻しても成功するので、安定した後のタスク定義も target と比べる
         status=0
         if ! aws ecs wait services-stable --cluster "$ECS_CLUSTER" --services "$ECS_SERVICE"; then
           echo "::error::サービスが ${target##*/} で安定したことを確かめられませんでした。ECS のサービスのイベントを確かめてください"
+          status=1
+        elif ! current=$(aws ecs describe-services --cluster "$ECS_CLUSTER" --services "$ECS_SERVICE" \
+              --query 'services[?status==`ACTIVE`].taskDefinition | [0]' --output text); then
+          echo "::error::安定した後のサービスのタスク定義を読めず、${target##*/} で動いていることを確かめられませんでした"
+          status=1
+        elif [ "$current" != "$target" ]; then
+          echo "::error::サービスが ${target##*/} ではなく ${current##*/} で動いています。ECS のサービスのイベントを確かめてください"
           status=1
         fi
         if [ "$image_tag_restored" != "true" ]; then
