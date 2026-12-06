@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
-# 手元の HEAD の commit の check run がすべて終わるまで待ち、結果を出す。push した直後に動かす。
+# PR の check run がすべて終わるまで待ち、結果を出す。push した直後に動かす。
 # 使い方: .claude/scripts/wait-pr-checks.sh <PR の番号> [待つ上限の秒数（既定 1200）]
-# PR の head が手元の HEAD と一致するまでは、push が反映されていないとみなして待つ。
+# 手元のブランチが PR の head のブランチと同じときは、手元の HEAD の commit を待つ。
+# PR の head がその commit になるまでは、push が反映されていないとみなして待つ。
+# 違うブランチのとき（develop → main の PR など）は、PR の今の head の commit を待つ。
 # 終了コードは、失敗した check run がなければ 0、あれば 1、上限まで終わらなければ 2。
 # check run が1つも作られていないうちは、終わったとみなさない。
 set -euo pipefail
@@ -11,8 +13,15 @@ timeout="${2:-1200}"
 repo="horohoro-dev/realtime-chat-aws"
 interval=15
 
-sha=$(git rev-parse HEAD)
-echo "待つ commit: ${sha}"
+head_ref=$(gh api "repos/${repo}/pulls/${pr}" --jq .head.ref)
+branch=$(git branch --show-current)
+if [ "${branch}" = "${head_ref}" ]; then
+  sha=$(git rev-parse HEAD)
+  echo "待つ commit: ${sha}（手元の ${branch} の HEAD）"
+else
+  sha=$(gh api "repos/${repo}/pulls/${pr}" --jq .head.sha)
+  echo "待つ commit: ${sha}（手元のブランチ（${branch:-detached HEAD}）が PR の head の ${head_ref} と違うので、PR の今の head）"
+fi
 
 elapsed=0
 while :; do
