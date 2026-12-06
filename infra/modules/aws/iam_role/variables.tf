@@ -104,6 +104,12 @@ variable "scheduler" {
   default = null
 }
 
+# true のときは、AWS Backup がバックアップと復元に使うロールを作る
+variable "backup_enabled" {
+  type    = bool
+  default = false
+}
+
 # null のときは、ECS のタスクの実行ロールとタスクロールを作らない
 variable "ecs" {
   type = object({

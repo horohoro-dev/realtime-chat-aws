@@ -29,6 +29,13 @@ output "role_arn_rds_monitoring" {
 }
 
 /************************************************************
+AWS Backup
+************************************************************/
+output "role_arn_backup" {
+  value = try(aws_iam_role.backup[0].arn, null)
+}
+
+/************************************************************
 EventBridge Scheduler
 ************************************************************/
 output "role_arn_scheduler" {

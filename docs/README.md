@@ -1,7 +1,7 @@
 # 文書の目次
 
 作成日：2026-11-25
-更新日：2026-12-05
+更新日：2026-12-06
 
 初めて読む場合は [overview.md](overview.md) から読んでください。
 
@@ -17,6 +17,7 @@
 | [design/cicd/terraform.md](design/cicd/terraform.md) | Terraform の plan と apply の仕組み（HCP Terraform） |
 | [design/cicd/app-deploy.md](design/cicd/app-deploy.md) | バックエンドを ECS にデプロイする仕組み（ecspresso、GitHub Actions） |
 | [operations/nat-instance-ami.md](operations/nat-instance-ami.md) | NAT インスタンスの AMI の作り方と、NAT インスタンスを作り直す手順 |
+| [operations/rds-restore.md](operations/rds-restore.md) | prd の RDS を AWS Backup の復旧ポイントから復元する手順と、試した結果 |
 
 作業が進んだら、次のフォルダを足します。
 
