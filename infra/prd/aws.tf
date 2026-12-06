@@ -44,6 +44,7 @@ module "iam_role" {
     rds_instance_arns = [module.rds.arn]
     ec2_instance_arns = [module.ec2.nat_1a_arn, module.ec2.nat_1c_arn]
   }
+  backup_enabled = true
 }
 
 module "subnet" {
@@ -174,6 +175,16 @@ module "rds" {
   monitoring_interval                   = local.rds.monitoring_interval
   monitoring_role_arn                   = module.iam_role.role_arn_rds_monitoring
   deletion_protection                   = local.rds.deletion_protection
+}
+
+module "backup" {
+  source            = "../modules/aws/backup"
+  env               = local.env
+  role_arn          = module.iam_role.role_arn_backup
+  rds_instance_arns = [module.rds.arn]
+  schedule          = local.backup.schedule
+  delete_after_days = local.backup.delete_after_days
+  vault_lock        = local.backup.vault_lock
 }
 
 module "ecr" {

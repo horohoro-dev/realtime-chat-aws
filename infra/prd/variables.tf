@@ -63,6 +63,24 @@ locals {
     app_username = "rc_app"
   }
 
+  # AWS Backup で RDS のスナップショットを取る（docs/operations/rds-restore.md）。
+  # scheduler の動かす時間帯（12:00〜翌 3:00）の中で、19:00 に始め 21:00 までに終える。
+  # RDS の自動バックアップ（22:00〜22:30）と重なると、AWS Backup は自動バックアップの写しを取り、バックアップの系統が分かれる。
+  # 計画が残す日数（delete_after_days）は、vault_lock の範囲に入れる
+  backup = {
+    schedule = {
+      expression        = "cron(0 19 * * ? *)"
+      timezone          = "Asia/Tokyo"
+      start_window      = 60
+      completion_window = 120
+    }
+    delete_after_days = 35
+    vault_lock = {
+      min_retention_days = 7
+      max_retention_days = 35
+    }
+  }
+
   # 日本時間の毎日 12:00〜翌 3:00 だけ動かす。変えたときは、prd に画面を配置するワークフローが渡す VITE_SERVICE_HOURS（メンテナンスのページに出す時間帯）も変える
   scheduler = {
     timezone = "Asia/Tokyo"
