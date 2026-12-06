@@ -220,7 +220,7 @@ runs:
         fi
         status=0
         if ! aws ecs wait services-stable --cluster "$ECS_CLUSTER" --services "$ECS_SERVICE"; then
-          echo "::error::サービスを ${target##*/} に戻しましたが、安定しませんでした。ECS のサービスのイベントを確かめてください"
+          echo "::error::サービスが ${target##*/} で安定したことを確かめられませんでした。ECS のサービスのイベントを確かめてください"
           status=1
         fi
         if [ "$image_tag_restored" != "true" ]; then
