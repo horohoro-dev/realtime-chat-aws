@@ -56,17 +56,20 @@ RDS 自身の自動バックアップ（7 日、毎日 22:00〜22:30）も残し
 
 RDS はプライベートサブネットにあり、`rc-rds-prd` はマイグレーションのタスクのセキュリティグループ（`rc-db-migrator-prd`）と API のタスクのセキュリティグループからの接続だけを受けます。CloudShell を VPC の中で動かし、マイグレーションのタスクと同じセキュリティグループを付けて接続します。
 
-1. CloudShell →「アクション」→「VPC 環境を作成」で、次のように作る。
+CloudShell は、psql を入れるときと Secrets Manager を呼ぶときに、NAT インスタンスを通ってインターネットに出ます。NAT インスタンスは、EventBridge Scheduler で毎日 3:00 に止まり、11:30 に起動します。
+
+1. EC2 → インスタンスで、`rc-nat-1a-prd` と `rc-nat-1c-prd` の状態を確かめる。止まっていれば両方を起動し、「実行中」になるまで待つ。
+2. CloudShell →「アクション」→「VPC 環境を作成」で、次のように作る。
    - VPC：`realtime-chat-prd`
    - サブネット：`private-subnet-1a-prd` か `private-subnet-1c-prd`
    - セキュリティグループ：`rc-db-migrator-prd`（外へは HTTPS と、RDS への 5432 だけを許している）
-2. psql を入れる。
+3. psql を入れる。
 
    ```bash
    sudo dnf install -y postgresql17
    ```
 
-3. 3章の手順 4 でできたシークレットからパスワードを読み、接続する。`<シークレットの ARN>` は、RDS の画面の「設定」タブの「マスター認証情報 ARN」。
+4. 3章の手順 4 でできたシークレットからパスワードを読み、接続する。`<シークレットの ARN>` は、RDS の画面の「設定」タブの「マスター認証情報 ARN」。
 
    ```bash
    export PGPASSWORD=$(aws secretsmanager get-secret-value --secret-id '<シークレットの ARN>' --query SecretString --output text | jq -r .password)
@@ -78,7 +81,7 @@ RDS はプライベートサブネットにあり、`rc-rds-prd` はマイグレ
 
    `sslrootcert=system` で証明書の確認に失敗するときは、RDS の CA の証明書（`global-bundle.pem`）を取得し、そのパスを `sslrootcert` に渡す。
 
-4. 次のことを確かめる。
+5. 次のことを確かめる。
 
    ```sql
    SELECT count(*) FROM accounts_user;
@@ -96,7 +99,7 @@ RDS はプライベートサブネットにあり、`rc-rds-prd` はマイグレ
    - メッセージの `created_at` の最大が、復旧ポイントを作った時刻より前で、その時刻に近い
    - 3つ目に `rds_iam` が出る（`rc_app` が IAM 認証で接続できる）
 
-5. 終わったら `\q` で抜け、CloudShell の VPC 環境を消す。
+6. 終わったら `\q` で抜け、CloudShell の VPC 環境を消す。
 
 ## 5. 切り替えるか、元に戻す
 
@@ -123,7 +126,11 @@ RDS はプライベートサブネットにあり、`rc-rds-prd` はマイグレ
 
 API のタスクが1つも動いていなければ、DB に書き込むものはありません。ALB は 503 を返し、CloudFront がメンテナンスのページを出します。メンテナンスのページは、API が 502〜504 を返したときにだけ出るので、それだけでは書き込みは止まりません。
 
-4. EventBridge → スケジューラー → スケジュールで、グループ `rc-prd` のスケジュール（`ecs-start-*`、`ecs-stop-*`、`rds-start-*`、`rds-stop-*`、EC2 の起動と停止）をすべて無効にする。無効にしないと、作業の途中で 12:00 に API のタスクが起動したり、3:00 に DB が止まったりする。
+API のタスクとマイグレーションのタスクを起動するのは、スケジュールと deploy-prd です。どちらも止めます。
+
+4. EventBridge → スケジューラー → スケジュールで、グループ `rc-prd` のスケジュール（`ecs-start-*`、`ecs-stop-*`、`rds-start-*`、`rds-stop-*`、EC2 の起動と停止）をすべて無効にする。無効にしないと、作業の途中で 12:00 に API のタスクが起動したり、3:00 に DB や NAT インスタンスが止まったりする。
+   - GitHub の Actions で、deploy-prd の実行中の run と、prd の環境の承認を待っている run がないことを確かめる。承認を待っている run は「Reject」する。実行中の run は終わるのを待つ
+   - 手順 12 まで、deploy-prd を動かさず、承認もしない。作業していることを、承認できる人に伝えておく
 5. ECS → クラスター `rc-prd` → サービス `rc-api-prd` を「更新」し、タスクの数を 0 にする。サービスの画面で、実行中のタスクが 0 になるまで待つ。
 
 #### 名前を入れ替える
@@ -131,6 +138,8 @@ API のタスクが1つも動いていなければ、DB に書き込むものは
 名前を変えるのに、削除保護を外す必要はありません。削除保護は有効のままにします。
 
 6. 元のインスタンスの名前を `rc-db-prd-old` に変える（「すぐに適用」）。状態が「利用可能」に戻るまで待つ。
+   - 元のインスタンスの状態が「停止済み」なら、先に「開始」し、「利用可能」になるまで待つ。止まっているインスタンスは、名前を変えられない。起動には数分から数十分かかる
+   - 元のインスタンスがもうないときは、この手順を飛ばす。手順 7 と手順 8 は、そのまま進める
 7. `rc-db-prd-restore` の名前を `rc-db-prd` に変える（「すぐに適用」）。状態が「利用可能」に戻るまで待つ。
 8. Terraform の state は、元のインスタンス（`rc-db-prd-old`）を `module.rds.aws_db_instance.main` として持っている。手元から、prd のワークスペースの state からだけ外す（AWS の DB は消えない）。
    - `removed` ブロックは使えない。`module.rds` の中に同じアドレスの `resource` が残っていると、plan がエラーになる。`resource` を消すには、`module.rds` の出力を使うすべての所（IAM、Parameter Store、バックアップなど）も直す必要がある
@@ -158,8 +167,10 @@ API のタスクが1つも動いていなければ、DB に書き込むものは
    - 復元したインスタンスの設定を、コードの値（マルチ AZ、削除保護、拡張モニタリング、Performance Insights）に合わせる
    - API のタスクロールの `rds-db:connect` の権限が、新しい ID（DbiResourceId）を指す
    - マスターのシークレットの ARN が変わり、マイグレーションの実行ロールの権限と Parameter Store の `db-master-user-secret-arn` が新しい ARN を指す
+   - 手順 4 で無効にしたスケジュール（`module.eventbridge_scheduler.aws_scheduler_schedule.main`）の `state` が `DISABLED` から `ENABLED` に戻る。Terraform のコードは、スケジュールを有効にしておく形で書いてあるため
    - インスタンスの作り直し（`-/+`）が出ないこと。出たら apply せず、下の「途中でやめるとき」に進む
 10. マージして apply する。apply が終わったら、PR で `import` のブロックを消す。
+    - apply でスケジュールが有効に戻るので、apply が終わったらすぐに、手順 4 と同じにすべて無効にし直す。3:00 と 12:00 の前後には apply しない
 
 #### 古いセッションを消す
 
@@ -174,6 +185,9 @@ API のタスクが1つも動いていなければ、DB に書き込むものは
 #### 書き込みを戻す
 
 12. deploy-prd を main で動かし、API のタスクを新しいタスク定義（新しいシークレットの ARN）で作り直す。DB への接続の確認が通ることを確かめる。
+    - deploy-prd は、ECS のサービスを更新してから、API のロールで DB に接続できるかを確かめる。ALB のヘルスチェックは DB を見ないので、確認より先に利用者のリクエストが API に届く
+    - 確認が失敗したら、すぐに手順 5 と同じにタスクの数を 0 に戻し、メンテナンスのページに戻してから原因を調べる。失敗したときに deploy-prd が前のタスク定義に戻しても、そのタスク定義は元の DB で確かめたもので、復元した DB で動く保証はない
+    - API のタスクは、ECR からのイメージの取得などで NAT インスタンスを通る。NAT インスタンスが「実行中」であることを確かめておく（4章の手順 1）
 13. ログインとメッセージの送信ができることを確かめる。
 14. 手順 4 で無効にしたスケジュールを、すべて有効に戻す。
 15. `rc-db-prd-old` は、原因を調べ終えてから、削除保護を外して消す。
@@ -186,7 +200,7 @@ API のタスクが1つも動いていなければ、DB に書き込むものは
 |---|---|
 | 手順 6 の後 | `rc-db-prd-old` の名前を `rc-db-prd` に戻す |
 | 手順 7 の後 | `rc-db-prd`（復元したもの）の名前を `rc-db-prd-restore` に戻し、`rc-db-prd-old` の名前を `rc-db-prd` に戻す |
-| 手順 8 の後（apply の前） | 上の手順 7 の後と同じに名前を戻す。HCP Terraform の「States」で、準備の手順 3 で控えた state の版に戻す（「Rollback to this state version」）。plan が No changes になることを確かめる |
+| 手順 8 の後（apply の前） | 上の手順 7 の後と同じに名前を戻す。HCP Terraform の「States」で、準備の手順 3 で控えた state の版に戻す（「Rollback to this state version」）。スケジュールを有効に戻してから plan を動かし、No changes になることを確かめる |
 | 手順 10 の apply の後 | 戻さない。apply の結果を直す PR を出して進める |
 
 ## 6. 試した結果
