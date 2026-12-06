@@ -113,10 +113,26 @@ RDS はプライベートサブネットにあり、`rc-rds-prd` はマイグレ
 
 アプリは、Parameter Store の `/realtime-chat/prd/ecspresso/db-host`（Terraform の `module.rds` の値）から接続先を読みます。復元したインスタンスの名前を `rc-db-prd` に変えれば、エンドポイントのホスト名は元と同じになります。
 
-1. メンテナンスのページを出すか、API のタスク数を 0 にして、書き込みを止める。
-2. 元のインスタンスの削除保護を外し、名前を `rc-db-prd-old` に変える（「すぐに適用」）。
-3. `rc-db-prd-restore` の名前を `rc-db-prd` に変える（「すぐに適用」）。
-4. Terraform の state は、元のインスタンス（`rc-db-prd-old`）を `module.rds.aws_db_instance.main` として持っている。手元から、prd のワークスペースの state からだけ外す（AWS の DB は消えない）。
+#### 準備（書き込みを止める前）
+
+1. 3章と4章のとおりに `rc-db-prd-restore` に復元し、データを確かめておく。
+2. 手順 9 の `import` ブロックを足す PR を作っておく（まだマージしない）。
+3. HCP Terraform の prd のワークスペースの「States」で、今の state の版を控える。途中でやめるときに、この版に戻す。
+
+#### 書き込みを止める
+
+API のタスクが1つも動いていなければ、DB に書き込むものはありません。ALB は 503 を返し、CloudFront がメンテナンスのページを出します。メンテナンスのページは、API が 502〜504 を返したときにだけ出るので、それだけでは書き込みは止まりません。
+
+4. EventBridge → スケジューラー → スケジュールで、グループ `rc-prd` のスケジュール（`ecs-start-*`、`ecs-stop-*`、`rds-start-*`、`rds-stop-*`、EC2 の起動と停止）をすべて無効にする。無効にしないと、作業の途中で 12:00 に API のタスクが起動したり、3:00 に DB が止まったりする。
+5. ECS → クラスター `rc-prd` → サービス `rc-api-prd` を「更新」し、タスクの数を 0 にする。サービスの画面で、実行中のタスクが 0 になるまで待つ。
+
+#### 名前を入れ替える
+
+名前を変えるのに、削除保護を外す必要はありません。削除保護は有効のままにします。
+
+6. 元のインスタンスの名前を `rc-db-prd-old` に変える（「すぐに適用」）。状態が「利用可能」に戻るまで待つ。
+7. `rc-db-prd-restore` の名前を `rc-db-prd` に変える（「すぐに適用」）。状態が「利用可能」に戻るまで待つ。
+8. Terraform の state は、元のインスタンス（`rc-db-prd-old`）を `module.rds.aws_db_instance.main` として持っている。手元から、prd のワークスペースの state からだけ外す（AWS の DB は消えない）。
    - `removed` ブロックは使えない。`module.rds` の中に同じアドレスの `resource` が残っていると、plan がエラーになる。`resource` を消すには、`module.rds` の出力を使うすべての所（IAM、Parameter Store、バックアップなど）も直す必要がある
    - HCP Terraform のワークスペースの画面で、ワークスペースをロックしてから、次を動かす
 
@@ -133,15 +149,43 @@ RDS はプライベートサブネットにあり、`rc-rds-prd` はマイグレ
    ```
 
    - 終わったら、ワークスペースのロックを外す
-5. PR で、`infra/prd` に `import` ブロック（`to = module.rds.aws_db_instance.main`、`id = "rc-db-prd"`）を足し、復元したインスタンスを取り込む。HCP Terraform の plan で、次の変更が出ることを確かめる。
+
+#### Terraform に取り込む
+
+9. 準備の PR（`infra/prd` の `import` ブロック。`to = module.rds.aws_db_instance.main`、`id = "rc-db-prd"`）の plan をやり直し、次の変更が出ることを確かめる。
    - 復元したインスタンスの設定を、コードの値（マルチ AZ、削除保護、拡張モニタリング、Performance Insights）に合わせる
    - API のタスクロールの `rds-db:connect` の権限が、新しい ID（DbiResourceId）を指す
    - マスターのシークレットの ARN が変わり、マイグレーションの実行ロールの権限と Parameter Store の `db-master-user-secret-arn` が新しい ARN を指す
-   - インスタンスの作り直し（`-/+`）が出ないこと。出たら apply しない
-6. マージして apply する。apply が終わったら、PR で `import` のブロックを消す。
-7. deploy-prd を main で動かし、API のタスクを新しいタスク定義（新しいシークレットの ARN）で作り直す。DB への接続の確認が通ることを確かめる。
-8. 書き込みを戻し、ログインとメッセージの送信ができることを確かめる。
-9. `rc-db-prd-old` は、原因を調べ終えてから消す。
+   - インスタンスの作り直し（`-/+`）が出ないこと。出たら apply せず、下の「途中でやめるとき」に進む
+10. マージして apply する。apply が終わったら、PR で `import` のブロックを消す。
+
+#### 古いセッションを消す
+
+スナップショットには、Django のセッション（`django_session` テーブル）も入っています。スナップショットを取った後にログアウトしたセッションが、期限内ならまた使えるようになります。書き込みを戻す前に、すべてのセッションを消し、全員にログインし直してもらいます。
+
+11. 4章のとおり CloudShell から `rc-db-prd`（復元したインスタンス）に接続し、次を動かす。
+
+    ```sql
+    DELETE FROM django_session;
+    ```
+
+#### 書き込みを戻す
+
+12. deploy-prd を main で動かし、API のタスクを新しいタスク定義（新しいシークレットの ARN）で作り直す。DB への接続の確認が通ることを確かめる。
+13. ログインとメッセージの送信ができることを確かめる。
+14. 手順 4 で無効にしたスケジュールを、すべて有効に戻す。
+15. `rc-db-prd-old` は、原因を調べ終えてから、削除保護を外して消す。
+
+#### 途中でやめるとき
+
+どこまで進んだかで、戻し方が変わります。戻した後は、手順 4 で無効にしたスケジュールを有効に戻し、API のタスクの数を 2 に戻します。
+
+| 止めた所 | 戻し方 |
+|---|---|
+| 手順 6 の後 | `rc-db-prd-old` の名前を `rc-db-prd` に戻す |
+| 手順 7 の後 | `rc-db-prd`（復元したもの）の名前を `rc-db-prd-restore` に戻し、`rc-db-prd-old` の名前を `rc-db-prd` に戻す |
+| 手順 8 の後（apply の前） | 上の手順 7 の後と同じに名前を戻す。HCP Terraform の「States」で、準備の手順 3 で控えた state の版に戻す（「Rollback to this state version」）。plan が No changes になることを確かめる |
+| 手順 10 の apply の後 | 戻さない。apply の結果を直す PR を出して進める |
 
 ## 6. 試した結果
 
