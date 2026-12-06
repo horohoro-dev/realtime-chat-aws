@@ -255,7 +255,7 @@ AWS に触れる手順は、GitHub の Environment `prd` を付けた1つのジ�
 
 | ジョブ | 承認 | AWS のロール | すること |
 |---|---|---|---|
-| `frontend-build` | 待たない | 引き受けない | 画面をビルドし、`dist/` を成果物として渡す。メンテナンスのページの時間帯 `VITE_SERVICE_HOURS` は「毎日 9:00〜24:00」 |
+| `frontend-build` | 待たない | 引き受けない | 画面をビルドし、`dist/` を成果物として渡す。メンテナンスのページの時間帯 `VITE_SERVICE_HOURS` は「毎日 12:00〜翌 3:00」 |
 | `deploy` | 待つ | stg の `github-image-source-stg`、prd の `github-deploy-prd` の順 | 下の流れ |
 
 Environment `prd` は、GitHub のリポジトリの Settings の Environments で作ります。
@@ -275,14 +275,14 @@ Environment `prd` は、GitHub のリポジトリの Settings の Environments �
    - タグの commit から main の今の commit までに、イメージに入るファイル（Dockerfile が COPY するもの）が変わっていない
    - stg の ECR で、タグ `<タグ>` と `deployed-<タグ>` が同じダイジェストを指す。`deployed-<タグ>` は、deploy-stg が DB への接続を確かめた後にだけ付く。verified-image-tag はタグの名前しか持たないので、確かめたイメージが ECR から消えた後に同じタグで別のイメージが push されても、確かめていないイメージを写さないようにする。写すときは、タグではなくこのダイジェストで指す
 1. prd のロールに切り替え、サービスが動かしているイメージのタグの commit から、動かす手順を決める（deploy-stg の「変更がない手順を省くとき」と同じ。比べるファイルは `backend/ecspresso/*/prd/`）。デプロイするのに手順0の条件を満たさないときは、何も変えずに失敗で終える
-2. prd の RDS が `available` でなければ、何も変えずに失敗で終える。prd を止めている時間帯（0:00〜9:00）は、起動した後（`make aws-up ENV=prd` か、8:30 の起動のスケジュール）に、deploy-prd を main で動かす
+2. prd の RDS が `available` でなければ、何も変えずに失敗で終える。prd を止めている時間帯（3:00〜12:00）は、起動した後（`make aws-up ENV=prd` か、11:30 の起動のスケジュール）に、deploy-prd を main で動かす
 3. stg の ECR のイメージを、同じタグのまま prd の ECR に写す（下の「イメージの写し方」）
 4. タグを `/realtime-chat/prd/backend/image-tag` に書き、マイグレーション、サービスの更新、DB への接続の確認、`verified-image-tag` の書き込み、`deployed-` のタグの追加を行う。deploy-stg の手順2〜6と同じ。DB への接続の確認に失敗したら、サービスを前のタスク定義に戻す
 5. `/realtime-chat/prd/frontend/deployed-commit` から `frontend/` かこのワークフローが変わっていれば、画面を S3 に置き、CloudFront のキャッシュを消す。「7. フロントエンドのデプロイ」の手順4〜10と同じ
 
 - 画面は、バックエンドの手順が成功した後にだけ置きます。
 - 手順0の条件を満たさないのは、develop の新しい commit を stg にだけ配置した後に、それより前の develop を main にマージしたときや、main にマージした直後で deploy-stg がまだ終わっていないときです。前者は develop をもう一度 main にマージし、後者は deploy-stg が終わってから、deploy-prd を main で動かします。
-- 0:00 の停止の少し前や、8:30〜9:00（RDS と NAT は起動したが、API のタスク数はまだ 0）に動かさないでください。手順2は動かし始めたときの RDS の状態しか見ないので、配置の途中で RDS や NAT が止まったり、0:00 にタスク数を 0 にした後で、配置がタスク数を 2 に戻したりします。止まったときは、9:00 より後に deploy-prd を main で動かし直します。
+- 3:00 の停止の少し前や、11:30〜12:00（RDS と NAT は起動したが、API のタスク数はまだ 0）に動かさないでください。手順2は動かし始めたときの RDS の状態しか見ないので、配置の途中で RDS や NAT が止まったり、3:00 にタスク数を 0 にした後で、配置がタスク数を 2 に戻したりします。止まったときは、12:00 より後に deploy-prd を main で動かし直します。
 - 最初の配置では、手順4でサービスを作るので、DB への接続の確認に失敗しても戻す先がありません。サービスは動いたままで、画面はまだ置かれていないので、利用者は API を使えません。原因を直してから動かし直します。
 - `backend/ecspresso/api/prd/` を変えると、deploy-stg のイメージに入るファイル（`backend/ecspresso/api`）も変わるので、stg で新しいタグのイメージが確かめられます。prd はそのタグのイメージを写してデプロイします。
 
