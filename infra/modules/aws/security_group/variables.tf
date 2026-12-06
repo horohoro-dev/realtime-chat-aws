@@ -15,3 +15,9 @@ variable "app_enabled" {
   type    = bool
   default = false
 }
+
+# CloudFront が VPC オリジンを作るときに VPC に作る SG（CloudFront-VPCOrigins-Service-SG）。ALB はこの SG からだけ受ける
+variable "cloudfront_vpc_origin_security_group_id" {
+  type    = string
+  default = null
+}

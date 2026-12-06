@@ -1,11 +1,10 @@
-# CloudFront のオリジンにするので、インターネットに向けた ALB にする。
-# 受信は SG（security_group モジュールの alb）で、CloudFront のオリジン向けのアドレスだけに絞る
-#trivy:ignore:AWS-0053
+# CloudFront の VPC オリジン（cloudfront モジュール）から受ける、内部向けの ALB。
+# インターネットからは届かない。受信は SG（security_group モジュールの alb）で、VPC オリジンの SG からだけに絞る
 resource "aws_lb" "main" {
   name                       = "rc-alb-${var.env}"
   load_balancer_type         = "application"
-  internal                   = false
-  subnets                    = var.public_subnet_ids
+  internal                   = true
+  subnets                    = var.subnet_ids
   security_groups            = var.security_group_ids
   drop_invalid_header_fields = true
 

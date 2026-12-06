@@ -14,7 +14,7 @@
 | モジュール | 作るもの |
 |---|---|
 | `ecr`（中身は `ecr_unit`） | ECR のリポジトリとライフサイクルポリシー。リポジトリ1つ分の設定を `ecr_unit` にまとめ、`ecr` がアプリごとに呼ぶ。残し方は下の「ECR のイメージの残し方」 |
-| `alb` | ALB、ターゲットグループ、リスナー |
+| `alb` | 内部向けの ALB、ターゲットグループ、リスナー |
 | `ecs` | ECS のクラスター（キャパシティプロバイダー、ECS Exec のログ、Container Insights） |
 | `security_group` | ALB、API のタスク、マイグレーションのタスク、RDS の SG |
 | `iam_role` | タスクの実行ロール（API 用とマイグレーション用）、API のタスクロール（ECS Exec と、DB への IAM 認証の接続）、デプロイ用のロール |
@@ -23,7 +23,8 @@
 | `cognito` | Cognito のユーザープール、マネージドログインのドメインとその A レコード、Django 用のアプリのクライアントと見た目のスタイル |
 | `parameter_store` | ecspresso が読む値（`/realtime-chat/<env>/ecspresso/*`）と、フロントエンドのデプロイが読む値（`/realtime-chat/<env>/frontend/*`） |
 | `s3` | フロントエンドのバケット（パブリックアクセスをすべてブロックし、CloudFront の OAC からだけ読ませる） |
-| `cloudfront` | 画面と API を1つのドメインで配信するディストリビューション、OAC、画面の URL に `index.html` を返す CloudFront Functions |
+| `cloudfront` | 画面と API を1つのドメインで配信するディストリビューション、OAC、ALB への VPC オリジン、画面の URL に `index.html` を返す CloudFront Functions |
+| `wafv2` | CloudFront に付ける WAF の Web ACL（us-east-1）と、そのログのロググループ |
 
 - タスク定義には、デプロイのたびに変わるイメージのタグが入ります。タスク定義を ecspresso に任せるので、イメージのタグを Terraform のコードに書かずに済み、Terraform の plan がタグを戻そうとすることもありません。
 - ecspresso の定義は、環境ごとの値を Terraform が置いた Parameter Store から `{{ ssm }}` で読みます。リポジトリにはアカウント ID やリソースの ID を書きません。
@@ -220,14 +221,15 @@ ecspresso exec --config backend/ecspresso/api/stg/ecspresso.yml --command "pytho
 
 | パス | オリジン | キャッシュ | そのほか |
 |---|---|---|---|
-| `/api/*` | ALB（`alb.stg.horohoro-dev-rc.com`）に HTTPS | しない | すべての HTTP メソッド、ヘッダー、Cookie、クエリ文字列を送る。Host はオリジンの名前にする。応答は書き換えない |
+| `/api/*` | 内部向けの ALB に、VPC オリジンを通して HTTPS（オリジンのドメイン名は `alb.stg.horohoro-dev-rc.com`） | しない | すべての HTTP メソッド、ヘッダー、Cookie、クエリ文字列を送る。Host はオリジンの名前にする。応答は書き換えない |
 | それ以外 | S3 のバケット（OAC で読む） | オブジェクトの `Cache-Control` に従う | CloudFront Functions が、パスの最後の部分に `.` がない URL（`/`、`/rooms/1` など）を `/index.html` に書き換える。AWS の管理するセキュリティのヘッダーを付ける |
 
 - http は受け付けず、https だけで受けます。http で来たリクエストには、CloudFront が 403 を返します。証明書は us-east-1 の ACM のもの（`stg.horohoro-dev-rc.com` と `auth.stg.horohoro-dev-rc.com`）です。
 - 画面の URL を `index.html` にする処理は、S3 の振る舞いにだけ付けた CloudFront Functions で行います。ディストリビューションのエラーページの設定は `/api/*` の応答にも効くので使いません。
 - Host を ALB の名前にするので、Django の `ALLOWED_HOSTS` は `alb.stg.horohoro-dev-rc.com` です。ブラウザが送る Origin は `https://stg.horohoro-dev-rc.com` なので、`CSRF_TRUSTED_ORIGINS` に入れます（`backend/ecspresso/api/stg/ecs-task-def.json`）。
 - S3 のバケットは、ディストリビューション1つからの `s3:GetObject` だけを許します。オブジェクトの URL に直接つなぐと 403 になります。一覧を許さないので、ないファイルを CloudFront から読んだときも 403 になります。
-- ALB は、SG で CloudFront のオリジン向けのアドレス（AWS の管理するプレフィックスリスト）からの HTTPS だけを受けます。このアドレスは、ほかの人が作った CloudFront のディストリビューションも使います。CloudFront が付ける秘密のヘッダーで更に絞ることはしていません。
+- ALB は内部向けで、プライベートサブネットに置きます。SG で、CloudFront が VPC オリジンのために VPC に作る SG（`CloudFront-VPCOrigins-Service-SG`）からの HTTPS だけを受けます。インターネットから ALB には届きません（[ADR-0005](../../adr/0005-alb-cloudfront-vpc-origin.md)）。
+- ディストリビューションには WAF の Web ACL を付けます。ルールは[構成の全体像](../architecture.md)の 3.8 にあります。
 
 ### 流れ
 

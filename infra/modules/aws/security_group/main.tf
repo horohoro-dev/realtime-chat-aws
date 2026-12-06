@@ -30,10 +30,6 @@ resource "aws_vpc_security_group_egress_rule" "nat" {
 /************************************************************
 ALBのSG
 ************************************************************/
-data "aws_ec2_managed_prefix_list" "cloudfront_origin_facing" {
-  count = var.app_enabled ? 1 : 0
-  name  = "com.amazonaws.global.cloudfront.origin-facing"
-}
 
 resource "aws_security_group" "alb" {
   count       = var.app_enabled ? 1 : 0
@@ -47,13 +43,13 @@ resource "aws_security_group" "alb" {
 }
 
 resource "aws_vpc_security_group_ingress_rule" "alb_https_from_cloudfront" {
-  count             = var.app_enabled ? 1 : 0
-  security_group_id = aws_security_group.alb[0].id
-  description       = "HTTPS from CloudFront origin-facing servers"
-  prefix_list_id    = data.aws_ec2_managed_prefix_list.cloudfront_origin_facing[0].id
-  ip_protocol       = "tcp"
-  from_port         = 443
-  to_port           = 443
+  count                        = var.app_enabled ? 1 : 0
+  security_group_id            = aws_security_group.alb[0].id
+  description                  = "HTTPS from CloudFront VPC origins"
+  referenced_security_group_id = var.cloudfront_vpc_origin_security_group_id
+  ip_protocol                  = "tcp"
+  from_port                    = 443
+  to_port                      = 443
 }
 
 resource "aws_vpc_security_group_egress_rule" "alb_to_api" {

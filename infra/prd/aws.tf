@@ -44,6 +44,7 @@ module "iam_role" {
     rds_instance_arns = [module.rds.arn]
     ec2_instance_arns = [module.ec2.nat_1a_arn, module.ec2.nat_1c_arn]
   }
+  backup_enabled = true
 }
 
 module "subnet" {
@@ -135,11 +136,12 @@ module "acm_us_east_1" {
 }
 
 module "security_group" {
-  source                     = "../modules/aws/security_group"
-  env                        = local.env
-  vpc_id                     = module.vpc.realtime_chat_id
-  private_subnet_cidr_blocks = local.private_subnet_cidr_blocks
-  app_enabled                = true
+  source                                  = "../modules/aws/security_group"
+  env                                     = local.env
+  vpc_id                                  = module.vpc.realtime_chat_id
+  private_subnet_cidr_blocks              = local.private_subnet_cidr_blocks
+  app_enabled                             = true
+  cloudfront_vpc_origin_security_group_id = module.cloudfront.vpc_origin_security_group_id
 }
 
 module "ec2" {
@@ -176,6 +178,16 @@ module "rds" {
   deletion_protection                   = local.rds.deletion_protection
 }
 
+module "backup" {
+  source            = "../modules/aws/backup"
+  env               = local.env
+  role_arn          = module.iam_role.role_arn_backup
+  rds_instance_arns = [module.rds.arn]
+  schedule          = local.backup.schedule
+  delete_after_days = local.backup.delete_after_days
+  vault_lock        = local.backup.vault_lock
+}
+
 module "ecr" {
   source                    = "../modules/aws/ecr"
   env                       = local.env
@@ -187,7 +199,7 @@ module "alb" {
   source             = "../modules/aws/alb"
   env                = local.env
   vpc_id             = module.vpc.realtime_chat_id
-  public_subnet_ids  = values(local.public_subnet_ids)
+  subnet_ids         = values(local.private_subnet_ids)
   security_group_ids = [module.security_group.alb_id]
   certificate_arn    = module.acm_ap_northeast_1.arn
 }
@@ -206,6 +218,16 @@ module "cloudfront" {
   certificate_arn                      = module.acm_us_east_1.arn
   frontend_bucket_regional_domain_name = module.s3.bucket_regional_domain_name_frontend
   api_origin_domain_name               = local.alb_host
+  api_alb_arn                          = module.alb.arn
+  vpc_id                               = module.vpc.realtime_chat_id
+  web_acl_arn                          = module.wafv2.web_acl_arn
+}
+
+module "wafv2" {
+  source                = "../modules/aws/wafv2"
+  env                   = local.env
+  rate_limit            = local.waf.rate_limit
+  log_retention_in_days = local.waf.log_retention_in_days
 }
 
 module "ecs" {

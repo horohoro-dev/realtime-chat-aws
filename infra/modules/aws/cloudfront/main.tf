@@ -41,13 +41,47 @@ resource "aws_cloudfront_function" "spa_index" {
   code    = file("${path.module}/functions/spa-index.js")
 }
 
-# WAF は付けていない（docs/design/architecture.md の 3.8）。
+/************************************************************
+API の内部向けの ALB に、VPC の中からつなぐオリジン
+************************************************************/
+# 作ると、CloudFront が ALB のサブネットに ENI を置き、VPC に SG（CloudFront-VPCOrigins-Service-SG）を作る。作り終えるまで最大15分かかる
+resource "aws_cloudfront_vpc_origin" "api" {
+  vpc_origin_endpoint_config {
+    name                   = "rc-api-${var.env}"
+    arn                    = var.api_alb_arn
+    http_port              = 80
+    https_port             = 443
+    origin_protocol_policy = "https-only"
+
+    origin_ssl_protocols {
+      items    = ["TLSv1.2"]
+      quantity = 1
+    }
+  }
+
+  tags = {
+    Name = "rc-api-${var.env}"
+  }
+}
+
+# SG は VPC オリジンを作ったあとにできるので、VPC オリジンの後に読む
+data "aws_security_group" "vpc_origin" {
+  vpc_id = var.vpc_id
+
+  filter {
+    name   = "group-name"
+    values = ["CloudFront-VPCOrigins-Service-SG"]
+  }
+
+  depends_on = [aws_cloudfront_vpc_origin.api]
+}
+
 # アクセスログは、置く先の S3 のバケットを用意していないので出さない
 #trivy:ignore:AWS-0010
-#trivy:ignore:AWS-0011
 resource "aws_cloudfront_distribution" "main" {
   enabled             = true
   comment             = "rc-${var.env}"
+  web_acl_id          = var.web_acl_arn
   aliases             = [var.domain_name]
   default_root_object = "index.html"
   http_version        = "http2and3"
@@ -61,15 +95,13 @@ resource "aws_cloudfront_distribution" "main" {
     origin_access_control_id = aws_cloudfront_origin_access_control.frontend.id
   }
 
+  # domain_name は、ALB に送る Host と、TLS の SNI になる。ALB の証明書と Django の ALLOWED_HOSTS に合わせる
   origin {
     origin_id   = local.origin_id_api
     domain_name = var.api_origin_domain_name
 
-    custom_origin_config {
-      http_port              = 80
-      https_port             = 443
-      origin_protocol_policy = "https-only"
-      origin_ssl_protocols   = ["TLSv1.2"]
+    vpc_origin_config {
+      vpc_origin_id = aws_cloudfront_vpc_origin.api.id
     }
   }
 

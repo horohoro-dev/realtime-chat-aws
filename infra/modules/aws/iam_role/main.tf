@@ -200,6 +200,38 @@ resource "aws_iam_role_policy_attachment" "rds_monitoring" {
 }
 
 /************************************************************
+AWS Backupが、バックアップを取り、復旧ポイントから復元するためのIAMロール
+************************************************************/
+resource "aws_iam_role" "backup" {
+  count       = var.backup_enabled ? 1 : 0
+  name        = "rc-backup-${var.env}"
+  description = "Allows AWS Backup to create and restore backups."
+  assume_role_policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [
+      {
+        Action    = "sts:AssumeRole"
+        Effect    = "Allow"
+        Principal = { Service = "backup.amazonaws.com" }
+        Condition = {
+          StringEquals = { "aws:SourceAccount" = data.aws_caller_identity.current.account_id }
+        }
+      }
+    ]
+  })
+}
+
+resource "aws_iam_role_policy_attachment" "backup" {
+  for_each = var.backup_enabled ? {
+    backup   = "arn:aws:iam::aws:policy/service-role/AWSBackupServiceRolePolicyForBackup"
+    restores = "arn:aws:iam::aws:policy/service-role/AWSBackupServiceRolePolicyForRestores"
+  } : {}
+
+  role       = aws_iam_role.backup[0].name
+  policy_arn = each.value
+}
+
+/************************************************************
 EventBridge Schedulerが、決めた時刻にECSのタスク数を変え、RDSとEC2を止めて動かすためのIAMロール
 ************************************************************/
 resource "aws_iam_role" "scheduler" {
