@@ -1,0 +1,91 @@
+# ADR-0007 WebSocket を gunicorn と uvicorn で受け、配信に ElastiCache Serverless を時間外も動かしたまま使う
+
+- 状態：決定
+- 日付：2026-12-06
+
+## 背景
+
+[ADR-0001](0001-realtime-websocket-elasticache.md) で、チャットのリアルタイム通信を ECS の Django（Django Channels）の WebSocket で受け、タスクの間の配信に ElastiCache（Valkey）を使うと決めました。Step 5 で作る前に、次の点が決まっていませんでした。
+
+- WebSocket を受ける ASGI のサーバー
+- WebSocket のパスと認証
+- ElastiCache の形（ノードか Serverless か）と、夜間と休日の扱い（[構成の全体像](../design/architecture.md)の 4）
+- CloudFront と ALB のアイドルタイムアウトで接続が切れること（ADR-0001 の「確かめること」）
+
+前提は次のとおりです。
+
+- Django Channels の channel layer（タスクの間でメッセージを渡す仕組み）は、配信の途中のメッセージと、どの接続がどのルームにいるかを一時的に持つだけです。メッセージは RDS に保存します。channel layer を消しても、失うデータはありません。
+- stg と prd は日本時間の 12:00〜翌 3:00 だけ動かし、時間外は ECS のタスクを 0 にします（[構成の全体像](../design/architecture.md)の 4.1）。
+- ALB のアイドルタイムアウトは 60 秒（既定値）です。CloudFront は、WebSocket でデータが約 10 分流れないと接続を切るとされ、この値は変えられません（[AWS re:Post](https://repost.aws/questions/QU05nkjxdfRC2E67FGICmP3g/how-to-increase-cloudfront-websockets-idle-timeout)）。
+- タスクを止めるとき、ALB は 10 秒待って残った接続を切ります（`infra/modules/aws/alb` の `deregistration_delay`）。
+
+東京リージョンの ElastiCache の Valkey の料金は次のとおりです（AWS の価格表で 2026-12-06 に確かめた）。
+
+| 項目 | 料金 |
+|---|---|
+| ノード cache.t4g.micro | 1時間 0.02 USD（月 約 14.6 USD） |
+| Serverless のデータ | 1 GB 時 0.101 USD。最小 100 MB で数えるので、月 約 7.4 USD から |
+| Serverless の処理（ECPU） | 100 万あたり 0.0027 USD |
+
+## 決定
+
+### サーバー
+
+- バックエンドは、gunicorn のワーカーを uvicorn（`uvicorn-worker`）にして、ASGI で動かします。HTTP の API と WebSocket を同じプロセスで受けます。
+
+### WebSocket の入口と認証
+
+- パスは `/ws/rooms/<room_id>/` にします。CloudFront に `/ws/*` の経路を足し、API と同じ ALB に送ります。キャッシュせず、Host 以外のヘッダーと Cookie を ALB に渡します。
+- 認証は、HTTP の API と同じセッションの Cookie で行います（Django Channels の `AuthMiddlewareStack`）。Origin が `ALLOWED_HOSTS` のものでない接続は拒みます（`AllowedHostsOriginValidator`）。
+- ログインしていない接続と、ルームのメンバーでない接続は拒みます。
+
+### 接続を保つこと
+
+- 画面は 30 秒ごとに ping を送り、サーバーは pong を返します。ALB のアイドルタイムアウトは 60 秒のままにします。
+- 切れたら、画面がつなぎ直します。つなぎ直したら、切れていた間のメッセージを取りこぼさないように、メッセージの一覧を API で取り直します。タスクの入れ替えで接続が切れたときも同じです。
+
+### ElastiCache
+
+- stg と prd に、ElastiCache Serverless（Valkey）を1つずつ置きます。Serverless は複数の AZ に分けて置かれるので、prd にレプリカを足す設定は要りません。
+- 時間外も動かしたままにします。料金は stg と prd で月 約 15 USD の見込みです。
+- 通信は TLS で暗号化します（Serverless では必須）。受ける通信は、セキュリティグループで ECS のタスクからだけにします。
+- 接続先は、ECS のタスクに環境変数で渡します。
+
+### Serverless で動かなかったとき
+
+Serverless はクラスターモードでしか使えません。channels_redis の標準の channel layer（`RedisChannelLayer`）は複数のキーをまたぐ命令を使うので、クラスターモードでは拒まれるおそれがあります。そこで、stg に置いたときに最初に配信を試し、動かなければ次の順に変えます。
+
+1. channels_redis の Pub/Sub の channel layer（`RedisPubSubChannelLayer`）にする
+2. それでも動かなければ、ノード（cache.t4g.micro、クラスターモードなし）に変え、この ADR を置き換える
+
+## 検討した案
+
+### ElastiCache の形と時間外の扱い
+
+| 案 | 月の料金（stg と prd） | 良い点 | 気になる点 |
+|---|---|---|---|
+| Serverless を動かしたまま（採用） | 約 15 USD | 仕組みを足さない。prd の AZ の障害にも備わる | channels_redis がクラスターモードで動くかを試す必要がある |
+| Serverless を時間外は消す | 約 9.2 USD | 料金が一番安い | 止める機能がないので、消して作り直す仕組み（EventBridge Scheduler と Lambda など）が要る。作り直すと接続先の名前が変わるので、タスクの起動の前に接続先を書き換える必要がある。安くなるのは月 約 5.6 USD |
+| ノードを動かしたまま | 約 44 USD（stg 1台、prd はレプリカと2台） | channels_redis がそのまま動く | 料金が Serverless の約3倍 |
+| ノードを時間外は消す | 約 27 USD | channels_redis がそのまま動く | 消して作り直す仕組みが要り、作り直しに5〜10分かかる。それでも Serverless を動かしたままより高い |
+
+### ASGI のサーバー
+
+| 案 | 良い点 | 気になる点 |
+|---|---|---|
+| gunicorn ＋ uvicorn のワーカー（採用） | 今の gunicorn の起動とワーカーの管理を残せる。WebSocket で使われた例が多い | 依存が1つ増える |
+| daphne | Django Channels の公式のサーバー | gunicorn の設定を作り直す |
+| gunicorn の ASGI の対応 | 依存が増えない | 対応が新しく、Django Channels で使われた例が少ない |
+
+### 接続を保つ方法
+
+| 案 | 良い点 | 気になる点 |
+|---|---|---|
+| 30 秒ごとの ping（採用） | ALB と CloudFront のどちらのタイムアウトにもかからない。切れたことに早く気づける | 接続ごとに小さな通信が増える |
+| ALB のアイドルタイムアウトを延ばす | 画面の作りが簡単 | CloudFront の約 10 分の制限は残る。切れたことに気づくのが遅い |
+
+## 結果
+
+- 良くなること：channel layer の料金が月 約 15 USD で済み、時間外の止め方を作らなくて済みます。prd の ElastiCache は、AZ の障害にも備わります。
+- 増えること：stg に置いたときに、channels_redis が Serverless で動くかを試す作業。動かなければ、channel layer かノードへの切り替え。
+- 確かめること：タスクの入れ替えで接続が切れたあと、画面がつなぎ直してメッセージを取りこぼさないこと。
