@@ -1,7 +1,3 @@
-locals {
-  elasticache_enabled = var.app_enabled && var.elasticache_enabled
-}
-
 /************************************************************
 NATインスタンスのSG
 ************************************************************/
@@ -115,7 +111,7 @@ resource "aws_vpc_security_group_egress_rule" "api_to_rds" {
 
 # ElastiCache Serverless の接続先のポート。6380 の読み取り用の接続先は使わない
 resource "aws_vpc_security_group_egress_rule" "api_to_elasticache" {
-  count                        = local.elasticache_enabled ? 1 : 0
+  count                        = var.elasticache_enabled ? 1 : 0
   security_group_id            = aws_security_group.api[0].id
   description                  = "Valkey to ElastiCache"
   referenced_security_group_id = aws_security_group.elasticache[0].id
@@ -201,7 +197,7 @@ ElastiCacheのSG
 ************************************************************/
 # ElastiCache から外へは接続しないので、送信の許可はない
 resource "aws_security_group" "elasticache" {
-  count       = local.elasticache_enabled ? 1 : 0
+  count       = var.elasticache_enabled ? 1 : 0
   name        = "rc-elasticache-${var.env}"
   description = "ElastiCache Serverless for the channel layer"
   vpc_id      = var.vpc_id
@@ -212,7 +208,7 @@ resource "aws_security_group" "elasticache" {
 }
 
 resource "aws_vpc_security_group_ingress_rule" "elasticache_from_api" {
-  count                        = local.elasticache_enabled ? 1 : 0
+  count                        = var.elasticache_enabled ? 1 : 0
   security_group_id            = aws_security_group.elasticache[0].id
   description                  = "Valkey from API ECS tasks"
   referenced_security_group_id = aws_security_group.api[0].id
