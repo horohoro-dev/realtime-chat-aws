@@ -9,6 +9,40 @@ module "iam_role" {
   hcp_organization = local.hcp_organization
   hcp_project      = local.hcp_project
   hcp_workspace    = local.hcp_workspace
+  # aws_cognito_user_pool_client が作る値を secret_string で書くので、plan の refresh で読む
+  hcp_plan_readable_secret_arns = [module.secrets_manager.arn_cognito_client_secret]
+  ecs = {
+    ecr_repository_arns          = [module.ecr.arn_backend]
+    api_task_secret_arns         = [module.secrets_manager.arn_django_secret_key, module.secrets_manager.arn_cognito_client_secret]
+    api_log_group_arns           = [module.cloudwatch_log_group.arn_ecs_api]
+    db_migrator_task_secret_arns = [module.rds.master_user_secret_arn, module.secrets_manager.arn_django_secret_key]
+    db_migrator_log_group_arns   = [module.cloudwatch_log_group.arn_ecs_db_migrator]
+    api_db_users                 = [{ resource_id = module.rds.resource_id, username = local.rds.app_username }]
+  }
+  github_deploy = {
+    repository                        = local.github_repository
+    owner_id                          = local.github_owner_id
+    repository_id                     = local.github_repository_id
+    environment                       = local.deploy_environment
+    ecr_repository_arn                = module.ecr.arn_backend
+    image_tag_parameter_name          = local.image_tag_parameter_name_backend
+    verified_image_tag_parameter_name = local.verified_image_tag_parameter_name_backend
+    ecspresso_parameter_prefix        = module.parameter_store.ecspresso_prefix
+    rds_instance_arn                  = module.rds.arn
+    ecs_cluster_arn                   = module.ecs.cluster_arn
+    ecs_cluster_name                  = module.ecs.cluster_name
+    ecs_service_names                 = [local.ecs.service_name_api]
+    ecs_run_task_families             = [local.ecs.task_family_db_migrator, local.ecs.task_family_api]
+    log_group_arns                    = [module.cloudwatch_log_group.arn_ecs_db_migrator, module.cloudwatch_log_group.arn_ecs_api]
+    frontend_bucket_arn               = module.s3.arn_frontend
+    cloudfront_distribution_arn       = module.cloudfront.distribution_arn
+    frontend_parameter_prefix         = module.parameter_store.frontend_prefix
+  }
+  scheduler = {
+    ecs_service_arns  = ["${replace(module.ecs.cluster_arn, ":cluster/", ":service/")}/${local.ecs.service_name_api}"]
+    rds_instance_arns = [module.rds.arn]
+    ec2_instance_arns = [module.ec2.nat_1a_arn, module.ec2.nat_1c_arn]
+  }
 }
 
 module "subnet" {
@@ -53,6 +87,34 @@ module "route53" {
         "ns-969.awsdns-57.net",
       ]
     }
+    alb = {
+      name = local.alb_host
+      type = "A"
+      alias = {
+        name                   = module.alb.dns_name
+        zone_id                = module.alb.zone_id
+        evaluate_target_health = true
+      }
+    }
+    # 画面と API。CloudFront のエイリアスでは、ヘルスチェックの評価を使えない
+    app = {
+      name = local.app_host
+      type = "A"
+      alias = {
+        name                   = module.cloudfront.domain_name
+        zone_id                = module.cloudfront.hosted_zone_id
+        evaluate_target_health = false
+      }
+    }
+    app_ipv6 = {
+      name = local.app_host
+      type = "AAAA"
+      alias = {
+        name                   = module.cloudfront.domain_name
+        zone_id                = module.cloudfront.hosted_zone_id
+        evaluate_target_health = false
+      }
+    }
   }
 }
 
@@ -76,6 +138,7 @@ module "security_group" {
   env                        = local.env
   vpc_id                     = module.vpc.realtime_chat_id
   private_subnet_cidr_blocks = local.private_subnet_cidr_blocks
+  app_enabled                = true
 }
 
 module "ec2" {
@@ -91,5 +154,135 @@ module "ec2" {
     subnet_id            = module.subnet.id_public_1c
     iam_instance_profile = module.iam_role.instance_profile_rc_nat
     security_group_id    = module.security_group.nat_id
+  }
+}
+
+module "rds" {
+  source                                = "../modules/aws/rds"
+  env                                   = local.env
+  subnet_ids                            = values(local.private_subnet_ids)
+  security_group_ids                    = [module.security_group.rds_id]
+  instance_class                        = local.rds.instance_class
+  multi_az                              = local.rds.multi_az
+  allocated_storage                     = local.rds.allocated_storage
+  max_allocated_storage                 = local.rds.max_allocated_storage
+  backup_retention_period               = local.rds.backup_retention_period
+  backup_window                         = local.rds.backup_window
+  maintenance_window                    = local.rds.maintenance_window
+  performance_insights_retention_period = local.rds.performance_insights_retention_period
+  monitoring_interval                   = local.rds.monitoring_interval
+  monitoring_role_arn                   = module.iam_role.role_arn_rds_monitoring
+  deletion_protection                   = local.rds.deletion_protection
+}
+
+module "ecr" {
+  source                    = "../modules/aws/ecr"
+  env                       = local.env
+  keep_image_count          = local.ecr.keep_image_count
+  keep_deployed_image_count = local.ecr.keep_deployed_image_count
+}
+
+module "alb" {
+  source             = "../modules/aws/alb"
+  env                = local.env
+  vpc_id             = module.vpc.realtime_chat_id
+  public_subnet_ids  = values(local.public_subnet_ids)
+  security_group_ids = [module.security_group.alb_id]
+  certificate_arn    = module.acm_ap_northeast_1.arn
+}
+
+module "s3" {
+  source                               = "../modules/aws/s3"
+  env                                  = local.env
+  frontend_cloudfront_distribution_arn = module.cloudfront.distribution_arn
+}
+
+# 画面（S3）と /api/*（ALB）を、app_host の1つのドメインで配信する
+module "cloudfront" {
+  source                               = "../modules/aws/cloudfront"
+  env                                  = local.env
+  domain_name                          = local.app_host
+  certificate_arn                      = module.acm_us_east_1.arn
+  frontend_bucket_regional_domain_name = module.s3.bucket_regional_domain_name_frontend
+  api_origin_domain_name               = local.alb_host
+}
+
+module "ecs" {
+  source             = "../modules/aws/ecs"
+  env                = local.env
+  container_insights = local.ecs.container_insights
+}
+
+# 時間外に、API のタスク、RDS、NAT インスタンスを止める。
+# ECS のサービスは ecspresso が作るので、Terraform の plan はスケジュールが変えたタスク数を戻さない
+module "eventbridge_scheduler" {
+  source   = "../modules/aws/eventbridge_scheduler"
+  env      = local.env
+  role_arn = module.iam_role.role_arn_scheduler
+  timezone = local.scheduler.timezone
+  cron     = local.scheduler.cron
+  ecs = {
+    cluster_name  = module.ecs.cluster_name
+    service_names = [local.ecs.service_name_api]
+    desired_count = local.scheduler.ecs_desired_count
+  }
+  rds_instance_identifiers = [module.rds.identifier]
+  ec2_instance_ids         = [module.ec2.nat_1a_id, module.ec2.nat_1c_id]
+}
+
+module "cloudwatch_log_group" {
+  source                = "../modules/aws/cloudwatch_log_group"
+  env                   = local.env
+  ecs_retention_in_days = local.ecs.log_retention_in_days
+}
+
+# マネージドログインのカスタムドメインは、親のドメイン（app_host）の A レコードができてから作る
+module "cognito" {
+  source          = "../modules/aws/cognito"
+  env             = local.env
+  domain_name     = local.auth_host
+  certificate_arn = module.acm_us_east_1.arn
+  zone_id         = module.route53.zone_id_realtime_chat
+  # パスは backend/apps/accounts/urls.py と合わせる
+  callback_urls       = ["https://${local.app_host}/api/login/callback/"]
+  logout_urls         = ["https://${local.app_host}/"]
+  deletion_protection = true
+
+  depends_on = [module.route53]
+}
+
+module "secrets_manager" {
+  source                = "../modules/aws/secrets_manager"
+  env                   = local.env
+  cognito_client_secret = module.cognito.client_secret_backend
+}
+
+module "parameter_store" {
+  source = "../modules/aws/parameter_store"
+  env    = local.env
+  ecspresso = {
+    "ecr-repository-url-backend"          = module.ecr.repository_url_backend
+    "private-subnet-id-1a"                = module.subnet.id_private_1a
+    "private-subnet-id-1c"                = module.subnet.id_private_1c
+    "sg-id-api"                           = module.security_group.api_id
+    "sg-id-db-migrator"                   = module.security_group.db_migrator_id
+    "tg-arn-api"                          = module.alb.target_group_arn_api
+    "task-execution-role-arn-api"         = module.iam_role.role_arn_ecs_task_execution
+    "task-execution-role-arn-db-migrator" = module.iam_role.role_arn_ecs_task_execution_db_migrator
+    "task-role-arn-api"                   = module.iam_role.role_arn_ecs_task_api
+    "db-host"                             = module.rds.address
+    "db-port"                             = tostring(module.rds.port)
+    "db-name"                             = module.rds.db_name
+    "db-app-user"                         = local.rds.app_username
+    "db-master-user-secret-arn"           = module.rds.master_user_secret_arn
+    "django-secret-key-secret-arn"        = module.secrets_manager.arn_django_secret_key
+    "cognito-issuer"                      = module.cognito.issuer
+    "cognito-domain-url"                  = module.cognito.domain_url
+    "cognito-client-id"                   = module.cognito.client_id_backend
+    "cognito-client-secret-arn"           = module.secrets_manager.arn_cognito_client_secret
+  }
+  frontend = {
+    "bucket-name"                = module.s3.bucket_frontend
+    "cloudfront-distribution-id" = module.cloudfront.distribution_id
   }
 }

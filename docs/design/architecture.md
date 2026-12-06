@@ -86,10 +86,11 @@ Route 53 → CloudFront ＋ WAF
 
 ### 3.6 マルチ AZ とバックアップ
 
+方針（決定）：prd の RDS は、マルチ AZ 配置（インスタンス、待機は1台）を常に有効にします。stg はシングル AZ です。マルチ AZ DB クラスターを選ばなかった理由は [ADR-0004](../adr/0004-prd-rds-multi-az-instance.md) にあります。Step 8 で、AWS FIS かフェイルオーバーを伴う再起動で切り替えを起こし、切り替わるまでの時間とアプリへの影響を測ります。
+
 方針（未決定）：
 
 - ECS のタスクと NAT インスタンスは、prd では2つの AZ に置きます。
-- prd の RDS はマルチ AZ にします。AWS FIS でフェイルオーバーを起こし、切り替わるまでの時間とアプリへの影響を測ります。
 - ElastiCache は配信だけに使い、データを保存しません。prd は別の AZ にレプリカを置き、ノードの障害のときに自動で切り替えます。
 - AWS Backup で RDS と S3 のバックアップを取ります。復元を実際に試し、手順を Runbook に書きます。
 
@@ -185,6 +186,8 @@ Route 53 → CloudFront ＋ WAF
 
 方針（決定）：Terraform の plan と apply は、GitHub Actions ではなく HCP Terraform の VCS 連携で動かします。develop 向けの PR で stg の plan、develop へのマージで stg の plan、承認、apply を動かします。main 向けの PR で prd の plan、main へのマージで prd の plan、承認、apply を動かします。ワークスペースの設定と認証は [Terraform の CI/CD](cicd/terraform.md) に、この形を選んだ理由は [ADR-0003](../adr/0003-terraform-hcp-terraform.md) にあります。
 
+方針（決定）：アプリは、develop への push で stg に自動でデプロイし、main への push で prd に承認付きでデプロイします。prd のデプロイは、GitHub の Environment `prd` の承認の後に動き、stg で DB への接続を確かめたイメージを、同じダイジェストのまま prd の ECR に写して使います。main からイメージを作り直しません。詳しくは [アプリのデプロイ](cicd/app-deploy.md) の「8. prd へのデプロイ」にあります。
+
 ### 3.12 SLO と障害の試験
 
 方針（未決定）：
@@ -202,9 +205,14 @@ Route 53 → CloudFront ＋ WAF
 - RDS は止めてから7日たつと自動で起動します。毎日起動するので、この上限にはかかりません。
 - ElastiCache はノードを止める機能がない見込みです（要確認）。動かしたままにするか、ElastiCache Serverless にするか、時間外は削除するかを Step 5 で決めます。
 
-### 4.1 stg を動かす時間帯と止め方
+### 4.1 動かす時間帯と止め方
 
-方針（決定）：stg は、日本時間の毎日 12:00〜翌 3:00 だけ動かします。土日と祝日も同じです。prd を止めるかは Step 4 で決めます。
+方針（決定）：stg と prd は、決めた時間帯だけ動かします。土日と祝日も同じです。
+
+- stg：日本時間の毎日 12:00〜翌 3:00
+- prd：日本時間の毎日 9:00〜24:00。見に来る人が日中に開くことが多いので、stg より早く動かします
+
+stg：
 
 | 時刻（Asia/Tokyo） | 曜日 | 操作 |
 |---|---|---|
@@ -212,17 +220,27 @@ Route 53 → CloudFront ＋ WAF
 | 11:30 | 毎日 | RDS と NAT インスタンスを起動する |
 | 12:00 | 毎日 | API のサービスのタスク数を 1 に戻す |
 
-- 時間外に手で起動しても、次の 3:00 に止まります。
-- RDS は止まっている間はバックアップをせず、バックアップ中は止められません。RDS のバックアップ（1:00〜1:30）とメンテナンス（月曜 2:00〜2:30）は、動いている時間帯に置きます。
+prd：
+
+| 時刻（Asia/Tokyo） | 曜日 | 操作 |
+|---|---|---|
+| 0:00 | 毎日 | API のサービスのタスク数を 0 にし、RDS と NAT インスタンス（1a と 1c）を止める |
+| 8:30 | 毎日 | RDS と NAT インスタンスを起動する |
+| 9:00 | 毎日 | API のサービスのタスク数を 2 に戻す（1a と 1c に1つずつ） |
+
+- 時間外に手で起動しても、次の止める時刻（stg は 3:00、prd は 0:00）に止まります。終日動かしたいときは、スケジュールを無効にします。
+- RDS は止まっている間はバックアップをせず、バックアップ中は止められません。RDS のバックアップとメンテナンスは、動いている時間帯に置きます。stg はバックアップが 1:00〜1:30、メンテナンスが月曜 2:00〜2:30、prd はバックアップが 22:00〜22:30、メンテナンスが月曜 23:00〜23:30 です。
+- prd の RDS はマルチ AZ 配置でも止められます。起動した後に、主と待機の AZ が入れ替わることがあります。
 - RDS の起動には数分から10分ほどかかります。API のタスクは、NAT を通ってイメージとシークレットを取り、RDS に接続するので、30分空けてから起動します。
-- スケジュールは `infra/modules/aws/eventbridge_scheduler` にあり、AWS の API を直接呼ぶユニバーサルターゲット（`ecs:updateService`、`rds:stopDBInstance` など）を使います。時刻は `infra/stg/variables.tf` の `scheduler` で変えます。
-- スケジュールの実行ロール（`rc-scheduler-stg`）が許すのは、stg の API のサービスのタスク数の変更と、stg の RDS と NAT インスタンスの停止と起動だけです。
+- スケジュールは `infra/modules/aws/eventbridge_scheduler` にあり、AWS の API を直接呼ぶユニバーサルターゲット（`ecs:updateService`、`rds:stopDBInstance` など）を使います。時刻は `infra/<環境>/variables.tf` の `scheduler` で変えます。
+- スケジュールの実行ロール（`rc-scheduler-<環境>`）が許すのは、その環境の API のサービスのタスク数の変更と、その環境の RDS と NAT インスタンスの停止と起動だけです。
 - ECS のサービスは ecspresso が作り、Terraform では扱いません。RDS と EC2 は、止まっているか動いているかを Terraform の設定に持ちません。このため、Terraform の plan は、スケジュールが変えたタスク数や止めたインスタンスを戻そうとしません。
-- 時間外に使うときと、早めに止めるときは、手元から `make aws-up ENV=stg` と `make aws-down ENV=stg` で起動と停止をします（`scripts/aws_cost_cutter/README.md`）。
+- 時間外に使うときと、早めに止めるときは、手元から `make aws-up ENV=<環境>` と `make aws-down ENV=<環境>` で起動と停止をします（`scripts/aws_cost_cutter/README.md`）。
 
 メンテナンスのページ：
 
-- `frontend/public/maintenance.html` を、画面のデプロイで S3 のバケットの直下に置きます。
+- `frontend/maintenance.html` を、画面のデプロイで S3 のバケットの直下に置きます。
+- ページに出す時間帯は、ビルドのときに環境変数 `VITE_SERVICE_HOURS` で入れます。値はデプロイのワークフロー（deploy-stg など）が環境ごとに渡すので、ほかの環境の URL や時間帯はページに入りません。渡さないビルドでは、時刻の代わりに「決めた時間帯」と出します。
 - API のタスクが 0 のとき、ALB は 503 を返します。CloudFront は、オリジンが 502、503、504 を返したとき、このページを 503 で返します（カスタムエラーレスポンス）。エラーの応答は10秒だけキャッシュするので、起動した後すぐに戻ります。
 - 画面（`index.html` と assets）は S3 から返るので、止めている間も開けます。画面の API のクライアントは、502、503、504 で HTML が返ったら、メンテナンスのページへ移ります。
 

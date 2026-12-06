@@ -29,7 +29,7 @@
 # 4. 配置し終えた commit を Parameter Store（/realtime-chat/stg/frontend/deployed-commit）に書く。
 #    1の前には配置中を表す値を書き、途中で止まったら次の run が必ず配置する
 #
-# push で動いたときは、4で書いた commit から frontend/ が変わっていなければ、ビルドと1〜4を省く
+# push で動いたときは、4で書いた commit から frontend/ とこのワークフロー（ビルドに渡す VITE_SERVICE_HOURS）が変わっていなければ、ビルドと1〜4を省く
 #
 # AWS には GitHub Actions の OIDC で、ロール github-deploy-stg を引き受けて入る。
 # ロールの ARN は、リポジトリの Secrets の AWS_DEPLOY_ROLE_ARN_STG に置く（値は infra/stg の output role_arn_github_deploy）。
@@ -361,11 +361,11 @@ jobs:
             echo "前の配置が途中で止まったので、配置します"
           elif ! git rev-parse --verify --quiet "${deployed}^{commit}" > /dev/null; then
             echo "前に配置した commit $deployed が見つからないので、配置します"
-          elif git diff --quiet "$deployed" HEAD -- frontend; then
-            echo "$deployed から frontend/ が変わっていないので、配置を省きます"
+          elif git diff --quiet "$deployed" HEAD -- frontend .github/workflows/deploy-stg.yml; then
+            echo "$deployed から frontend/ と .github/workflows/deploy-stg.yml が変わっていないので、配置を省きます"
             deploy=false
           else
-            echo "$deployed から frontend/ が変わったので、配置します"
+            echo "$deployed から frontend/ か .github/workflows/deploy-stg.yml が変わったので、配置します"
           fi
           echo "deploy=$deploy" >> "$GITHUB_OUTPUT"
 
@@ -394,6 +394,9 @@ jobs:
       - run: pnpm install --frozen-lockfile
       # 型検査（tsc --noEmit）の後に vite build で dist/ を作る
       - run: pnpm run build
+        env:
+          # maintenance.html に出す時間帯。infra/stg/variables.tf の scheduler.cron と合わせる
+          VITE_SERVICE_HOURS: 毎日 12:00〜翌 3:00
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: frontend-dist

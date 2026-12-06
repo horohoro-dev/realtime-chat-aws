@@ -15,6 +15,64 @@ locals {
   # 1c の NAT インスタンスの AMI。1a から作った AMI で、NAT の設定（IP 転送、iptables）を含む
   nat_1c_ami_id = "ami-0fcea072e58e324c4"
 
+  # GitHub Actions のデプロイ（.github/workflows/deploy-prd.yml）は、この GitHub の Environment を付けたジョブで動く。
+  # Environment の保護のルールで、人の承認と、main ブランチだけからのデプロイを決める
+  github_repository = "horohoro-dev/realtime-chat-aws"
+  # GitHub の API（GET /repos/<owner>/<name>）の owner.id と id
+  github_owner_id      = 246857510
+  github_repository_id = 1471770363
+  deploy_environment   = "prd"
+  # .github/workflows/deploy-prd.yml の IMAGE_TAG_PARAMETER、VERIFIED_IMAGE_TAG_PARAMETER と同じ名前
+  image_tag_parameter_name_backend          = "/realtime-chat/${local.env}/backend/image-tag"
+  verified_image_tag_parameter_name_backend = "/realtime-chat/${local.env}/backend/verified-image-tag"
+
+  ecr = {
+    # すべてのイメージを新しいほうから数えて残す数。デプロイしたイメージもこの数に入る
+    keep_image_count = 5
+    # デプロイが成功したイメージ（deployed- のタグ）を残す数
+    keep_deployed_image_count = 5
+  }
+
+  ecs = {
+    # 名前は backend/ecspresso/ の定義と合わせる
+    service_name_api        = "rc-api-${local.env}"
+    task_family_api         = "rc-api-${local.env}"
+    task_family_db_migrator = "rc-db-migrator-${local.env}"
+    container_insights      = "disabled"
+    log_retention_in_days   = 90
+  }
+
+  rds = {
+    instance_class = "db.t4g.micro"
+    # 待機を別の AZ に置く（docs/adr/0004-prd-rds-multi-az-instance.md）
+    multi_az              = true
+    allocated_storage     = 20
+    max_allocated_storage = 100
+    # 時間帯は UTC。日本時間の毎日 22:00〜22:30 にバックアップ、月曜 23:00〜23:30 にメンテナンス。
+    # RDS は止まっている間はバックアップをせず、バックアップ中は止められないので、
+    # scheduler.cron.stop（0:00）より前の、動いている時間帯に置く
+    backup_retention_period               = 7
+    backup_window                         = "13:00-13:30"
+    maintenance_window                    = "mon:14:00-mon:14:30"
+    performance_insights_retention_period = 7
+    monitoring_interval                   = 60
+    deletion_protection                   = true
+    # API が IAM 認証で接続する DB の利用者。マイグレーションのタスク（grant_app_db_user）が作る
+    app_username = "rc_app"
+  }
+
+  # 日本時間の毎日 9:00〜24:00 だけ動かす。変えたときは、prd に画面を配置するワークフローが渡す VITE_SERVICE_HOURS（メンテナンスのページに出す時間帯）も変える
+  scheduler = {
+    timezone = "Asia/Tokyo"
+    cron = {
+      stop      = "cron(0 0 * * ? *)"
+      start     = "cron(30 8 * * ? *)"
+      start_ecs = "cron(0 9 * * ? *)"
+    }
+    # API のタスクを 1a と 1c に1つずつ置く。ecspresso の prd の API のサービスの定義の desiredCount と合わせる
+    ecs_desired_count = 2
+  }
+
   public_subnet_ids = {
     "1a" = module.subnet.id_public_1a
     "1c" = module.subnet.id_public_1c

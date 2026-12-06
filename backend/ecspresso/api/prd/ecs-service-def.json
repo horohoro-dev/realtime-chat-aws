@@ -1,0 +1,53 @@
+{
+  "capacityProviderStrategy": [
+    {
+      "base": 0,
+      "capacityProvider": "FARGATE",
+      "weight": 1
+    }
+  ],
+  "deploymentConfiguration": {
+    "deploymentCircuitBreaker": {
+      "enable": true,
+      "rollback": true
+    },
+    "maximumPercent": 200,
+    "minimumHealthyPercent": 100
+  },
+  "deploymentController": {
+    "type": "ECS"
+  },
+  "desiredCount": 2,
+  "enableECSManagedTags": true,
+  "enableExecuteCommand": true,
+  "healthCheckGracePeriodSeconds": 60,
+  "loadBalancers": [
+    {
+      "containerName": "app",
+      "containerPort": 8000,
+      "targetGroupArn": "{{ ssm `/realtime-chat/prd/ecspresso/tg-arn-api` }}"
+    }
+  ],
+  "networkConfiguration": {
+    "awsvpcConfiguration": {
+      "assignPublicIp": "DISABLED",
+      "securityGroups": [
+        "{{ ssm `/realtime-chat/prd/ecspresso/sg-id-api` }}"
+      ],
+      "subnets": [
+        "{{ ssm `/realtime-chat/prd/ecspresso/private-subnet-id-1a` }}",
+        "{{ ssm `/realtime-chat/prd/ecspresso/private-subnet-id-1c` }}"
+      ]
+    }
+  },
+  "platformFamily": "Linux",
+  "platformVersion": "LATEST",
+  "propagateTags": "SERVICE",
+  "schedulingStrategy": "REPLICA",
+  "tags": [
+    {
+      "key": "Env",
+      "value": "prd"
+    }
+  ]
+}

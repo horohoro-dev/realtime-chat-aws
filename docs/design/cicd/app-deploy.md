@@ -2,7 +2,7 @@
 
 作成日：2026-12-05
 
-バックエンド（Django）を ECS に、フロントエンドを S3 と CloudFront にデプロイする仕組みです。フロントエンドは「7. フロントエンドのデプロイ」にあります。Terraform の plan と apply は [Terraform の CI/CD](terraform.md) にあります。
+バックエンド（Django）を ECS に、フロントエンドを S3 と CloudFront にデプロイする仕組みです。フロントエンドは「7. フロントエンドのデプロイ」に、prd へのデプロイは「8. prd へのデプロイ」にあります。Terraform の plan と apply は [Terraform の CI/CD](terraform.md) にあります。
 
 ## 1. Terraform と ecspresso の分担
 
@@ -57,6 +57,8 @@ ecspresso の定義は、デプロイするイメージを作るアプリのフ�
 |---|---|---|
 | `backend/ecspresso/api/stg/` | `ecspresso deploy` | API のサービス `rc-api-stg`。stg は FARGATE_SPOT、タスク数 1、ECS Exec を有効にする。FARGATE_SPOT はタスクを止める2分前に SIGTERM を送るので、コンテナの `stopTimeout` を上限の120秒にして、処理中のリクエストを終える時間を取る |
 | `backend/ecspresso/db-migrator/stg/` | `ecspresso run` | タスク定義 `rc-db-migrator-stg`。`python manage.py migrate` と `python manage.py grant_app_db_user` を1回だけのタスクとして動かす。中断されないよう FARGATE で動かす |
+| `backend/ecspresso/api/prd/` | `ecspresso deploy` | API のサービス `rc-api-prd`。stg との違いは、FARGATE（Spot を使わない）、タスク数 2、ホスト名（`horohoro-dev-rc.com`）、Parameter Store のパス（`/realtime-chat/prd/`）。Fargate のサービスは、タスクを AZ に散らして置くので、2つのタスクは 1a と 1c のプライベートサブネットに分かれる |
+| `backend/ecspresso/db-migrator/prd/` | `ecspresso run` | タスク定義 `rc-db-migrator-prd`。stg と同じ形で、値を `/realtime-chat/prd/` から読む |
 
 どちらも同じイメージを使います。Django の `SECRET_KEY` は、Terraform が作った Secrets Manager のシークレットから入れます。
 
@@ -147,7 +149,7 @@ push で動いたときは、サービスが今動かしているイメージの
 
 | 項目 | 内容 |
 |---|---|
-| 引き受けられるジョブ | `repo:horohoro-dev@<オーナーの ID>/realtime-chat-aws@<リポジトリの ID>:ref:refs/heads/develop`（完全一致）。GitHub の OIDC のトークンの `sub` には、名前のあとに数字の ID が付く。ID は `infra/stg/variables.tf` の locals に書く。ジョブに `environment` を付けると `sub` の形が変わり、引き受けられなくなる |
+| 引き受けられるジョブ | stg：`repo:horohoro-dev@<オーナーの ID>/realtime-chat-aws@<リポジトリの ID>:ref:refs/heads/develop`（完全一致）。GitHub の OIDC のトークンの `sub` には、名前のあとに数字の ID が付く。ID は `infra/<env>/variables.tf` の locals に書く。ジョブに `environment` を付けると `sub` の形が変わり、引き受けられなくなる。prd は「8. prd へのデプロイ」 |
 | ECR | ログインと、バックエンドのリポジトリへの push、デプロイしたイメージへのタグの追加 |
 | RDS | stg の DB インスタンスの状態の読み取り（手順0） |
 | Parameter Store | イメージのタグ（`image-tag`、`verified-image-tag`）の読み書きと、`/realtime-chat/<env>/ecspresso/*` の読み取り |
@@ -222,7 +224,7 @@ ecspresso exec --config backend/ecspresso/api/stg/ecspresso.yml --command "pytho
 
 依存のパッケージ（pnpm install で入るコード）は、ロールの認証情報があるジョブでは動きません。乗っ取られたパッケージがビルドに入っても、デプロイ用のロールの権限は使えません。ただし、そのパッケージが作った画面のファイルは S3 に置かれます。
 
-1. Parameter Store の `/realtime-chat/stg/frontend/deployed-commit` から、前に配置し終えた commit を読み、今の commit との `frontend/` の差分を見る。差分がなければ、2〜10を省いて終わる。手で動かしたとき、値がないとき、値が `deploying` のとき、その commit が見つからないときは、配置する
+1. Parameter Store の `/realtime-chat/stg/frontend/deployed-commit` から、前に配置し終えた commit を読み、今の commit との `frontend/` とワークフローのファイルの差分を見る。ワークフローは、ビルドに渡すメンテナンスのページの時間帯（`VITE_SERVICE_HOURS`）を持つ。差分がなければ、2〜10を省いて終わる。手で動かしたとき、値がないとき、値が `deploying` のとき、その commit が見つからないときは、配置する
 2. `pnpm run build`（型検査と vite build）で `frontend/dist/` を作る
 3. Parameter Store の `/realtime-chat/stg/frontend/bucket-name` と `cloudfront-distribution-id` から、配置先を読む
 4. `deployed-commit` に `deploying` を書く
@@ -240,3 +242,90 @@ ecspresso exec --config backend/ecspresso/api/stg/ecspresso.yml --command "pytho
 - 5〜9の途中で止まると、S3 は新しい版になりかけで、`deployed-commit` は `deploying` のままです。次の run は、`frontend/` の差分がなくても配置します。`deploying` を書かずに前の commit を残すと、`frontend/` を前の commit と同じ中身に戻した push で、差分なしとして配置を省き、S3 に途中の版が残ります。
 - 最初は、Terraform の apply でバケット、ディストリビューション、Parameter Store の値、ロールの権限を作ってから、Actions の画面で deploy-stg を develop で動かします（Run workflow）。apply の前にマージのときに動いた run は、Parameter Store の値がないので失敗します。
 - 画面の型検査、lint、テストは PR の CI（ci.yml の `frontend`）で通しているので、デプロイではビルドだけをします。
+
+## 8. prd へのデプロイ
+
+main への push で `.github/workflows/deploy-prd.yml` が動きます。対象は `backend/`、`frontend/`、このワークフローが変わったときです。Actions の画面から main で手で動かすこともできます（Run workflow）。
+
+prd には、stg で DB への接続を確かめたイメージを、同じダイジェストのまま出します。main からイメージを作り直しません。stg で動作を確かめたものと同じものを本番に出すためです。
+
+### 承認
+
+AWS に触れる手順は、GitHub の Environment `prd` を付けた1つのジョブ（`deploy`）にまとめます。Environment の保護のルールで人が承認するまで、このジョブは始まらず、AWS のロールも引き受けません。承認は run ごとに1回です。
+
+| ジョブ | 承認 | AWS のロール | すること |
+|---|---|---|---|
+| `frontend-build` | 待たない | 引き受けない | 画面をビルドし、`dist/` を成果物として渡す。メンテナンスのページの時間帯 `VITE_SERVICE_HOURS` は「毎日 9:00〜24:00」 |
+| `deploy` | 待つ | stg の `github-image-source-stg`、prd の `github-deploy-prd` の順 | 下の流れ |
+
+Environment `prd` は、GitHub のリポジトリの Settings の Environments で作ります。
+
+| 設定 | 値 |
+|---|---|
+| Required reviewers | 承認する人 |
+| Deployment branches and tags | `main` だけ |
+| Environment secrets | `AWS_IMAGE_SOURCE_ROLE_ARN_STG`（infra/stg の output `role_arn_github_image_source`）、`AWS_DEPLOY_ROLE_ARN_PRD`（infra/prd の output `role_arn_github_deploy`） |
+
+ロールの ARN を Environment の Secrets に置くと、承認された `deploy` のジョブだけが読めます。
+
+### 流れ
+
+0. stg のロールで、stg の `/realtime-chat/stg/backend/verified-image-tag` を読む。値は deploy-stg が DB への接続を確かめた後に書く、commit の SHA の先頭12文字。次をすべて満たせば、そのイメージを使う
+   - タグの commit が、main の今の commit に含まれる（`git merge-base --is-ancestor`）
+   - タグの commit から main の今の commit までに、イメージに入るファイル（Dockerfile が COPY するもの）が変わっていない
+   - stg の ECR で、タグ `<タグ>` と `deployed-<タグ>` が同じダイジェストを指す。`deployed-<タグ>` は、deploy-stg が DB への接続を確かめた後にだけ付く。verified-image-tag はタグの名前しか持たないので、確かめたイメージが ECR から消えた後に同じタグで別のイメージが push されても、確かめていないイメージを写さないようにする。写すときは、タグではなくこのダイジェストで指す
+1. prd のロールに切り替え、サービスが動かしているイメージのタグの commit から、動かす手順を決める（deploy-stg の「変更がない手順を省くとき」と同じ。比べるファイルは `backend/ecspresso/*/prd/`）。デプロイするのに手順0の条件を満たさないときは、何も変えずに失敗で終える
+2. prd の RDS が `available` でなければ、何も変えずに失敗で終える。prd を止めている時間帯（0:00〜9:00）は、起動した後（`make aws-up ENV=prd` か、8:30 の起動のスケジュール）に、deploy-prd を main で動かす
+3. stg の ECR のイメージを、同じタグのまま prd の ECR に写す（下の「イメージの写し方」）
+4. タグを `/realtime-chat/prd/backend/image-tag` に書き、マイグレーション、サービスの更新、DB への接続の確認、`verified-image-tag` の書き込み、`deployed-` のタグの追加を行う。deploy-stg の手順2〜6と同じ。DB への接続の確認に失敗したら、サービスを前のタスク定義に戻す
+5. `/realtime-chat/prd/frontend/deployed-commit` から `frontend/` かこのワークフローが変わっていれば、画面を S3 に置き、CloudFront のキャッシュを消す。「7. フロントエンドのデプロイ」の手順4〜10と同じ
+
+- 画面は、バックエンドの手順が成功した後にだけ置きます。
+- 手順0の条件を満たさないのは、develop の新しい commit を stg にだけ配置した後に、それより前の develop を main にマージしたときや、main にマージした直後で deploy-stg がまだ終わっていないときです。前者は develop をもう一度 main にマージし、後者は deploy-stg が終わってから、deploy-prd を main で動かします。
+- 0:00 の停止の少し前や、8:30〜9:00（RDS と NAT は起動したが、API のタスク数はまだ 0）に動かさないでください。手順2は動かし始めたときの RDS の状態しか見ないので、配置の途中で RDS や NAT が止まったり、0:00 にタスク数を 0 にした後で、配置がタスク数を 2 に戻したりします。止まったときは、9:00 より後に deploy-prd を main で動かし直します。
+- 最初の配置では、手順4でサービスを作るので、DB への接続の確認に失敗しても戻す先がありません。サービスは動いたままで、画面はまだ置かれていないので、利用者は API を使えません。原因を直してから動かし直します。
+- `backend/ecspresso/api/prd/` を変えると、deploy-stg のイメージに入るファイル（`backend/ecspresso/api`）も変わるので、stg で新しいタグのイメージが確かめられます。prd はそのタグのイメージを写してデプロイします。
+
+### イメージの写し方
+
+`skopeo copy --preserve-digests` で、stg の ECR から prd の ECR に写します。skopeo は GitHub のランナー（ubuntu-24.04）に入っています。
+
+- `--preserve-digests` は、圧縮のし直しなどでダイジェストが変わる写し方になるときに失敗します。
+- 写した後に、prd の ECR のイメージのダイジェストを読み、stg のダイジェストと比べます。2つのダイジェストは run のログに出ます。
+- prd の ECR に同じタグのイメージがあれば（動かし直したとき）、写さずにダイジェストだけを比べます。
+
+### stg のイメージを読む方法
+
+stg と prd は別の AWS アカウントです。prd のジョブは、stg のアカウントのロール `github-image-source-stg` を GitHub Actions の OIDC で引き受けて、stg のタグとイメージを読みます。
+
+| 読み方 | 採らなかった理由 |
+|---|---|
+| stg の ECR のリポジトリポリシーで、prd のデプロイ用のロールに読み取りを許す | Parameter Store の値は、リソースポリシーで別のアカウントに見せられない（RAM で共有できるのは高度な階層のパラメーターだけ）。タグを読むために、結局 stg のロールが要る |
+| prd のデプロイ用のロールから、stg のロールを引き受ける（ロールの連鎖） | stg の信頼ポリシーと ECR のポリシーに、prd のアカウント ID を書くことになる。公開リポジトリなので、変数で渡す仕組みも要る |
+| **stg のロールを、GitHub Actions の OIDC で直接引き受ける（採用）** | アカウント ID をどこにも書かない。ロールの ARN は Environment の Secrets に置く |
+
+| 項目 | `github-image-source-stg` |
+|---|---|
+| 引き受けられるジョブ | `repo:horohoro-dev@<オーナーの ID>/realtime-chat-aws@<リポジトリの ID>:environment:prd`（完全一致）。Environment `prd` を付けたジョブだけ |
+| ECR | ログインと、`rc-backend-stg` のイメージの読み取り（リポジトリの URL、イメージのダイジェスト、イメージの取得）。書き込みはできない |
+| Parameter Store | `/realtime-chat/stg/backend/verified-image-tag` の読み取り |
+
+### prd のデプロイ用のロール
+
+`github-deploy-prd` の権限は、stg の `github-deploy-stg`（「4. デプロイ用のロール」）と同じで、対象が prd のリソースです。違いは、引き受けられるジョブです。
+
+| 項目 | `github-deploy-prd` |
+|---|---|
+| 引き受けられるジョブ | `repo:horohoro-dev@<オーナーの ID>/realtime-chat-aws@<リポジトリの ID>:environment:prd`（完全一致）。ジョブに Environment を付けると、`sub` の最後はブランチではなく Environment の名前になる。main だけから動かすことは、Environment の保護のルールで決める |
+| ECR | ログインと、`rc-backend-prd` への push（イメージを写す）、`deployed-` のタグの追加 |
+
+ECR の push の権限があるので、このロールは prd の ECR に、stg を通らないイメージも push できます。このロールを引き受けられるのは、承認された `deploy` のジョブだけです。
+
+### 最初のデプロイ
+
+1. Terraform の変更を develop にマージし、stg のワークスペースで apply する（`github-image-source-stg` ができる）
+2. GitHub の Environment `prd` を作り、Required reviewers と Deployment branches を設定する。main にマージする前に作る。ワークフローが参照した Environment がないと、GitHub は保護のルールのない Environment を作り、承認なしでジョブを動かす
+3. develop から main への PR をマージし、prd のワークスペースで apply する（`github-deploy-prd` ができる）。main へのマージで動いた run は、承認しても、Environment の Secrets がないので AWS に入れずに失敗する
+4. output の2つのロールの ARN を、Environment `prd` の Secrets に入れる
+5. Actions の画面で deploy-prd を main で動かし（Run workflow）、承認する
+6. ターゲットグループのターゲットが2つ healthy で、1a と 1c に分かれていることを確かめる

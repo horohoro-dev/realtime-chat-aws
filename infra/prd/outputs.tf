@@ -17,3 +17,32 @@ output "certificate_arn_alb" {
 output "certificate_arn_cloudfront" {
   value = module.acm_us_east_1.arn
 }
+
+output "rds_endpoint" {
+  value = module.rds.endpoint
+}
+
+output "rds_db_name" {
+  value = module.rds.db_name
+}
+
+output "rds_master_user_secret_arn" {
+  value = module.rds.master_user_secret_arn
+}
+
+output "rds_security_group_id" {
+  value = module.security_group.rds_id
+}
+
+output "ecr_repository_url_backend" {
+  value = module.ecr.repository_url_backend
+}
+
+output "cognito_user_pool_id" {
+  value = module.cognito.user_pool_id
+}
+
+# GitHub の Environment prd の Secrets の AWS_DEPLOY_ROLE_ARN_PRD に入れる値
+output "role_arn_github_deploy" {
+  value = module.iam_role.role_arn_github_deploy
+}

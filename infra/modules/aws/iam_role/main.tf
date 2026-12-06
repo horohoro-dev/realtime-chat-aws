@@ -4,13 +4,28 @@
 locals {
   hcp_sub_prefix = "organization:${var.hcp_organization}:project:${var.hcp_project}:workspace:${var.hcp_workspace}"
 
-  # var.ecs、var.github_deploy、var.scheduler が null のときは、それぞれのロールを作らない
-  ecs_enabled                   = var.ecs != null
-  scheduler_enabled             = var.scheduler != null
-  github_deploy_enabled         = var.github_deploy != null
-  github_deploy_owner           = local.github_deploy_enabled ? split("/", var.github_deploy.repository)[0] : null
-  github_deploy_repository_name = local.github_deploy_enabled ? split("/", var.github_deploy.repository)[1] : null
-  github_deploy_arn_prefix      = "arn:aws:%s:${data.aws_region.current.region}:${data.aws_caller_identity.current.account_id}"
+  # var.ecs、var.github_deploy、var.github_image_source、var.scheduler が null のときは、それぞれのロールを作らない
+  ecs_enabled                 = var.ecs != null
+  scheduler_enabled           = var.scheduler != null
+  github_deploy_enabled       = var.github_deploy != null
+  github_image_source_enabled = var.github_image_source != null
+  github_oidc_enabled         = local.github_deploy_enabled || local.github_image_source_enabled
+  github_deploy_arn_prefix    = "arn:aws:%s:${data.aws_region.current.region}:${data.aws_caller_identity.current.account_id}"
+
+  # GitHub の OIDC のトークンの sub は repo:<オーナー>@<オーナーの ID>/<リポジトリ>@<リポジトリの ID>:<文脈> の形。
+  # 文脈は、ジョブに environment を付けると environment:<名前>、付けないと ref:refs/heads/<ブランチ> になる
+  github_deploy_sub = local.github_deploy_enabled ? format(
+    "repo:%s@%d/%s@%d:%s",
+    split("/", var.github_deploy.repository)[0], var.github_deploy.owner_id,
+    split("/", var.github_deploy.repository)[1], var.github_deploy.repository_id,
+    var.github_deploy.environment != null ? "environment:${var.github_deploy.environment}" : "ref:refs/heads/${var.github_deploy.branch}",
+  ) : null
+  github_image_source_sub = local.github_image_source_enabled ? format(
+    "repo:%s@%d/%s@%d:environment:%s",
+    split("/", var.github_image_source.repository)[0], var.github_image_source.owner_id,
+    split("/", var.github_image_source.repository)[1], var.github_image_source.repository_id,
+    var.github_image_source.environment,
+  ) : null
 }
 
 data "aws_caller_identity" "current" {}
@@ -413,7 +428,8 @@ resource "aws_iam_role_policy" "ecs_task_api_exec" {
 
 # API が RDS の IAM 認証で DB に接続する。ARN の dbuser の後ろは <RDS のインスタンスの ID>/<DB の利用者>
 resource "aws_iam_role_policy" "ecs_task_api_db_connect" {
-  count = local.ecs_enabled && length(try(var.ecs.api_db_users, [])) > 0 ? 1 : 0
+  # count は plan のときに決まる値で決める。api_db_users の要素の値（RDS の resource_id）は、RDS を作る前は決まらないので、リストの長さだけを使う
+  count = length(local.ecs_enabled ? var.ecs.api_db_users : []) > 0 ? 1 : 0
   name  = "rds-iam-auth"
   role  = aws_iam_role.ecs_task_api[0].id
   policy = jsonencode({
@@ -439,7 +455,7 @@ GitHub Actions のデプロイ用のロール
 # タスク定義に渡す ECS のロール（上の ECS のタスクの実行ロールと API のタスクロール）が要るので、github_deploy を渡すときは ecs も渡す
 
 resource "aws_iam_openid_connect_provider" "github_actions" {
-  count          = local.github_deploy_enabled ? 1 : 0
+  count          = local.github_oidc_enabled ? 1 : 0
   url            = "https://token.actions.githubusercontent.com"
   client_id_list = ["sts.amazonaws.com"]
 }
@@ -461,9 +477,7 @@ resource "aws_iam_role" "github_deploy" {
         Condition = {
           StringEquals = {
             "token.actions.githubusercontent.com:aud" = "sts.amazonaws.com"
-            # GitHub の OIDC のトークンの sub は repo:<オーナー>@<オーナーの ID>/<リポジトリ>@<リポジトリの ID>:ref:refs/heads/<ブランチ> の形。
-            # ワークフローのジョブに environment を付けると sub の形が変わり、引き受けられなくなる
-            "token.actions.githubusercontent.com:sub" = "repo:${local.github_deploy_owner}@${var.github_deploy.owner_id}/${local.github_deploy_repository_name}@${var.github_deploy.repository_id}:ref:refs/heads/${var.github_deploy.branch}"
+            "token.actions.githubusercontent.com:sub" = local.github_deploy_sub
           }
         }
       }
@@ -657,6 +671,73 @@ resource "aws_iam_role_policy" "github_deploy" {
         Effect   = "Allow"
         Action   = ["cloudfront:CreateInvalidation", "cloudfront:GetInvalidation"]
         Resource = var.github_deploy.cloudfront_distribution_arn
+      },
+    ]
+  })
+}
+
+/************************************************************
+GitHub Actions がイメージを読むロール
+************************************************************/
+# 別のアカウントの環境にデプロイするジョブが、この環境で DB への接続を確かめたイメージのタグを読み、
+# そのイメージを取得する。書き込みの権限は付けない
+
+resource "aws_iam_role" "github_image_source" {
+  count       = local.github_image_source_enabled ? 1 : 0
+  name        = "github-image-source-${var.env}"
+  description = "Reads the verified backend image from GitHub Actions"
+  tags = {
+    Name = "github-image-source-${var.env}"
+  }
+  assume_role_policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [
+      {
+        Action    = "sts:AssumeRoleWithWebIdentity"
+        Effect    = "Allow"
+        Principal = { Federated = aws_iam_openid_connect_provider.github_actions[0].arn }
+        Condition = {
+          StringEquals = {
+            "token.actions.githubusercontent.com:aud" = "sts.amazonaws.com"
+            "token.actions.githubusercontent.com:sub" = local.github_image_source_sub
+          }
+        }
+      }
+    ]
+  })
+}
+
+# ecr:GetAuthorizationToken は、AWS の仕様でリソースを指定できないので、Resource を * にする
+#trivy:ignore:AWS-0057
+resource "aws_iam_role_policy" "github_image_source" {
+  count = local.github_image_source_enabled ? 1 : 0
+  name  = "image-source"
+  role  = aws_iam_role.github_image_source[0].id
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [
+      {
+        Sid      = "EcrLogin"
+        Effect   = "Allow"
+        Action   = "ecr:GetAuthorizationToken"
+        Resource = "*"
+      },
+      {
+        Sid    = "EcrPull"
+        Effect = "Allow"
+        Action = [
+          "ecr:BatchGetImage",
+          "ecr:DescribeImages",
+          "ecr:DescribeRepositories",
+          "ecr:GetDownloadUrlForLayer",
+        ]
+        Resource = var.github_image_source.ecr_repository_arn
+      },
+      {
+        Sid      = "VerifiedImageTagParameter"
+        Effect   = "Allow"
+        Action   = "ssm:GetParameter"
+        Resource = "${format(local.github_deploy_arn_prefix, "ssm")}:parameter${var.github_image_source.verified_image_tag_parameter_name}"
       },
     ]
   })
