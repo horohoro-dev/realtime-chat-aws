@@ -198,34 +198,52 @@ def test_posted_message_is_delivered_only_to_same_room(alice, bob):
     assert received["message"]["sender"] == {"id": alice.id, "username": "alice"}
 
 
-def test_removed_member_stops_receiving_messages(alice, bob):
+def test_removing_member_closes_their_connection_to_that_room(alice, bob):
+    room = make_room("general", alice, members=[bob])
+    other = make_room("other", alice, members=[bob])
+    bob_client = logged_in_client(bob)
+
+    async def run():
+        async with (
+            websocket(f"/ws/rooms/{room.id}/", headers(bob_client)) as (removed, removed_ok),
+            websocket(f"/ws/rooms/{other.id}/", headers(bob_client)) as (kept, kept_ok),
+        ):
+            assert removed_ok
+            assert kept_ok
+            await sync_to_async(Membership.objects.filter(room=room, user=bob).delete)()
+            return await removed.receive_output(), await kept.receive_nothing()
+
+    assert async_to_sync(run)() == ({"type": "websocket.close"}, True)
+
+
+def test_logout_closes_all_connections_of_the_user(alice, bob):
     room = make_room("general", alice, members=[bob])
     alice_client = logged_in_client(alice)
     bob_client = logged_in_client(bob)
 
     async def run():
-        async with websocket(f"/ws/rooms/{room.id}/", headers(bob_client)) as (ws, connected):
-            assert connected
-            await sync_to_async(Membership.objects.filter(room=room, user=bob).delete)()
-            response = await sync_to_async(alice_client.post)(
-                f"/api/rooms/{room.id}/messages/", {"body": "秘密"}, "application/json"
-            )
-            assert response.status_code == 201
-            return await ws.receive_output()
+        async with (
+            websocket(f"/ws/rooms/{room.id}/", headers(alice_client)) as (mine, mine_ok),
+            websocket(f"/ws/rooms/{room.id}/", headers(bob_client)) as (others, others_ok),
+        ):
+            assert mine_ok
+            assert others_ok
+            response = await sync_to_async(alice_client.post)("/api/logout/")
+            assert response.status_code == 200
+            return await mine.receive_output(), await others.receive_nothing()
 
-    assert async_to_sync(run)() == {"type": "websocket.close"}
+    assert async_to_sync(run)() == ({"type": "websocket.close"}, True)
 
 
-def test_ping_after_logout_closes_connection(alice):
+def test_connection_closes_after_max_age(alice, settings):
+    settings.WEBSOCKET_MAX_AGE_SECONDS = 0.1
     room = make_room("general", alice)
     client = logged_in_client(alice)
 
     async def run():
         async with websocket(f"/ws/rooms/{room.id}/", headers(client)) as (ws, connected):
             assert connected
-            await sync_to_async(client.logout)()
-            await ws.send_json_to({"type": "ping"})
-            return await ws.receive_output()
+            return await ws.receive_output(timeout=2)
 
     assert async_to_sync(run)() == {"type": "websocket.close"}
 
@@ -245,7 +263,7 @@ def test_post_returns_201_when_broadcast_fails(alice, monkeypatch, caplog):
         )
 
     assert response.status_code == 201
-    assert any(f"room_id={room.id}" in record.getMessage() for record in caplog.records)
+    assert any(f"room.{room.id}" in record.getMessage() for record in caplog.records)
 
 
 def test_post_returns_201_when_channel_layer_is_disabled(alice, settings):

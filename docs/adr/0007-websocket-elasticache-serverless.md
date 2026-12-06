@@ -38,6 +38,9 @@
 - パスは `/ws/rooms/<room_id>/` にします。CloudFront に `/ws/*` の経路を足し、API と同じ ALB に送ります。キャッシュせず、Host 以外のヘッダーと Cookie を ALB に渡します。
 - 認証は、HTTP の API と同じセッションの Cookie で行います（Django Channels の `AuthMiddlewareStack`）。Origin が画面のオリジン（環境変数 `APP_ORIGIN`）でない接続と、Origin のない接続は拒みます（`OriginValidator`）。`ALLOWED_HOSTS` は CloudFront が ALB に送るときの Host（ALB のホスト）で、画面のオリジンと一致しないので、`AllowedHostsOriginValidator` は使えません。
 - ログインしていない接続と、ルームのメンバーでない接続は拒みます。
+- つないだ後に資格がなくなった接続は、次のときに閉じます。配信や ping のたびには確かめ直しません。
+  - ログアウトしたとき、ルームのメンバーから外されたとき：サーバーが、その利用者の接続を閉じます。Django のシグナル（`user_logged_out`、`Membership` の削除）で知らせます。
+  - 接続から1時間たったとき：サーバーが閉じます。セッションの期限切れなど、知らせのない変化は、画面がつなぎ直すときの確認で反映します。
 
 ### 接続を保つこと
 

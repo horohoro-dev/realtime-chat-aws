@@ -59,6 +59,10 @@ ASGI_APPLICATION = "config.asgi.application"
 # ここにない Origin と、Origin のない接続は拒む
 WEBSOCKET_ALLOWED_ORIGINS: list[str] = []
 
+# WebSocket の接続は、この秒数で閉じる。画面がつなぎ直すときに、セッションと所属を確かめ直す。
+# channel layer のグループへの登録が切れる group_expiry（既定は1日）より短くする
+WEBSOCKET_MAX_AGE_SECONDS = 60 * 60
+
 # 空のとき WebSocket の接続を拒み、メッセージの配信もしない。HTTP の API は動く
 CHANNEL_LAYERS: dict[str, dict] = {}
 
