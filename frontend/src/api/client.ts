@@ -27,7 +27,7 @@ export const csrfMiddleware: Middleware = {
   },
 };
 
-// frontend/public/maintenance.html。stg と prd では、API が止まっているとき CloudFront がこのページを返す
+// frontend/maintenance.html。stg と prd では、API が止まっているとき CloudFront がこのページを返す
 export const MAINTENANCE_PAGE_PATH = "/maintenance.html";
 const MAINTENANCE_STATUSES = new Set([502, 503, 504]);
 

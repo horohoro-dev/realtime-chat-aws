@@ -4,9 +4,19 @@ import tailwindcss from "@tailwindcss/vite";
 import react, { reactCompilerPreset } from "@vitejs/plugin-react";
 import { defineConfig } from "vite";
 
+// maintenance.html に出す、環境を動かす時間帯（例：「毎日 12:00〜翌 3:00」）。
+// デプロイのワークフローが環境ごとに渡す。渡さないビルド（ローカル、CI）では時刻を出さない
+process.env.VITE_SERVICE_HOURS ??= "決めた時間帯";
+
 export default defineConfig({
   // React Compiler がコンポーネントとフックのメモ化をビルド時に入れる（docs/development/frontend-rules.md の4章）
   plugins: [react(), babel({ presets: [reactCompilerPreset()] }), tailwindcss()],
+  build: {
+    rolldownOptions: {
+      // maintenance.html は、stg と prd で API が止まっているときに CloudFront が返すページ
+      input: { index: "index.html", maintenance: "maintenance.html" },
+    },
+  },
   // preview.proxy の既定値は server.proxy なので、vite preview も同じように転送する
   server: {
     // stg と prd と同じく、画面と API を同じオリジンから配信してセッション Cookie と CSRF トークンを使う

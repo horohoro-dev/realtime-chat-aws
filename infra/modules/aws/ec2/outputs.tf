@@ -17,3 +17,7 @@ output "primary_network_interface_id_nat_1c" {
 output "nat_1c_id" {
   value = try(aws_instance.nat_1c[0].id, null)
 }
+
+output "nat_1c_arn" {
+  value = try(aws_instance.nat_1c[0].arn, null)
+}
