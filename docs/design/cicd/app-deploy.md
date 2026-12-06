@@ -156,7 +156,7 @@ push で動いたときは、サービスが今動かしているイメージの
 - サービスのタスク定義の ARN が `verified-task-definition`（手順5で DB への接続を確かめ終えたタスク定義）と違うときも、すべての手順を動かします。手順4でサービスを更新した後、手順5が終わる前に run が止まると、サービスは確かめていないタスク定義で動いています。このとき差分だけで決めると、次の run は手順5を省いて成功し、`frontend` のジョブも動きます。値がまだないとき（最初の run）も、すべての手順を動かします。
 - タスク定義の ARN（リビジョンまで）で比べるので、同じタグのまま、環境変数やロールだけを変えたタスク定義で止まったときも、確かめていないことが分かります。
 - サービスのイメージのタグが `verified-image-tag` と違うときも、すべての手順を動かします。手順5は、タグとタスク定義を順に書くので、間で止まると2つの値がそろいません。deploy-prd は `verified-image-tag` のイメージを写すので、そろうまで動かし直します。
-- 手順5で戻す先も、この run の前にサービスが使っていたタスク定義ではなく、`verified-task-definition` です。前の run が手順4の後、手順5の前に止まっていても、確かめていないタスク定義に戻りません。
+- 手順5で戻す先も、この run の前にサービスが使っていたタスク定義ではなく、`verified-task-definition` です。前の run が手順4の後、手順5の前に止まっていても、確かめていないタスク定義に戻りません。`verified-task-definition` に値がないときだけ、手順5のとおり、run の前のタスク定義に戻します。イメージのタグが `verified-image-tag` と同じことは確かめますが、環境変数やロールまで DB への接続を確かめたとは限りません。`verified-task-definition` を記録する前から動いている環境で、最初の run だけに起きる扱いです。
 - マイグレーションを省いて、適用していないマイグレーションが残っていたときは、手順5の `migrate --check` が失敗し、サービスを前のタスク定義に戻します。そのときは Run workflow で動かし直すと、マイグレーションを動かします。
 - デプロイを省いたときは、Parameter Store の `image-tag` も書き換えません。サービスが動かしているイメージのタグのままにします。
 
@@ -294,7 +294,7 @@ Environment `prd` は、GitHub のリポジトリの Settings の Environments �
 1. prd のロールに切り替え、サービスが動かしているイメージのタグの commit から、動かす手順を決める（deploy-stg の「変更がない手順を省くとき」と同じ。比べるファイルは `backend/ecspresso/*/prd/`）。デプロイするのに手順0の条件を満たさないときは、何も変えずに失敗で終える
 2. prd の RDS が `available` でなければ、何も変えずに失敗で終える。prd を止めている時間帯（3:00〜12:00）は、12:00 に API のタスク数が戻った後か、`make aws-up ENV=prd` で起動して RDS が `available` になった後に、deploy-prd を main で動かす。11:30 のスケジュールは RDS と NAT だけを起動するので、11:30〜12:00 には動かさない（下の注意）
 3. stg の ECR のイメージを、同じタグのまま prd の ECR に写す（下の「イメージの写し方」）
-4. タグを `/realtime-chat/prd/backend/image-tag` に書き、マイグレーション、サービスの更新、DB への接続の確認、`verified-image-tag` の書き込み、`deployed-` のタグの追加を行う。deploy-stg の手順2〜6と同じ（`.github/actions/backend-deploy`）。DB への接続の確認に失敗したら、サービスを `/realtime-chat/prd/backend/verified-task-definition` のタスク定義に戻す
+4. タグを `/realtime-chat/prd/backend/image-tag` に書き、マイグレーション、サービスの更新、DB への接続の確認、`verified-image-tag` の書き込み、`deployed-` のタグの追加を行う。deploy-stg の手順2〜6と同じ（`.github/actions/backend-deploy`）。DB への接続の確認に失敗したら、サービスを `/realtime-chat/prd/backend/verified-task-definition` のタスク定義に戻す。値がないときの扱いも deploy-stg の手順5と同じ
 5. `/realtime-chat/prd/frontend/deployed-commit` から `frontend/` かこのワークフローが変わっていれば、画面を S3 に置き、CloudFront のキャッシュを消す。「7. フロントエンドのデプロイ」の手順4〜10と同じ
 
 - 画面は、バックエンドの手順が成功した後にだけ置きます。
