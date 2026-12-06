@@ -37,7 +37,7 @@ realtime-chat-aws/
 │   │   └── frontend.md           # フロントエンドの UI の決まり。frontend/ を読み書きするときに読み込む
 │   ├── scripts/
 │   │   ├── wait-pr-checks.sh     # PR の check run がすべて終わるまで待つ
-│   │   └── wait-codex-review.sh  # PR に Codex のレビューかコメントが付くまで待つ
+│   │   └── wait-codex-review.sh  # PR の commit への Codex のレビューが終わるまで待つ
 │   └── skills/                   # issue-loop、tasks-to-issues と、取り込んだ skill
 │
 ├── docs/

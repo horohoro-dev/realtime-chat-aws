@@ -50,7 +50,7 @@ Codex の指摘を直したあとのコミットは、Codex がレビューし�
 | `.github/ISSUE_TEMPLATE/task.yml` | issue の項目（背景、要件、完了要件、対象外、依存する issue、参照する設計文書） |
 | `.github/pull_request_template.md` | PR の項目。1行目が `Fixes #` |
 | `AGENTS.md` | Codex のレビューの基準（「Code Review Rules」） |
-| `.claude/scripts/wait-codex-review.sh` | PR に Codex のレビューかコメントが付くまで待つ |
+| `.claude/scripts/wait-codex-review.sh` | PR の commit への Codex のレビューが終わるまで待ち、結果を出す |
 | `.claude/settings.json` | ループに要る `gh` の許可。マージと承認の拒否。編集ごとの整形と、応答を終える前の検査の hook（[contributing.md の3章](contributing.md)） |
 | `docs/development/frontend-rules.md`、`backend-rules.md` | 実装のときに従う書き方の決まりと、Biome と ruff のルールの意図 |
 
