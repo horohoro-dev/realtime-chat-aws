@@ -55,6 +55,9 @@ class RoomConsumer(AsyncWebsocketConsumer):
         except ValueError:
             return
         if isinstance(content, dict) and content.get("type") == "ping":
+            # グループへの登録は group_expiry（既定は1日）で切れるので、ping のたびに登録し直す
+            if self.group_name is not None:
+                await self.channel_layer.group_add(self.group_name, self.channel_name)
             await self.send(text_data=json.dumps({"type": "pong"}))
 
     async def chat_message(self, event: dict[str, Any]) -> None:

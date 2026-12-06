@@ -71,8 +71,9 @@ def redis_channel_layers(url: str) -> dict[str, dict]:
     """Valkey（redis:// か rediss:// の URL）を使う CHANNEL_LAYERS を返す。"""
     host = {
         "address": url,
-        # 接続先に届かないとき、メッセージの送信の応答を待たせ続けない
+        # 接続先に届かないときや応答がないとき、メッセージの送信の応答を待たせ続けない
         "socket_connect_timeout": 5,
+        "socket_timeout": 5,
     }
     return {"default": {"BACKEND": REDIS_CHANNEL_LAYER_BACKEND, "CONFIG": {"hosts": [host]}}}
 
