@@ -6,11 +6,13 @@ stg の API のタスク、RDS、NAT インスタンスを、手元から好き�
 
 ## 準備
 
-IAM Identity Center にログインしておきます。プロファイルは、ほかの入口（`mk/aws.mk`）と同じ `realtime-chat-<環境>` です。
+IAM Identity Center にログインしておきます。プロファイルは、ほかの入口（`mk/aws.mk`）と同じく、環境変数 `AWS_PROFILE` があればそれを、なければ `realtime-chat-<環境>` を使います。スクリプトは始めに使うプロファイルを表示します。
 
 ```bash
 make -C backend aws-login ENV=stg
 ```
+
+ログインの期限が切れていると、スクリプトは何も変えずに止まり、ログインのコマンドを表示します。
 
 ## 使い方
 
@@ -59,6 +61,7 @@ MODE=up WITH_ECS=false ./scripts/aws_cost_cutter/main.sh
 | NAT インスタンス | Name タグが `rc-nat-*-<ENV>` | `running` なら止める | `stopped` なら起動する |
 
 - 止まりかけ、起動しかけのものは飛ばします。少し待ってから、もう一度動かしてください
+- 1つの対象が失敗しても、ほかの対象は続けます。最後に失敗した対象を一覧にし、終了コード 1 で終わります。`up` で RDS か NAT の起動が失敗したときは、API のタスクは起動しません
 - `up` は RDS が使えるようになるまで待ちます。数分から10分ほどかかります
 - API のタスクは、NAT を通ってイメージとシークレットを取り、RDS に接続するので、RDS と NAT の後に起動します
 
