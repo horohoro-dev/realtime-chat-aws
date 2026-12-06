@@ -52,6 +52,7 @@ env:
   # backend/ecspresso/api/stg/ecspresso.yml の cluster と service に合わせる
   ECS_CLUSTER: rc-stg
   ECS_SERVICE_API: rc-api-stg
+  VERIFIED_IMAGE_TAG_PARAMETER: /realtime-chat/stg/backend/verified-image-tag
   VERIFIED_TASK_DEFINITION_PARAMETER: /realtime-chat/stg/backend/verified-task-definition
   FRONTEND_PARAMETER_PREFIX: /realtime-chat/stg/frontend
   FRONTEND_DEPLOYED_COMMIT_PARAMETER: /realtime-chat/stg/frontend/deployed-commit
@@ -89,6 +90,7 @@ jobs:
           ecs-service: ${{ env.ECS_SERVICE_API }}
           # infra/stg の RDS の識別子。夜間は EventBridge Scheduler が止める
           rds-instance: rc-db-stg
+          verified-image-tag-parameter: ${{ env.VERIFIED_IMAGE_TAG_PARAMETER }}
           verified-task-definition-parameter: ${{ env.VERIFIED_TASK_DEFINITION_PARAMETER }}
           api-config-path: backend/ecspresso/api
           db-migrator-config-path: backend/ecspresso/db-migrator
@@ -145,8 +147,9 @@ jobs:
           ecs-service: ${{ env.ECS_SERVICE_API }}
           ecr-repository: ${{ env.ECR_REPOSITORY }}
           image-tag-parameter: /realtime-chat/stg/backend/image-tag
-          verified-image-tag-parameter: /realtime-chat/stg/backend/verified-image-tag
+          verified-image-tag-parameter: ${{ env.VERIFIED_IMAGE_TAG_PARAMETER }}
           verified-task-definition-parameter: ${{ env.VERIFIED_TASK_DEFINITION_PARAMETER }}
+          fallback-task-definition: ${{ steps.plan.outputs.fallback-task-definition }}
           api-config: backend/ecspresso/api/stg/ecspresso.yml
           db-migrator-config: backend/ecspresso/db-migrator/stg/ecspresso.yml
           fail-db-check: ${{ inputs.fail_db_check == true }}

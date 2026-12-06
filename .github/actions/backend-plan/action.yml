@@ -17,6 +17,9 @@ inputs:
   rds-instance:
     description: RDS の DB インスタンスの識別子
     required: true
+  verified-image-tag-parameter:
+    description: DB への接続を確かめ終えたイメージのタグを置く Parameter Store の名前
+    required: true
   verified-task-definition-parameter:
     description: DB への接続を確かめ終えたタスク定義の ARN を置く Parameter Store の名前
     required: true
@@ -41,6 +44,9 @@ outputs:
   deployed-tag:
     description: サービスが動かしているイメージのタグ。deploy が false のときは必ず値が入る
     value: ${{ steps.plan.outputs.deployed_tag }}
+  fallback-task-definition:
+    description: 確かめ終えたタスク定義の記録がないときに戻す先。サービスのイメージのタグが verified-image-tag と同じときだけ値が入る
+    value: ${{ steps.plan.outputs.fallback_task_definition }}
 
 runs:
   using: composite
@@ -52,6 +58,7 @@ runs:
         EVENT_NAME: ${{ github.event_name }}
         ECS_CLUSTER: ${{ inputs.ecs-cluster }}
         ECS_SERVICE: ${{ inputs.ecs-service }}
+        VERIFIED_IMAGE_TAG_PARAMETER: ${{ inputs.verified-image-tag-parameter }}
         VERIFIED_TASK_DEFINITION_PARAMETER: ${{ inputs.verified-task-definition-parameter }}
         API_CONFIG_PATH: ${{ inputs.api-config-path }}
         DB_MIGRATOR_CONFIG_PATH: ${{ inputs.db-migrator-config-path }}

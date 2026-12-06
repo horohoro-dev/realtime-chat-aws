@@ -39,8 +39,7 @@ locals {
   }
   # mk/aws.mk の IMAGE_TAG_PARAMETER と同じ名前
   image_tag_parameter_name_backend = "/realtime-chat/${local.env}/backend/image-tag"
-  # .github/workflows/deploy-stg.yml が backend-deploy に渡す verified-image-tag-parameter、
-  # VERIFIED_TASK_DEFINITION_PARAMETER と同じ名前
+  # .github/workflows/deploy-stg.yml の VERIFIED_IMAGE_TAG_PARAMETER、VERIFIED_TASK_DEFINITION_PARAMETER と同じ名前
   verified_image_tag_parameter_name_backend       = "/realtime-chat/${local.env}/backend/verified-image-tag"
   verified_task_definition_parameter_name_backend = "/realtime-chat/${local.env}/backend/verified-task-definition"
 
