@@ -15,7 +15,7 @@
 # 3. stg の ECR のイメージを、同じタグ、同じダイジェストのまま prd の ECR に写す。作り直さない
 # 4. 以降は deploy-stg と同じ。タグを Parameter Store に書き、マイグレーション、サービスの更新、
 #    DB への接続の確認、deployed- のタグの追加を行う
-# 5. 前に配置した commit から frontend/ が変わっていれば、画面を S3 に置き、CloudFront のキャッシュを消す
+# 5. 前に配置した commit から frontend/ かこのワークフロー（ビルドに渡す VITE_SERVICE_HOURS）が変わっていれば、画面を S3 に置き、CloudFront のキャッシュを消す
 #
 # ロールの ARN は、GitHub の Environment prd の Secrets に置く。
 #   AWS_IMAGE_SOURCE_ROLE_ARN_STG：infra/stg の output role_arn_github_image_source
@@ -149,6 +149,20 @@ jobs:
             git diff --name-only "$tag" HEAD -- "${build_paths[@]}"
             problem="stg で確かめたイメージ（$tag）は、main の backend と中身が違います。deploy-stg がこの変更を stg に配置し終えてから、deploy-prd を main で Run workflow してください"
           fi
+          # verified-image-tag はタグの名前だけを持つ。deployed-<タグ> は、deploy-stg が DB への接続を確かめた後に、
+          # そのときサービスが動かしていたイメージに付ける。2つのタグが同じダイジェストを指すときだけ、
+          # そのダイジェストを stg で確かめたイメージとする
+          if [ -z "$problem" ]; then
+            digest=$(aws ecr describe-images --repository-name "$SOURCE_ECR_REPOSITORY" --image-ids "imageTag=$tag" \
+              --query 'imageDetails[0].imageDigest' --output text 2> /dev/null || true)
+            deployed_digest=$(aws ecr describe-images --repository-name "$SOURCE_ECR_REPOSITORY" --image-ids "imageTag=deployed-$tag" \
+              --query 'imageDetails[0].imageDigest' --output text 2> /dev/null || true)
+            echo "stg のタグ $tag のダイジェスト: ${digest:-なし}"
+            echo "stg のタグ deployed-$tag のダイジェスト: ${deployed_digest:-なし}"
+            if [ -z "$digest" ] || [ "$digest" != "$deployed_digest" ]; then
+              problem="stg の ECR で、タグ $tag と deployed-$tag が同じイメージを指していません。stg で確かめたイメージと言えないので、deploy-stg を develop で動かし直してから、deploy-prd を main で Run workflow してください"
+            fi
+          fi
           echo "SOURCE_PROBLEM=$problem" >> "$GITHUB_ENV"
           if [ -n "$problem" ]; then
             echo "$problem"
@@ -156,13 +170,11 @@ jobs:
           fi
           uri=$(aws ecr describe-repositories --repository-names "$SOURCE_ECR_REPOSITORY" \
             --query 'repositories[0].repositoryUri' --output text)
-          digest=$(aws ecr describe-images --repository-name "$SOURCE_ECR_REPOSITORY" --image-ids "imageTag=$tag" \
-            --query 'imageDetails[0].imageDigest' --output text)
-          echo "stg のイメージのダイジェスト: $digest"
           aws ecr get-login-password | skopeo login --username AWS --password-stdin "${uri%%/*}"
+          # 写す元はダイジェストで指す。この手順の後に stg のタグが付け替わっても、上で確かめたイメージを写す
           {
             echo "IMAGE_TAG=$tag"
-            echo "SOURCE_IMAGE=$uri:$tag"
+            echo "SOURCE_IMAGE=$uri@$digest"
             echo "SOURCE_DIGEST=$digest"
           } >> "$GITHUB_ENV"
 
@@ -380,11 +392,11 @@ jobs:
             echo "前の配置が途中で止まったので、配置します"
           elif ! git rev-parse --verify --quiet "${deployed}^{commit}" > /dev/null; then
             echo "前に配置した commit $deployed が見つからないので、配置します"
-          elif git diff --quiet "$deployed" HEAD -- frontend; then
-            echo "$deployed から frontend/ が変わっていないので、配置を省きます"
+          elif git diff --quiet "$deployed" HEAD -- frontend .github/workflows/deploy-prd.yml; then
+            echo "$deployed から frontend/ と .github/workflows/deploy-prd.yml が変わっていないので、配置を省きます"
             deploy=false
           else
-            echo "$deployed から frontend/ が変わったので、配置します"
+            echo "$deployed から frontend/ か .github/workflows/deploy-prd.yml が変わったので、配置します"
           fi
           echo "deploy=$deploy" >> "$GITHUB_OUTPUT"
 
