@@ -2,7 +2,7 @@
 
 stg と prd の API のタスク、RDS、NAT インスタンスを、手元から好きなときに止めて動かすスクリプトです。
 
-stg と prd は、EventBridge Scheduler が決めた時刻に止めて動かします（時刻は `docs/design/architecture.md` の 4.1章。stg は 12:00〜翌 3:00、prd は 9:00〜24:00）。時間外に使いたいとき、早めに止めたいときに、このスクリプトを使います。
+stg と prd は、EventBridge Scheduler が決めた時刻に止めて動かします（時刻は `docs/design/architecture.md` の 4.1章。stg と prd は 12:00〜翌 3:00）。時間外に使いたいとき、早めに止めたいときに、このスクリプトを使います。
 
 環境にまだないもの（ECS のクラスター、RDS）は飛ばします。
 
@@ -76,5 +76,5 @@ MODE=up WITH_ECS=false ./scripts/aws_cost_cutter/main.sh
 ## 気をつけること
 
 - 止めている間に `backend/` を変える PR を develop にマージすると、デプロイ（deploy-stg）は RDS が止まっているのを見て、配置せずに失敗で終えます。起動してから、GitHub の Actions で deploy-stg を develop で Run workflow して動かし直してください
-- 時間外に起動したものは、次の止める時刻（stg は 3:00、prd は 0:00）のスケジュールが止めます
+- 時間外に起動したものは、次の止める時刻（3:00）のスケジュールが止めます
 - `up` で戻す API のタスク数は、stg が 1、prd が 2（1a と 1c に1つずつ）です

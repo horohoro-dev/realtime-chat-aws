@@ -1,0 +1,209 @@
+# バックエンドをデプロイする。イメージは、呼ぶ前に ECR の ecr-repository に image-tag のタグで置いておく。
+# 前に、backend-plan で動かす手順を決め、デプロイ用のロールを引き受けておく。
+#
+# 1. タグを Parameter Store（image-tag-parameter）に書く。ecspresso の定義はこの値を読む
+# 2. マイグレーションと、API が接続する DB の利用者の権限付与を、1回だけのタスクとして動かす。
+#    失敗したら、サービスを更新せずに止める
+# 3. ecspresso で ECS のサービスを更新し、安定するまで待つ
+# 4. API のタスク定義で、API の利用者で DB に接続できることを確かめる。
+#    成功したら、タグと、確かめたタスク定義の ARN を Parameter Store に書く。
+#    失敗したら、サービスを、前に DB への接続を確かめ終えたタスク定義に戻し、失敗で終える
+# 5. サービスが動かしているイメージに deployed-<タグ> のタグを足す
+#
+# deploy が false のときは5だけ、migration が false のときは2を省く
+name: backend-deploy
+description: マイグレーション、サービスの更新、DB への接続の確認、deployed- のタグの追加を行う
+
+inputs:
+  deploy:
+    description: サービスを更新し、DB への接続を確かめるか（backend-plan の deploy）
+    required: true
+  migration:
+    description: マイグレーションを動かすか（backend-plan の migration）
+    required: true
+  deployed-tag:
+    description: サービスが動かしているイメージのタグ（backend-plan の deployed-tag）。deploy が false のときに使う
+    required: false
+    default: ""
+  image-tag:
+    description: デプロイするイメージのタグ。deploy が true のときに使う
+    required: false
+    default: ""
+  ecs-cluster:
+    description: ECS のクラスターの名前
+    required: true
+  ecs-service:
+    description: API のサービスの名前
+    required: true
+  ecr-repository:
+    description: バックエンドのイメージの ECR のリポジトリの名前
+    required: true
+  image-tag-parameter:
+    description: デプロイするイメージのタグを置く Parameter Store の名前
+    required: true
+  verified-image-tag-parameter:
+    description: DB への接続を確かめ終えたイメージのタグを置く Parameter Store の名前
+    required: true
+  verified-task-definition-parameter:
+    description: DB への接続を確かめ終えたタスク定義の ARN を置く Parameter Store の名前
+    required: true
+  api-config:
+    description: API のサービスの ecspresso の設定のファイル
+    required: true
+  db-migrator-config:
+    description: マイグレーションのタスクの ecspresso の設定のファイル
+    required: true
+  fallback-task-definition:
+    description: 確かめ終えたタスク定義の記録がないときに戻す先（backend-plan の fallback-task-definition）
+    required: false
+    default: ""
+  fail-db-check:
+    description: true なら、DB への接続の確認をわざと失敗させ、戻す手順を試す
+    required: false
+    default: "false"
+
+runs:
+  using: composite
+  steps:
+    - name: デプロイするタグを Parameter Store に書く
+      if: inputs.deploy == 'true'
+      shell: bash
+      env:
+        IMAGE_TAG_PARAMETER: ${{ inputs.image-tag-parameter }}
+        IMAGE_TAG: ${{ inputs.image-tag }}
+      run: |
+        aws ssm put-parameter --name "$IMAGE_TAG_PARAMETER" --value "$IMAGE_TAG" \
+          --type String --overwrite > /dev/null
+
+    - name: ecspresso を入れる
+      if: inputs.deploy == 'true'
+      shell: bash
+      env:
+        ECSPRESSO_VERSION: 2.8.2
+        ECSPRESSO_SHA256: 62d82c0cd9929c6896c5d507ec79fae6f51524448a6e48a06eb85a864dee4adc
+      run: |
+        archive="ecspresso_${ECSPRESSO_VERSION}_linux_amd64.tar.gz"
+        curl -fsSL -o "$RUNNER_TEMP/$archive" \
+          "https://github.com/kayac/ecspresso/releases/download/v${ECSPRESSO_VERSION}/${archive}"
+        echo "$ECSPRESSO_SHA256  $RUNNER_TEMP/$archive" | sha256sum --check --strict
+        mkdir -p "$RUNNER_TEMP/bin"
+        tar -xzf "$RUNNER_TEMP/$archive" -C "$RUNNER_TEMP/bin" ecspresso
+        echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+
+    # 終了コードが 0 でなければ ecspresso run が失敗し、後の手順は動かない
+    - name: マイグレーションと DB の利用者の権限付与を動かす
+      if: inputs.migration == 'true'
+      shell: bash
+      env:
+        DB_MIGRATOR_CONFIG: ${{ inputs.db-migrator-config }}
+      run: ecspresso run --config "$DB_MIGRATOR_CONFIG"
+
+    # ecspresso deploy は、サービスがないときは作り、安定するまで待つ
+    - name: サービスを更新する
+      if: inputs.deploy == 'true'
+      shell: bash
+      env:
+        API_CONFIG: ${{ inputs.api-config }}
+      run: ecspresso deploy --config "$API_CONFIG"
+
+    # ALB のヘルスチェックは DB を使わないので、API の利用者で DB に接続できることをここで確かめる。
+    # --skip-task-definition は、サービスが今使っているタスク定義を、サービスと同じネットワークで動かす。
+    # migrate --check は DB を読むだけで、適用していないマイグレーションがあれば失敗する。
+    # fail-db-check が true なら、終了コード 1 で終わるコマンドに差し替える
+    - name: API の利用者で DB に接続できることを確かめる
+      id: db_check
+      if: inputs.deploy == 'true'
+      shell: bash
+      env:
+        ECS_CLUSTER: ${{ inputs.ecs-cluster }}
+        ECS_SERVICE: ${{ inputs.ecs-service }}
+        API_CONFIG: ${{ inputs.api-config }}
+        FAIL_DB_CHECK: ${{ inputs.fail-db-check }}
+      run: |
+        td=$(aws ecs describe-services --cluster "$ECS_CLUSTER" --services "$ECS_SERVICE" \
+          --query 'services[?status==`ACTIVE`].taskDefinition | [0]' --output text)
+        echo "確かめるタスク定義: ${td##*/}"
+        echo "task_definition=$td" >> "$GITHUB_OUTPUT"
+        command='["python","manage.py","migrate","--check"]'
+        if [ "$FAIL_DB_CHECK" = "true" ]; then
+          echo "fail-db-check が true なので、確認をわざと失敗させます"
+          command='["python","-c","raise SystemExit(1)"]'
+        fi
+        ecspresso run --config "$API_CONFIG" --skip-task-definition \
+          --overrides "{\"containerOverrides\":[{\"name\":\"app\",\"command\":$command}]}"
+
+    # verified-task-definition-parameter の ARN は、DB の確認に失敗したときの戻す先と、
+    # 次の run が手順を省くかの判定に使う。verified-image-tag-parameter のタグは、deploy-prd が stg から写すイメージを決めるのに使う。
+    # 確認の間に、このワークフローの外でサービスが更新されていたら、確かめたタスク定義と言えないので、書かずに失敗で終える
+    - name: DB への接続を確かめ終えたタグとタスク定義を Parameter Store に書く
+      if: inputs.deploy == 'true'
+      shell: bash
+      env:
+        ECS_CLUSTER: ${{ inputs.ecs-cluster }}
+        ECS_SERVICE: ${{ inputs.ecs-service }}
+        IMAGE_TAG: ${{ inputs.image-tag }}
+        CHECKED_TASK_DEFINITION: ${{ steps.db_check.outputs.task_definition }}
+        VERIFIED_IMAGE_TAG_PARAMETER: ${{ inputs.verified-image-tag-parameter }}
+        VERIFIED_TASK_DEFINITION_PARAMETER: ${{ inputs.verified-task-definition-parameter }}
+      run: |
+        td=$(aws ecs describe-services --cluster "$ECS_CLUSTER" --services "$ECS_SERVICE" \
+          --query 'services[?status==`ACTIVE`].taskDefinition | [0]' --output text)
+        if [ "$td" != "$CHECKED_TASK_DEFINITION" ]; then
+          echo "::error::DB への接続を確かめている間に、サービスのタスク定義が ${CHECKED_TASK_DEFINITION##*/} から ${td##*/} に変わりました。確かめ終えたタスク定義を記録しません"
+          exit 1
+        fi
+        echo "DB への接続を確かめ終えたタスク定義: ${td##*/}"
+        aws ssm put-parameter --name "$VERIFIED_IMAGE_TAG_PARAMETER" --value "$IMAGE_TAG" \
+          --type String --overwrite > /dev/null
+        aws ssm put-parameter --name "$VERIFIED_TASK_DEFINITION_PARAMETER" --value "$td" \
+          --type String --overwrite > /dev/null
+
+    # デプロイのサーキットブレーカーは、タスクが起動しないときにしか戻さない。
+    # DB に接続できないタスクは起動して ALB のヘルスチェックも通るので、ここで戻す。
+    # 戻す先は、Parameter Store に記録した、DB への接続を確かめ終えたタスク定義。
+    # 前の run がサービスを更新した後、確認の前に止まっていたときも、確かめていないタスク定義には戻らない。
+    # 記録がないときは、fallback-task-definition（run の前にサービスが使っていた、確かめ終えたタグのタスク定義）に戻す。
+    # どちらもないとき（サービスを作ったばかりのとき）は、戻す先がない
+    - name: DB に接続できなかったので、サービスを確かめ終えたタスク定義に戻す
+      if: failure() && steps.db_check.outcome == 'failure'
+      shell: bash
+      env:
+        ECS_CLUSTER: ${{ inputs.ecs-cluster }}
+        ECS_SERVICE: ${{ inputs.ecs-service }}
+        VERIFIED_TASK_DEFINITION_PARAMETER: ${{ inputs.verified-task-definition-parameter }}
+        FALLBACK_TASK_DEFINITION: ${{ inputs.fallback-task-definition }}
+      run: |
+        target=$("$GITHUB_WORKSPACE/.github/scripts/get-optional-parameter.sh" "$VERIFIED_TASK_DEFINITION_PARAMETER")
+        if [ -z "$target" ] && [ -n "$FALLBACK_TASK_DEFINITION" ]; then
+          echo "確かめ終えたタスク定義の記録がないので、run の前にサービスが使っていたタスク定義に戻します"
+          target="$FALLBACK_TASK_DEFINITION"
+        fi
+        if [ -z "$target" ]; then
+          echo "::warning::戻す先のタスク定義がないので、サービスを戻しません"
+          exit 0
+        fi
+        echo "戻す先: ${target##*/}"
+        aws ecs update-service --cluster "$ECS_CLUSTER" --service "$ECS_SERVICE" \
+          --task-definition "$target" > /dev/null
+        aws ecs wait services-stable --cluster "$ECS_CLUSTER" --services "$ECS_SERVICE"
+
+    # ECR のライフサイクルポリシーは、deployed- のタグのイメージを、ほかのルールで消さずに数個残す。
+    # 同じイメージにタグを足すだけなので、イメージを push し直さない。
+    # デプロイを省いたときは、サービスが動かしているイメージにタグがあるかを確かめ、なければ付ける
+    - name: サービスが動かしているイメージに deployed- のタグを付ける
+      shell: bash
+      env:
+        ECR_REPOSITORY: ${{ inputs.ecr-repository }}
+        DEPLOYED_IMAGE_TAG: ${{ inputs.deploy == 'true' && inputs.image-tag || inputs.deployed-tag }}
+      run: |
+        tag="deployed-$DEPLOYED_IMAGE_TAG"
+        if aws ecr describe-images --repository-name "$ECR_REPOSITORY" \
+            --image-ids "imageTag=$tag" > /dev/null 2>&1; then
+          echo "タグ $tag はすでにあります"
+          exit 0
+        fi
+        image=$(aws ecr batch-get-image --repository-name "$ECR_REPOSITORY" \
+          --image-ids "imageTag=$DEPLOYED_IMAGE_TAG" --query 'images[0]' --output json)
+        aws ecr put-image --repository-name "$ECR_REPOSITORY" --image-tag "$tag" \
+          --image-manifest "$(jq -r .imageManifest <<< "$image")" \
+          --image-manifest-media-type "$(jq -r .imageManifestMediaType <<< "$image")" > /dev/null

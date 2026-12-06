@@ -20,23 +20,24 @@ module "iam_role" {
     api_db_users                 = [{ resource_id = module.rds.resource_id, username = local.rds.app_username }]
   }
   github_deploy = {
-    repository                        = local.github_repository
-    owner_id                          = local.github_owner_id
-    repository_id                     = local.github_repository_id
-    environment                       = local.deploy_environment
-    ecr_repository_arn                = module.ecr.arn_backend
-    image_tag_parameter_name          = local.image_tag_parameter_name_backend
-    verified_image_tag_parameter_name = local.verified_image_tag_parameter_name_backend
-    ecspresso_parameter_prefix        = module.parameter_store.ecspresso_prefix
-    rds_instance_arn                  = module.rds.arn
-    ecs_cluster_arn                   = module.ecs.cluster_arn
-    ecs_cluster_name                  = module.ecs.cluster_name
-    ecs_service_names                 = [local.ecs.service_name_api]
-    ecs_run_task_families             = [local.ecs.task_family_db_migrator, local.ecs.task_family_api]
-    log_group_arns                    = [module.cloudwatch_log_group.arn_ecs_db_migrator, module.cloudwatch_log_group.arn_ecs_api]
-    frontend_bucket_arn               = module.s3.arn_frontend
-    cloudfront_distribution_arn       = module.cloudfront.distribution_arn
-    frontend_parameter_prefix         = module.parameter_store.frontend_prefix
+    repository                              = local.github_repository
+    owner_id                                = local.github_owner_id
+    repository_id                           = local.github_repository_id
+    environment                             = local.deploy_environment
+    ecr_repository_arn                      = module.ecr.arn_backend
+    image_tag_parameter_name                = local.image_tag_parameter_name_backend
+    verified_image_tag_parameter_name       = local.verified_image_tag_parameter_name_backend
+    verified_task_definition_parameter_name = local.verified_task_definition_parameter_name_backend
+    ecspresso_parameter_prefix              = module.parameter_store.ecspresso_prefix
+    rds_instance_arn                        = module.rds.arn
+    ecs_cluster_arn                         = module.ecs.cluster_arn
+    ecs_cluster_name                        = module.ecs.cluster_name
+    ecs_service_names                       = [local.ecs.service_name_api]
+    ecs_run_task_families                   = [local.ecs.task_family_db_migrator, local.ecs.task_family_api]
+    log_group_arns                          = [module.cloudwatch_log_group.arn_ecs_db_migrator, module.cloudwatch_log_group.arn_ecs_api]
+    frontend_bucket_arn                     = module.s3.arn_frontend
+    cloudfront_distribution_arn             = module.cloudfront.distribution_arn
+    frontend_parameter_prefix               = module.parameter_store.frontend_prefix
   }
   scheduler = {
     ecs_service_arns  = ["${replace(module.ecs.cluster_arn, ":cluster/", ":service/")}/${local.ecs.service_name_api}"]

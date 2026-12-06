@@ -4,32 +4,17 @@
 # 置き換えられるので、置き換えられた run の変更も、配置し終えた commit との差分で拾う
 #
 # backend のジョブ
-# 0. RDS が available でなければ（stg を止めている時間帯）、何も変えずに失敗で終える
+# 0. 動かす手順を決め、RDS が available でなければ（stg を止めている時間帯）、何も変えずに失敗で終える
+#    （.github/actions/backend-plan）
 # 1. イメージをビルドし、commit の SHA の先頭12文字をタグにして ECR に push する
-# 2. タグを Parameter Store（/realtime-chat/stg/backend/image-tag）に書く。ecspresso の定義はこの値を読む
-# 3. マイグレーションと、API が接続する DB の利用者の権限付与を、1回だけのタスクとして動かす。
-#    失敗したら、サービスを更新せずに止める。
-# 4. ecspresso で ECS のサービスを更新し、安定するまで待つ
-# 5. API のタスク定義で、API の利用者で DB に接続できることを確かめる。
-#    失敗したら、サービスを4の前のタスク定義に戻し、ジョブを失敗にする。
-#    成功したら、タグを Parameter Store（/realtime-chat/stg/backend/verified-image-tag）に書く
-# 6. サービスが動かしているイメージに deployed-<タグ> のタグを足す
-#
-# push で動いたときは、サービスが動かしているイメージの commit からの差分を見て、
-# イメージに入るファイルと DB に関わるファイルが変わっていなければ0〜5を省き、
-# DB に関わるファイルが変わっていなければ3を省く。
-# サービスのイメージのタグが5で書いたタグと違うとき（4の後、5が終わる前に止まったときなど）は、すべての手順を動かす
+# 2. マイグレーション、サービスの更新、DB への接続の確認、deployed- のタグの追加（.github/actions/backend-deploy）。
+#    DB への接続の確認に失敗したら、サービスを、前に確認を終えたタスク定義に戻す
 #
 # frontend のジョブ（backend のジョブが成功した後に動く）
-# frontend が配置するかを決め、frontend-build が AWS の権限なしで画面をビルドし、frontend-publish が置く
-# 1. 画面を S3 のバケットに置く。ファイル名にハッシュが付く assets/ は長くキャッシュさせ、
-#    index.html などはキャッシュさせない。古いファイルは、新しいファイルを置いた後に消す
-# 2. CloudFront の index.html のキャッシュを消す
-# 3. dist にない assets/ のファイルは、古い index.html を開いている画面のために7日残してから消す
-# 4. 配置し終えた commit を Parameter Store（/realtime-chat/stg/frontend/deployed-commit）に書く。
-#    1の前には配置中を表す値を書き、途中で止まったら次の run が必ず配置する
-#
-# push で動いたときは、4で書いた commit から frontend/ とこのワークフロー（ビルドに渡す VITE_SERVICE_HOURS）が変わっていなければ、ビルドと1〜4を省く
+# frontend が配置するかを決め（.github/actions/frontend-plan）、frontend-build が AWS の権限なしで画面をビルドし、
+# frontend-publish が S3 に置いて CloudFront のキャッシュを消す（.github/actions/frontend-publish）。
+# push で動いたときは、前に配置し終えた commit から frontend/ とこのワークフロー（ビルドに渡す VITE_SERVICE_HOURS）が
+# 変わっていなければ、ビルドと配置を省く
 #
 # AWS には GitHub Actions の OIDC で、ロール github-deploy-stg を引き受けて入る。
 # ロールの ARN は、リポジトリの Secrets の AWS_DEPLOY_ROLE_ARN_STG に置く（値は infra/stg の output role_arn_github_deploy）。
@@ -43,10 +28,12 @@ on:
       - "backend/**"
       - "frontend/**"
       - ".github/workflows/deploy-stg.yml"
+      - ".github/actions/**"
+      - ".github/scripts/**"
   workflow_dispatch:
     inputs:
       fail_db_check:
-        description: "DB への接続の確認をわざと失敗させ、サービスを前のタスク定義に戻す手順を試す"
+        description: "DB への接続の確認をわざと失敗させ、サービスを確かめ終えたタスク定義に戻す手順を試す"
         type: boolean
         default: false
 
@@ -61,19 +48,14 @@ permissions:
 env:
   AWS_REGION: ap-northeast-1
   ECR_REPOSITORY: rc-backend-stg
-  IMAGE_TAG_PARAMETER: /realtime-chat/stg/backend/image-tag
-  VERIFIED_IMAGE_TAG_PARAMETER: /realtime-chat/stg/backend/verified-image-tag
   ECR_REPOSITORY_URL_PARAMETER: /realtime-chat/stg/ecspresso/ecr-repository-url-backend
   # backend/ecspresso/api/stg/ecspresso.yml の cluster と service に合わせる
   ECS_CLUSTER: rc-stg
   ECS_SERVICE_API: rc-api-stg
-  # infra/stg の RDS の識別子。夜間は EventBridge Scheduler が止める
-  RDS_INSTANCE: rc-db-stg
-  ECSPRESSO_VERSION: 2.8.2
-  ECSPRESSO_SHA256: 62d82c0cd9929c6896c5d507ec79fae6f51524448a6e48a06eb85a864dee4adc
+  VERIFIED_IMAGE_TAG_PARAMETER: /realtime-chat/stg/backend/verified-image-tag
+  VERIFIED_TASK_DEFINITION_PARAMETER: /realtime-chat/stg/backend/verified-task-definition
   FRONTEND_PARAMETER_PREFIX: /realtime-chat/stg/frontend
   FRONTEND_DEPLOYED_COMMIT_PARAMETER: /realtime-chat/stg/frontend/deployed-commit
-  FRONTEND_DEPLOYING: deploying
 
 jobs:
   backend:
@@ -97,97 +79,24 @@ jobs:
           # 公開リポジトリの Actions のログに、AWS のアカウント ID を出さない
           mask-aws-account-id: true
 
-      # サービスが動かしているイメージのタグ（commit の SHA の先頭12文字）の commit を、デプロイ済みの commit とする。
-      # サービスのイメージは、マイグレーションが成功した後にしか入れ替わらないので、その commit までは DB にも反映済み。
-      # マイグレーションを省いても、DB への接続の確認の migrate --check が、適用していないマイグレーションを見つける
-      - name: 前にデプロイした commit からの変更で、動かす手順を決める
-        id: changes
-        env:
-          EVENT_NAME: ${{ github.event_name }}
-        run: |
-          # イメージに入るファイル（backend/Dockerfile の COPY）と、API のサービスとタスク定義
-          image_paths=(
-            backend/Dockerfile
-            backend/.dockerignore
-            backend/manage.py
-            backend/config
-            backend/apps
-            backend/pyproject.toml
-            backend/uv.lock
-            backend/ecspresso/api
-          )
-          # DB の状態に関わるファイル。settings の INSTALLED_APPS と依存の更新で、動かすマイグレーションが変わりうる
-          db_paths=(
-            ':(glob)backend/apps/*/migrations/**'
-            backend/apps/database
-            backend/config/settings
-            backend/pyproject.toml
-            backend/uv.lock
-            backend/ecspresso/db-migrator
-          )
-          deploy=true
-          migration=true
-          deployed=""
-          td=$(aws ecs describe-services --cluster "$ECS_CLUSTER" --services "$ECS_SERVICE_API" \
-            --query 'services[?status==`ACTIVE`].taskDefinition | [0]' --output text)
-          if [ "$td" = "None" ]; then
-            td=""
-          fi
-          echo "サービスのタスク定義: ${td##*/}"
-          if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
-            echo "手で動かしたので、すべての手順を動かします"
-          elif [ -z "$td" ]; then
-            echo "サービスがないので、すべての手順を動かします"
-          else
-            image=$(aws ecs describe-task-definition --task-definition "$td" \
-              --query 'taskDefinition.containerDefinitions[?name==`app`].image | [0]' --output text)
-            deployed="${image##*:}"
-            if ! verified=$(aws ssm get-parameter --name "$VERIFIED_IMAGE_TAG_PARAMETER" \
-                --query Parameter.Value --output text 2> "$RUNNER_TEMP/ssm-error"); then
-              if ! grep -q ParameterNotFound "$RUNNER_TEMP/ssm-error"; then
-                cat "$RUNNER_TEMP/ssm-error" >&2
-                exit 1
-              fi
-              verified=""
-            fi
-            if [ "$verified" != "$deployed" ]; then
-              echo "サービスのイメージのタグ $deployed は、DB への接続を確かめ終えたタグ（${verified:-なし}）と違うので、すべての手順を動かします"
-            elif ! git rev-parse --verify --quiet "${deployed}^{commit}" > /dev/null; then
-              echo "サービスのイメージのタグ $deployed の commit が見つからないので、すべての手順を動かします"
-            elif git diff --quiet "$deployed" HEAD -- "${image_paths[@]}" "${db_paths[@]}"; then
-              echo "$deployed からイメージと DB に関わるファイルが変わっていないので、デプロイを省きます"
-              deploy=false
-              migration=false
-            else
-              echo "$deployed から次のファイルが変わったので、デプロイします"
-              git diff --name-only "$deployed" HEAD -- "${image_paths[@]}" "${db_paths[@]}"
-              if git diff --quiet "$deployed" HEAD -- "${db_paths[@]}"; then
-                echo "DB に関わるファイルは変わっていないので、マイグレーションを省きます"
-                migration=false
-              fi
-            fi
-          fi
-          {
-            echo "deploy=$deploy"
-            echo "migration=$migration"
-            echo "deployed_tag=$deployed"
-            echo "task_definition=$td"
-          } >> "$GITHUB_OUTPUT"
-
-      # stg を止めている時間帯（docs/design/architecture.md の 4.1）は NAT も止まっていて、
-      # API のタスクはイメージもシークレットも取れない。ECS を変えずに失敗で終え、起動した後に動かし直させる
-      - name: stg が動いているかを確かめる
-        if: steps.changes.outputs.deploy == 'true'
-        run: |
-          status=$(aws rds describe-db-instances --db-instance-identifier "$RDS_INSTANCE" \
-            --query 'DBInstances[0].DBInstanceStatus' --output text)
-          if [ "$status" != "available" ]; then
-            echo "::error::RDS（$RDS_INSTANCE）が $status なので、stg は止まっています。配置しません。make aws-up ENV=stg で起動してから、deploy-stg を develop で Run workflow してください"
-            exit 1
-          fi
+      # stg のイメージには ecspresso の定義（backend/ecspresso/api）がすべて入るとみなす。
+      # prd の定義だけを変えたときも、stg で新しいタグのイメージを確かめ、deploy-prd がそのイメージを写す
+      - name: 動かす手順を決める
+        id: plan
+        uses: ./.github/actions/backend-plan
+        with:
+          environment: stg
+          ecs-cluster: ${{ env.ECS_CLUSTER }}
+          ecs-service: ${{ env.ECS_SERVICE_API }}
+          # infra/stg の RDS の識別子。夜間は EventBridge Scheduler が止める
+          rds-instance: rc-db-stg
+          verified-image-tag-parameter: ${{ env.VERIFIED_IMAGE_TAG_PARAMETER }}
+          verified-task-definition-parameter: ${{ env.VERIFIED_TASK_DEFINITION_PARAMETER }}
+          api-config-path: backend/ecspresso/api
+          db-migrator-config-path: backend/ecspresso/db-migrator
 
       - name: イメージのタグとリポジトリを決める
-        if: steps.changes.outputs.deploy == 'true'
+        if: steps.plan.outputs.deploy == 'true'
         run: |
           echo "IMAGE_TAG=${GITHUB_SHA::12}" >> "$GITHUB_ENV"
           # キャッシュは週ごとに分ける。apt-get upgrade の層も、週に1回は作り直して Debian の更新を入れる
@@ -196,13 +105,13 @@ jobs:
           echo "ECR_REPOSITORY_URL=$url" >> "$GITHUB_ENV"
 
       - name: ECR にログインする
-        if: steps.changes.outputs.deploy == 'true'
+        if: steps.plan.outputs.deploy == 'true'
         run: aws ecr get-login-password | docker login --username AWS --password-stdin "${ECR_REPOSITORY_URL%%/*}"
 
       # タグは書き換えられない（immutable）ので、同じ commit でやり直したときは push しない
       - name: 同じタグのイメージが ECR にあるかを確かめる
         id: image
-        if: steps.changes.outputs.deploy == 'true'
+        if: steps.plan.outputs.deploy == 'true'
         run: |
           if aws ecr describe-images --repository-name "$ECR_REPOSITORY" \
               --image-ids "imageTag=$IMAGE_TAG" > /dev/null 2>&1; then
@@ -212,12 +121,12 @@ jobs:
             echo "exists=false" >> "$GITHUB_OUTPUT"
           fi
 
-      - if: steps.changes.outputs.deploy == 'true' && steps.image.outputs.exists != 'true'
+      - if: steps.plan.outputs.deploy == 'true' && steps.image.outputs.exists != 'true'
         uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
 
       # レイヤーのキャッシュは GitHub Actions のキャッシュに置く。依存が変わらなければ、依存を入れる層を作り直さない
       - name: イメージをビルドして push する
-        if: steps.changes.outputs.deploy == 'true' && steps.image.outputs.exists != 'true'
+        if: steps.plan.outputs.deploy == 'true' && steps.image.outputs.exists != 'true'
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: backend
@@ -227,88 +136,23 @@ jobs:
           cache-from: type=gha,scope=${{ env.BUILD_CACHE_SCOPE }}
           cache-to: type=gha,scope=${{ env.BUILD_CACHE_SCOPE }},mode=max
 
-      - name: デプロイするタグを Parameter Store に書く
-        if: steps.changes.outputs.deploy == 'true'
-        run: |
-          aws ssm put-parameter --name "$IMAGE_TAG_PARAMETER" --value "$IMAGE_TAG" \
-            --type String --overwrite > /dev/null
-
-      - name: ecspresso を入れる
-        if: steps.changes.outputs.deploy == 'true'
-        run: |
-          archive="ecspresso_${ECSPRESSO_VERSION}_linux_amd64.tar.gz"
-          curl -fsSL -o "$RUNNER_TEMP/$archive" \
-            "https://github.com/kayac/ecspresso/releases/download/v${ECSPRESSO_VERSION}/${archive}"
-          echo "$ECSPRESSO_SHA256  $RUNNER_TEMP/$archive" | sha256sum --check --strict
-          mkdir -p "$RUNNER_TEMP/bin"
-          tar -xzf "$RUNNER_TEMP/$archive" -C "$RUNNER_TEMP/bin" ecspresso
-          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
-
-      # 終了コードが 0 でなければ ecspresso run が失敗し、後の手順は動かない
-      - name: マイグレーションと DB の利用者の権限付与を動かす
-        if: steps.changes.outputs.migration == 'true'
-        run: ecspresso run --config backend/ecspresso/db-migrator/stg/ecspresso.yml
-
-      # ecspresso deploy は、サービスがないときは作り、安定するまで待つ
-      - name: サービスを更新する
-        if: steps.changes.outputs.deploy == 'true'
-        run: ecspresso deploy --config backend/ecspresso/api/stg/ecspresso.yml
-
-      # ALB のヘルスチェックは DB を使わないので、API の利用者で DB に接続できることをここで確かめる。
-      # --skip-task-definition は、サービスが今使っているタスク定義を、サービスと同じネットワークで動かす。
-      # migrate --check は DB を読むだけで、適用していないマイグレーションがあれば失敗する。
-      # 手で動かすときに fail_db_check を選ぶと、終了コード 1 で終わるコマンドに差し替える
-      - name: API の利用者で DB に接続できることを確かめる
-        id: db_check
-        if: steps.changes.outputs.deploy == 'true'
-        env:
-          FAIL_DB_CHECK: ${{ inputs.fail_db_check }}
-        run: |
-          command='["python","manage.py","migrate","--check"]'
-          if [ "$FAIL_DB_CHECK" = "true" ]; then
-            echo "fail_db_check が選ばれたので、確認をわざと失敗させます"
-            command='["python","-c","raise SystemExit(1)"]'
-          fi
-          ecspresso run --config backend/ecspresso/api/stg/ecspresso.yml --skip-task-definition \
-            --overrides "{\"containerOverrides\":[{\"name\":\"app\",\"command\":$command}]}"
-
-      - name: DB への接続を確かめ終えたタグを Parameter Store に書く
-        if: steps.changes.outputs.deploy == 'true'
-        run: |
-          aws ssm put-parameter --name "$VERIFIED_IMAGE_TAG_PARAMETER" --value "$IMAGE_TAG" \
-            --type String --overwrite > /dev/null
-
-      # デプロイのサーキットブレーカーは、タスクが起動しないときにしか戻さない。
-      # DB に接続できないタスクは起動して ALB のヘルスチェックも通るので、ここで戻す。
-      # サービスを作ったばかりのときは、戻す先がない
-      - name: DB に接続できなかったので、サービスを更新の前のタスク定義に戻す
-        if: failure() && steps.db_check.outcome == 'failure' && steps.changes.outputs.task_definition != ''
-        env:
-          PREVIOUS_TASK_DEFINITION: ${{ steps.changes.outputs.task_definition }}
-        run: |
-          echo "戻す先: ${PREVIOUS_TASK_DEFINITION##*/}"
-          aws ecs update-service --cluster "$ECS_CLUSTER" --service "$ECS_SERVICE_API" \
-            --task-definition "$PREVIOUS_TASK_DEFINITION" > /dev/null
-          aws ecs wait services-stable --cluster "$ECS_CLUSTER" --services "$ECS_SERVICE_API"
-
-      # ECR のライフサイクルポリシーは、deployed- のタグのイメージを、ほかのルールで消さずに数個残す。
-      # 同じイメージにタグを足すだけなので、イメージを push し直さない。
-      # デプロイを省いたときは、サービスが動かしているイメージにタグがあるかを確かめ、なければ付ける
-      - name: サービスが動かしているイメージに deployed- のタグを付ける
-        env:
-          DEPLOYED_IMAGE_TAG: ${{ steps.changes.outputs.deploy == 'true' && env.IMAGE_TAG || steps.changes.outputs.deployed_tag }}
-        run: |
-          tag="deployed-$DEPLOYED_IMAGE_TAG"
-          if aws ecr describe-images --repository-name "$ECR_REPOSITORY" \
-              --image-ids "imageTag=$tag" > /dev/null 2>&1; then
-            echo "タグ $tag はすでにあります"
-            exit 0
-          fi
-          image=$(aws ecr batch-get-image --repository-name "$ECR_REPOSITORY" \
-            --image-ids "imageTag=$DEPLOYED_IMAGE_TAG" --query 'images[0]' --output json)
-          aws ecr put-image --repository-name "$ECR_REPOSITORY" --image-tag "$tag" \
-            --image-manifest "$(jq -r .imageManifest <<< "$image")" \
-            --image-manifest-media-type "$(jq -r .imageManifestMediaType <<< "$image")" > /dev/null
+      - name: デプロイする
+        uses: ./.github/actions/backend-deploy
+        with:
+          deploy: ${{ steps.plan.outputs.deploy }}
+          migration: ${{ steps.plan.outputs.migration }}
+          deployed-tag: ${{ steps.plan.outputs.deployed-tag }}
+          image-tag: ${{ env.IMAGE_TAG }}
+          ecs-cluster: ${{ env.ECS_CLUSTER }}
+          ecs-service: ${{ env.ECS_SERVICE_API }}
+          ecr-repository: ${{ env.ECR_REPOSITORY }}
+          image-tag-parameter: /realtime-chat/stg/backend/image-tag
+          verified-image-tag-parameter: ${{ env.VERIFIED_IMAGE_TAG_PARAMETER }}
+          verified-task-definition-parameter: ${{ env.VERIFIED_TASK_DEFINITION_PARAMETER }}
+          fallback-task-definition: ${{ steps.plan.outputs.fallback-task-definition }}
+          api-config: backend/ecspresso/api/stg/ecspresso.yml
+          db-migrator-config: backend/ecspresso/db-migrator/stg/ecspresso.yml
+          fail-db-check: ${{ inputs.fail_db_check == true }}
 
   # 新しい画面が新しい API を呼べるよう、backend が成功した後にだけ配置する。
   # 依存のパッケージを入れてビルドするジョブ（frontend-build）は、AWS のロールを引き受けない。
@@ -322,7 +166,7 @@ jobs:
       contents: read
       id-token: write
     outputs:
-      deploy: ${{ steps.changes.outputs.deploy }}
+      deploy: ${{ steps.plan.outputs.deploy }}
     steps:
       # 前に配置した commit との差分を見るので、履歴をすべて取る
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -337,37 +181,14 @@ jobs:
           # 公開リポジトリの Actions のログに、AWS のアカウント ID を出さない
           mask-aws-account-id: true
 
-      # Parameter Store の deployed-commit には、配置とキャッシュの削除が終わった後にだけ commit を書く。
-      # 配置の途中は FRONTEND_DEPLOYING の値が入っている
-      - name: 前に配置した commit からの変更で、配置するかを決める
-        id: changes
-        env:
-          EVENT_NAME: ${{ github.event_name }}
-        run: |
-          deploy=true
-          if ! deployed=$(aws ssm get-parameter --name "$FRONTEND_DEPLOYED_COMMIT_PARAMETER" \
-              --query Parameter.Value --output text 2> "$RUNNER_TEMP/ssm-error"); then
-            if ! grep -q ParameterNotFound "$RUNNER_TEMP/ssm-error"; then
-              cat "$RUNNER_TEMP/ssm-error" >&2
-              exit 1
-            fi
-            deployed=""
-          fi
-          if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
-            echo "手で動かしたので、配置します"
-          elif [ -z "$deployed" ]; then
-            echo "前に配置した commit が Parameter Store にないので、配置します"
-          elif [ "$deployed" = "$FRONTEND_DEPLOYING" ]; then
-            echo "前の配置が途中で止まったので、配置します"
-          elif ! git rev-parse --verify --quiet "${deployed}^{commit}" > /dev/null; then
-            echo "前に配置した commit $deployed が見つからないので、配置します"
-          elif git diff --quiet "$deployed" HEAD -- frontend .github/workflows/deploy-stg.yml; then
-            echo "$deployed から frontend/ と .github/workflows/deploy-stg.yml が変わっていないので、配置を省きます"
-            deploy=false
-          else
-            echo "$deployed から frontend/ か .github/workflows/deploy-stg.yml が変わったので、配置します"
-          fi
-          echo "deploy=$deploy" >> "$GITHUB_OUTPUT"
+      - name: 画面を配置するかを決める
+        id: plan
+        uses: ./.github/actions/frontend-plan
+        with:
+          deployed-commit-parameter: ${{ env.FRONTEND_DEPLOYED_COMMIT_PARAMETER }}
+          watch-paths: |
+            frontend
+            .github/workflows/deploy-stg.yml
 
   frontend-build:
     needs: frontend
@@ -415,7 +236,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          sparse-checkout: .github/scripts
+          sparse-checkout: .github
 
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
@@ -429,50 +250,9 @@ jobs:
           # 公開リポジトリの Actions のログに、AWS のアカウント ID を出さない
           mask-aws-account-id: true
 
-      - name: 配置先のバケットとディストリビューションを決める
-        run: |
-          bucket=$(aws ssm get-parameter --name "$FRONTEND_PARAMETER_PREFIX/bucket-name" --query Parameter.Value --output text)
-          distribution=$(aws ssm get-parameter --name "$FRONTEND_PARAMETER_PREFIX/cloudfront-distribution-id" --query Parameter.Value --output text)
-          {
-            echo "FRONTEND_BUCKET=$bucket"
-            echo "CLOUDFRONT_DISTRIBUTION_ID=$distribution"
-          } >> "$GITHUB_ENV"
-
-      # 配置の途中で止まったときに、次の run が差分なしとして配置を省かないよう、S3 を変える前に印を書く
-      - name: 配置を始めたことを Parameter Store に書く
-        run: |
-          aws ssm put-parameter --name "$FRONTEND_DEPLOYED_COMMIT_PARAMETER" --value "$FRONTEND_DEPLOYING" \
-            --type String --overwrite > /dev/null
-
-      # 1. assets/ のファイルは名前に中身のハッシュが付くので、1年キャッシュさせる
-      # 2. dist/assets にあるファイルの、消す予定の印を外す（.github/scripts/prune-frontend-assets.sh）。
-      #    3の後に止まっても、公開した index.html が指すファイルに古い印が残らない
-      # 3. index.html などのほかのファイルは、ブラウザに毎回確かめさせる
-      # 4. dist/ にない、assets/ と _deploy/ の外のファイルを消す。3で置いたファイルは S3 と大きさが同じなので、
-      #    置き直さない
-      - name: 画面のファイルを S3 に置く
-        run: |
-          aws s3 sync dist/assets "s3://$FRONTEND_BUCKET/assets" --no-progress \
-            --cache-control "public, max-age=31536000, immutable"
-          .github/scripts/prune-frontend-assets.sh unmark "$FRONTEND_BUCKET" dist
-          aws s3 sync dist "s3://$FRONTEND_BUCKET" --no-progress --exclude "assets/*" \
-            --cache-control "no-cache"
-          aws s3 sync dist "s3://$FRONTEND_BUCKET" --no-progress --delete --size-only \
-            --exclude "assets/*" --exclude "_deploy/*"
-
-      # 画面の URL（/、/rooms/1 など）は、CloudFront Functions が /index.html に書き換えてからキャッシュを引く
-      - name: CloudFront の index.html のキャッシュを消す
-        run: |
-          id=$(aws cloudfront create-invalidation --distribution-id "$CLOUDFRONT_DISTRIBUTION_ID" \
-            --paths /index.html --query Invalidation.Id --output text)
-          aws cloudfront wait invalidation-completed --distribution-id "$CLOUDFRONT_DISTRIBUTION_ID" --id "$id"
-
-      # dist/assets にない assets/ のファイルは、古い index.html を開いている画面が読むので、7日おいてから消す。
-      # 新しい index.html が公開された後にだけ、印を置き、期限の過ぎたファイルを消す
-      - name: 古い assets に印を置き、期限の過ぎたものを消す
-        run: .github/scripts/prune-frontend-assets.sh retire "$FRONTEND_BUCKET" dist 7
-
-      - name: 配置し終えた commit を Parameter Store に書く
-        run: |
-          aws ssm put-parameter --name "$FRONTEND_DEPLOYED_COMMIT_PARAMETER" --value "$GITHUB_SHA" \
-            --type String --overwrite > /dev/null
+      - name: 画面を配置する
+        uses: ./.github/actions/frontend-publish
+        with:
+          parameter-prefix: ${{ env.FRONTEND_PARAMETER_PREFIX }}
+          deployed-commit-parameter: ${{ env.FRONTEND_DEPLOYED_COMMIT_PARAMETER }}
+          dist: dist
