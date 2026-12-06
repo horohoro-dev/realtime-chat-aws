@@ -234,7 +234,6 @@ jobs:
           image-tag-parameter: /realtime-chat/prd/backend/image-tag
           verified-image-tag-parameter: ${{ env.VERIFIED_IMAGE_TAG_PARAMETER }}
           verified-task-definition-parameter: ${{ env.VERIFIED_TASK_DEFINITION_PARAMETER }}
-          fallback-task-definition: ${{ steps.plan.outputs.fallback-task-definition }}
           api-config: backend/ecspresso/api/prd/ecspresso.yml
           db-migrator-config: backend/ecspresso/db-migrator/prd/ecspresso.yml
 

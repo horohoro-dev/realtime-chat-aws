@@ -24,6 +24,23 @@ locals {
       name                  = "AWSManagedRulesKnownBadInputsRuleSet"
       rule_action_overrides = {}
     }
+    sqli = {
+      priority = 4
+      name     = "AWSManagedRulesSQLiRuleSet"
+      # チャットの本文に SQL の文が入ると当たることがあるので、すべてのルールを数えるだけにする。止める前に stg の WAF のログで誤検知を確かめる（ADR-0006）
+      rule_action_overrides = {
+        for rule in [
+          "SQLi_QUERYARGUMENTS",
+          "SQLiExtendedPatterns_QUERYARGUMENTS",
+          "SQLi_BODY",
+          "SQLiExtendedPatterns_BODY",
+          "SQLiExtendedPatterns_HEADER",
+          "SQLi_COOKIE",
+          "SQLi_URIPATH",
+          "SQLiExtendedPatterns_URIPATH",
+        ] : rule => "誤検知を確かめるまで止めない"
+      }
+    }
   }
 }
 

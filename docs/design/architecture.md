@@ -56,6 +56,13 @@ Route 53 → CloudFront ＋ WAF
 
 最初の段階ではメッセージを数秒ごとに取りに行く方式（ポーリング）で作り、[作業計画](../roadmap.md)の Step 5 で WebSocket に置き換えます。
 
+方針（決定）：Step 5 の作り方は [ADR-0007](../adr/0007-websocket-elasticache-serverless.md) にあります。
+
+- バックエンドは gunicorn と uvicorn のワーカーで、ASGI で動かします。
+- WebSocket のパスは `/ws/rooms/<room_id>/` です。CloudFront の `/ws/*` の経路で、API と同じ ALB に送ります。
+- 画面は 30 秒ごとに ping を送ります。切れたらつなぎ直し、メッセージの一覧を取り直します。
+- 配信には ElastiCache Serverless（Valkey）を stg と prd に1つずつ置きます。Serverless は複数の AZ に分けて置かれ、データを保存しません。
+
 ### 3.2 メッセージの保存と配信
 
 方針（決定）：メッセージの保存は RDS（PostgreSQL）、配信は ElastiCache と役割を分けます（[ADR-0001](../adr/0001-realtime-websocket-elasticache.md)）。
@@ -99,14 +106,13 @@ Route 53 → CloudFront ＋ WAF
 方針（未決定）：
 
 - ECS のタスクと NAT インスタンスは、prd では2つの AZ に置きます。
-- ElastiCache は配信だけに使い、データを保存しません。prd は別の AZ にレプリカを置き、ノードの障害のときに自動で切り替えます。
 - S3 のバックアップは、添付ファイルを作るとき（Step 6）に決めます。
 
 ### 3.7 認証
 
 方針（決定）：stg と prd のログインは、Cognito のマネージドログイン（`auth.<環境のドメイン>`）で行い、Django が OIDC の認可コードのフローで結果を受け取って、Django のセッションを作ります。ルームのメンバーかどうかの判定は、Django が DB を見て行います。
 
-方針（未決定）：WebSocket の接続も、同じドメインのセッションの Cookie で認証します（Step 5）。
+方針（決定）：WebSocket の接続も、同じドメインのセッションの Cookie で認証します。Origin が `ALLOWED_HOSTS` のものでない接続と、ルームのメンバーでない接続は拒みます（[ADR-0007](../adr/0007-websocket-elasticache-serverless.md)）。
 
 ログインの流れ：
 
@@ -154,45 +160,17 @@ Route 53 → CloudFront ＋ WAF
 | 1 | `rate-limit` | 1つの IP から5分に2000件を超えたら、下回るまで止める。画面は3秒ごとにメッセージを取り直すので、1つの画面で5分に約100件になる |
 | 2 | `common` | `AWSManagedRulesCommonRuleSet`。OWASP の上位の攻撃（XSS、大きすぎる本文など） |
 | 3 | `known-bad-inputs` | `AWSManagedRulesKnownBadInputsRuleSet`。Log4j などの既知の悪い入力 |
+| 4 | `sqli` | `AWSManagedRulesSQLiRuleSet`。SQL インジェクション。誤検知を確かめるまで、止めずに数えるだけにする |
+
+ルールの選び方、比べたほかのマネージドルール、WAF の料金と付ける場所の理由は、[ADR-0006](../adr/0006-waf-cloudfront-managed-rules.md) にあります。
 
 - どのルールにも当たらないリクエストは通します。
 - 誤検知が出たルールは、マネージドルールの中のそのルールだけを、止めずに数える（`rule_action_overrides` で Count にする）形で除外します。除外した理由は、モジュールのコードのコメントに書きます。
-- ログは us-east-1 の CloudWatch Logs（`aws-waf-logs-rc-<env>`）に送り、30日残します。誤検知を調べるために、止めたリクエストと数えたリクエストだけを残します。Cookie（セッションと CSRF のトークン）は伏せます。
-- Web ACL を付けるのは、環境ごとに CloudFront のディストリビューション1つだけです。ALB と Cognito のユーザープールには付けません。理由は下の「WAF の料金と付ける場所」にあります。
+- ログは us-east-1 の CloudWatch Logs（`aws-waf-logs-rc-<env>`）に送り、30日残します。誤検知を調べるために、止めたリクエストと数えたリクエストだけを残します。Cookie（セッションと CSRF のトークン）と `X-CSRFToken` ヘッダーの値は、ログとリクエストのサンプルの両方で置き換えます（データ保護）。
+- Web ACL を付けるのは、環境ごとに CloudFront のディストリビューション1つだけです。ALB と Cognito のユーザープールには付けません。
+- API の応答をキャッシュしないことは、WAF とは別に CloudFront の設定で守っています（`/api/*` は `Managed-CachingDisabled`）。
 - Shield Standard は追加の料金なしで自動的に有効です。Shield Advanced は月額の料金が高いため使いません。
 - WAF の検知を Slack に通知することは、Step 7 で決めます。
-
-#### WAF の料金と付ける場所
-
-AWS WAF の料金は、2027-02-01 から次の形に変わります（AWS の料金のページで 2026-12-06 に確かめた）。この構成は、新しい料金に合わせて決めています。
-
-| 項目 | 2027-02-01 から | 2027-01-31 まで |
-|---|---|---|
-| 保護するリソース（Web ACL を付けたリソース。CloudFront のディストリビューション1つは1つ） | 1つにつき1時間 0.01 USD（月 約 7.30 USD） | なし |
-| Web ACL、ルール、ルールグループ | 基本の料金に含まれる（数の制限なし、1つの Web ACL で 2,500 WCU まで） | Web ACL が月 5 USD、ルールとルールグループが1つにつき月 1 USD |
-| リクエスト | 100 万件あたり 0.60 USD（Web ACL が検査したすべてのリクエスト。止めたものも数える） | 同じ |
-| マネージドルール | 共通（Core rule set）、IP の評判、既知の悪い入力、Bot Control の common は基本の料金に含まれる。プレミアム（Bot Control の targeted、Fraud Control など）は 100 万件あたり 5 USD を足す | プレミアムでないものは、ルールグループとして月 1 USD |
-| ログ | リクエスト 100 万件あたり 500 MB までの CloudWatch Logs の取り込みが含まれる | 同じ |
-
-切り替えは自動で、することはありません。2027-01-31 までは今の料金で請求されます。
-
-新しい料金では、ルールの数ではなく、Web ACL を付けるリソースの数とリクエストの数で決まります。そこで、WAF は画面と API の両方を受ける CloudFront の1か所だけに付けます。月額は、1つの環境で次の式になります（N は CloudFront が受けるリクエストの数、N_api はそのうち `/api/*` の数。単位は 100 万件）。
-
-| 構成 | WAF の月額 | ほかに変わる費用 | そのほか |
-|---|---|---|---|
-| CloudFront にだけ付ける（採用） | 7.30 + 0.60 × N | なし | 画面と API の両方を守る。ALB は内部向けなので、WAF を通らずに届く道がない |
-| CloudFront と ALB の両方に付ける | 14.60 + 0.60 × (N + N_api) | なし | API のリクエストを2回検査する。ALB は内部向けなので、ALB の WAF で防げるものが増えない |
-| ALB にだけ付ける（CloudFront に付けない） | 7.30 + 0.60 × N_api | ALB をインターネット向けに戻すので、パブリック IPv4 が月 約 7.30 USD かかる | 画面は守らない。CloudFront を通らない道が開く |
-| 画面と API を別々の CloudFront にし、それぞれに付ける | 14.60 + 0.60 × N | CloudFront のディストリビューションと証明書の管理が2つになる | 画面と API でルールを分けられるが、1つの Web ACL の中でもパスでルールを絞れる（下） |
-
-- 例として、1つの環境で月 100 万件（API が 80 万件）なら、採用した構成は月 約 7.90 USD です。stg と prd の2つで月 約 15.80 USD です。メッセージは3秒ごとに取り直すので、リクエストのほとんどは `/api/*` です。
-- 画面のファイルも CloudFront のキャッシュから返る前に WAF が検査するので、キャッシュでリクエストの料金は減りません。
-- 画面と API で守りたいものは違います。ルールを分けたいときは、Web ACL を分けずに、マネージドルールの `scope_down_statement` でパス（例：`/api/` で始まるもの）に絞ります。新しい料金では、ルールを増やしても料金は変わりません。
-- 1つの Web ACL に集めると、ルールの変更が画面と API の両方に効きます。変更は stg で WAF のログを見て確かめてから prd に入れます（develop から main への順番）。
-- Cognito のマネージドログイン（`auth.<環境のドメイン>`）は、この CloudFront を通らないので、この Web ACL は効きません。ユーザープールに Web ACL を付けると、保護するリソースが1つ増えます（月 約 7.30 USD）。利用者が少ないうちは付けません。
-- API の応答をキャッシュしないことは、WAF とは別に CloudFront の設定で守っています（`/api/*` は `Managed-CachingDisabled`）。
-- VPC オリジンにしたので、ALB のパブリック IPv4（月 約 7.30 USD）がなくなります。WAF の保護するリソースの料金と同じくらいです。
-- Bot Control の common も基本の料金に含まれるようになりますが、2027-01-31 までは Web ACL ごとに月 10 USD とリクエストの料金がかかります。また、curl や HTTP のライブラリからのリクエストを止めるルールがあるので、入れるときは stg で Count にして影響を見てから決めます。
 
 ### 3.9 監視と通知
 
@@ -254,7 +232,7 @@ AWS WAF の料金は、2027-02-01 から次の形に変わります（AWS の料
 - 夜間と休日は、EventBridge Scheduler（決めた時刻に AWS の操作を実行するサービス）で、ECS のタスク数を 0 にし、RDS と NAT インスタンスを止めます。
 - 止めている間は、CloudFront がメンテナンスのページを返します。
 - RDS は止めてから7日たつと自動で起動します。毎日起動するので、この上限にはかかりません。
-- ElastiCache はノードを止める機能がない見込みです（要確認）。動かしたままにするか、ElastiCache Serverless にするか、時間外は削除するかを Step 5 で決めます。
+- ElastiCache は Serverless にし、時間外も動かしたままにします。止める機能がなく、消して作り直す仕組みを作っても安くなるのは月 約 5.6 USD だけだからです（[ADR-0007](../adr/0007-websocket-elasticache-serverless.md)）。
 
 ### 4.1 動かす時間帯と止め方
 

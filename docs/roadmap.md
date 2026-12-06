@@ -81,7 +81,7 @@
 
 - Django Channels と WebSocket。ポーリングをやめる
 - ElastiCache（Valkey）。ECS のタスクが2つ以上でもメッセージが届く
-- ElastiCache の夜間と休日の扱いを決める（[ADR-0001](adr/0001-realtime-websocket-elasticache.md) の「結果」）
+- ElastiCache は Serverless にし、夜間と休日も動かしたままにする（[ADR-0007](adr/0007-websocket-elasticache-serverless.md)）
 
 完了条件：prd で、別々のタスクにつながった2人の間でメッセージが即時に届く。
 
