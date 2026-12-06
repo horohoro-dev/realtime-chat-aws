@@ -11,6 +11,7 @@ ADR（Architecture Decision Record）は、構成や技術を選んだ理由を�
 | [0003](0003-terraform-hcp-terraform.md) | Terraform の plan と apply を HCP Terraform の VCS 連携で動かす | 決定 |
 | [0004](0004-prd-rds-multi-az-instance.md) | prd の RDS をマルチ AZ 配置（インスタンス）にする | 決定 |
 | [0005](0005-alb-cloudfront-vpc-origin.md) | ALB を内部向けにし、CloudFront の VPC オリジンからだけ受ける | 決定 |
+| [0006](0006-waf-cloudfront-managed-rules.md) | WAF を CloudFront にだけ付け、AWS のマネージドルールと IP ごとの回数の制限で守る | 決定 |
 
 ## 書き方
 
