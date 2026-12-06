@@ -29,6 +29,12 @@ export default defineConfig(({ mode }) => {
           // Host を画面のオリジンのままにする。Django の CSRF の検査は Origin と Host が同じかを見る
           changeOrigin: false,
         },
+        "/ws": {
+          target: process.env.API_PROXY_TARGET ?? "http://localhost:8000",
+          ws: true,
+          // Django Channels の OriginValidator は、ブラウザが送った Origin（画面のオリジン）を見る
+          changeOrigin: false,
+        },
       },
     },
     test: {

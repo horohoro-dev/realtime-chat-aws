@@ -1,7 +1,10 @@
 """Playwright の E2E テストで動かす開発サーバーの設定。"""
 
+import os
+
 import dj_database_url
 
+from config.settings.base import redis_channel_layers
 from config.settings.local import *  # noqa: F403  設定の継承は Django の慣習
 from config.settings.local import INSTALLED_APPS
 
@@ -16,5 +19,8 @@ DATABASES = {
     ),
 }
 
-# 配信は1つのプロセスの中で足りるので、Valkey を使わない
-CHANNEL_LAYERS = {"default": {"BACKEND": "channels.layers.InMemoryChannelLayer"}}
+# 配信のグループ名はルームと利用者の id から作る。開発の Django と同じ Valkey の DB を使うと、
+# id の同じルームと利用者の間でメッセージと「接続を閉じる」知らせが混ざるので、DB の番号を分ける
+CHANNEL_LAYERS = redis_channel_layers(
+    os.environ.get("E2E_CHANNEL_LAYER_URL", "").strip() or "redis://127.0.0.1:6379/1"
+)
