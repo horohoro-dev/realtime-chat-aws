@@ -17,7 +17,8 @@
      3. `make -C backend migrate` でマイグレーションを適用します。
    - `POSTGRES_PORT` を変えている場合は、`make db-up` にも同じ `POSTGRES_PORT` を付け、`DATABASE_URL` を同じポートに合わせます（手順3）。
 5. `frontend/` で `make dev` を実行します。
-   - Vite の開発サーバーは、`/api` へのリクエストを `http://localhost:8000` に転送します（`server.proxy`）。stg と prd と同じく、フロントエンドと API を同じオリジンから配信する形にして、セッション Cookie と CSRF トークンをそのまま使うためです。
+   - Vite の開発サーバーは、`/api` へのリクエストと `/ws` の WebSocket を `http://localhost:8000` に転送します（`server.proxy`）。stg と prd と同じく、フロントエンドと API を同じオリジンから配信する形にして、セッション Cookie と CSRF トークンをそのまま使うためです。
+   - チャットの画面は、新しいメッセージを WebSocket で受けます。`make run`（WSGI）では WebSocket がつながらず、ほかの人のメッセージは画面を開き直すまで出ません。チャットを試すときは `make run-asgi` を使います。
    - 転送のときに `Host` のヘッダーを書き換えません（`changeOrigin: false`）。Django の CSRF の検査は、POST の `Origin` と `Host` が同じオリジンかを見るので、書き換えると 403 になります。
 6. 手元では、Cognito を使わずに仮のログインを使います。仮のログインと管理画面は、AWS の環境の設定（`config.settings.deployed`）にはありません。
    - `make -C backend createsuperuser` か管理画面（`/admin/`）で利用者を作ります。
@@ -27,10 +28,10 @@
 7. 検査とテストは、リポジトリ直下の `make lint` と `make test` で動かします。CI と同じコマンドです。
 8. E2E テスト（Playwright）は、リポジトリ直下の `make e2e` で動かします。2人の利用者が別々のブラウザのコンテキストでログインし、同じルームでメッセージを送り合うことを確かめます。
    1. 初回は `frontend/` で `pnpm exec playwright install chromium` を実行してブラウザを入れます。
-   2. `make db-up` で PostgreSQL を起動しておきます。
+   2. `make db-up` で PostgreSQL と Valkey を起動しておきます。WebSocket の配信に Valkey を使います（接続先は `config.settings.local` と同じく `CHANNEL_LAYER_URL`、既定 `redis://127.0.0.1:6379/0`）。
    3. `make e2e` を実行します。Playwright（`frontend/playwright.config.ts` の `webServer`）が次の2つを起動し、テストが終わると止めます。
-      - Django の開発サーバー（`http://127.0.0.1:8001`、設定は `config.settings.e2e`）。起動の前に `manage.py prepare_e2e` が、E2E の DB がなければ作り、マイグレーションを適用し、テストの利用者 `e2e-alice` と `e2e-bob` を作ります。
-      - 画面をビルドして配信する `vite preview`（`http://localhost:4173`）。`/api` へのリクエストは 8001番の Django に転送します。画面と API が同じオリジンになるので、セッション Cookie と CSRF トークンがそのまま使えます。
+      - Django（`http://127.0.0.1:8001`、設定は `config.settings.e2e`）。WebSocket を受けるため、`runserver` ではなく ASGI のサーバー（uvicorn）で動かします。起動の前に `manage.py prepare_e2e` が、E2E の DB がなければ作り、マイグレーションを適用し、テストの利用者 `e2e-alice`、`e2e-bob`、`e2e-carol` を作ります。
+      - 画面をビルドして配信する `vite preview`（`http://localhost:4173`）。`/api` へのリクエストと `/ws` の WebSocket は 8001番の Django に転送します。画面と API が同じオリジンになるので、セッション Cookie と CSRF トークンがそのまま使えます。
    - E2E の DB は、開発に使う DB と分けます。既定は `postgres://postgres:postgres@localhost:5432/e2e` で、ほかの接続先は `E2E_DATABASE_URL` で渡します（例：`E2E_DATABASE_URL=postgres://postgres:postgres@localhost:5433/e2e make e2e`）。`DATABASE_URL` は E2E では使いません。
    - テストの利用者のパスワードは、公開してよいテスト用の固定の値で、`frontend/e2e/users.ts` にあります。E2E の DB のほかでは使いません。
    - `make e2e` は何度動かしても構いません。DB と利用者がすでにあれば、そのまま使います。テストが作るルームは、名前に時刻を付けて毎回別のものにします。

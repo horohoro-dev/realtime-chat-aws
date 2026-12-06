@@ -38,7 +38,15 @@ def test_local_reads_channel_layer_url(monkeypatch):
     assert channel_layer_addresses(local) == ["redis://127.0.0.1:6380/1"]
 
 
-def test_e2e_uses_in_memory_channel_layer(monkeypatch):
+def test_e2e_uses_valkey_like_local(monkeypatch):
     e2e = load_settings(monkeypatch, "config.settings.e2e")
 
-    assert e2e.CHANNEL_LAYERS == {"default": {"BACKEND": "channels.layers.InMemoryChannelLayer"}}
+    assert channel_layer_addresses(e2e) == ["redis://127.0.0.1:6379/0"]
+
+
+def test_e2e_reads_channel_layer_url(monkeypatch):
+    e2e = load_settings(
+        monkeypatch, "config.settings.e2e", CHANNEL_LAYER_URL="redis://127.0.0.1:6380/1"
+    )
+
+    assert channel_layer_addresses(e2e) == ["redis://127.0.0.1:6380/1"]

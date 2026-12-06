@@ -76,7 +76,7 @@ Route 53 → CloudFront ＋ WAF
 - 接続先の Valkey は、ECS のタスクに環境変数 `CHANNEL_LAYER_URL` で渡します。stg と prd では TLS（`rediss://`）だけを受け付けます。
 - `CHANNEL_LAYER_URL` がないか空のときは、channel layer を使いません。WebSocket の接続を拒み、メッセージの配信を省きます。HTTP の API はそのまま動きます。
 - channel layer は channels_redis の `RedisChannelLayer` を使います。Serverless で動かなかったときの切り替え先（`RedisPubSubChannelLayer`）は ADR-0007 にあり、`backend/config/settings/base.py` の1か所で変えられます。
-- ローカルは docker compose の Valkey、自動テストと E2E はメモリの channel layer を使います。
+- ローカルと E2E は docker compose（CI ではサービスコンテナ）の Valkey、バックエンドの自動テストはメモリの channel layer を使います。
 - 接続したときと切れたときに、利用者の id とルームの id をログ（INFO）に出します。
 
 ### 3.2 メッセージの保存と配信

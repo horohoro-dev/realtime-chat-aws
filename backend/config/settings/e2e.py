@@ -1,4 +1,7 @@
-"""Playwright の E2E テストで動かす開発サーバーの設定。"""
+"""Playwright の E2E テストで動かす開発サーバーの設定。
+
+WebSocket の配信は、local の設定の Valkey（CHANNEL_LAYER_URL、既定 redis://127.0.0.1:6379/0）を通す。
+"""
 
 import dj_database_url
 
@@ -15,6 +18,3 @@ DATABASES = {
         default="postgres://postgres:postgres@localhost:5432/e2e",
     ),
 }
-
-# 配信は1つのプロセスの中で足りるので、Valkey を使わない
-CHANNEL_LAYERS = {"default": {"BACKEND": "channels.layers.InMemoryChannelLayer"}}
