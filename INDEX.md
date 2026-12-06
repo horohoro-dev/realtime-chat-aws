@@ -1,7 +1,7 @@
 # リポジトリのフォルダ構成
 
 作成日：2026-11-25
-更新日：2026-12-05
+更新日：2026-12-06
 
 このリポジトリのフォルダ構成です。文書の目次は [docs/README.md](docs/README.md) にあります。
 
@@ -14,6 +14,7 @@ realtime-chat-aws/
 ├── LICENSE                       # MIT
 ├── THIRD_PARTY_NOTICES.md        # 取り込んだファイルのライセンス
 ├── CLAUDE.md                     # Claude Code と人が守る決まり（言語、公開してよい内容、PR、コメント、検査、ライセンス）
+├── AGENTS.md                     # Codex などのエージェント向けの決まりと、Codex のレビューの基準
 ├── Makefile                      # リポジトリ全体の入口。make help で一覧。中身は各サービスの Makefile に任せる
 ├── mk/                           # 各サービスの Makefile が include する共通の入口
 │   ├── common.mk                 # help、ENV の検査、コミットのハッシュ
