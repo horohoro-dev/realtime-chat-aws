@@ -53,6 +53,52 @@ TEMPLATES = [
 
 WSGI_APPLICATION = "config.wsgi.application"
 
+ASGI_APPLICATION = "config.asgi.application"
+
+# WebSocket の接続を許す Origin（例：https://example.com）。
+# ここにない Origin と、Origin のない接続は拒む
+WEBSOCKET_ALLOWED_ORIGINS: list[str] = []
+
+# WebSocket の接続は、この秒数で閉じる。画面がつなぎ直すときに、セッションと所属を確かめ直す。
+# channel layer のグループへの登録が切れる group_expiry（既定は1日）より短くする
+WEBSOCKET_MAX_AGE_SECONDS = 60 * 60
+
+# 空のとき WebSocket の接続を拒み、メッセージの配信もしない。HTTP の API は動く
+CHANNEL_LAYERS: dict[str, dict] = {}
+
+# ElastiCache Serverless（クラスターモード）で配信できないときは、
+# channels_redis.pubsub.RedisPubSubChannelLayer にする（docs/adr/0007）
+REDIS_CHANNEL_LAYER_BACKEND = "channels_redis.core.RedisChannelLayer"
+
+
+def redis_channel_layers(url: str) -> dict[str, dict]:
+    """Valkey（redis:// か rediss:// の URL）を使う CHANNEL_LAYERS を返す。"""
+    host = {
+        "address": url,
+        # 接続先に届かないときや応答がないとき、メッセージの送信の応答を待たせ続けない
+        "socket_connect_timeout": 5,
+        # channels_redis はメッセージを待つとき BZPOPMIN で最大5秒止まるので、それより長くする
+        "socket_timeout": 15,
+    }
+    return {"default": {"BACKEND": REDIS_CHANNEL_LAYER_BACKEND, "CONFIG": {"hosts": [host]}}}
+
+
+# apps の INFO 以上のログを標準エラーに出す。ECS では CloudWatch Logs に送られる
+LOGGING = {
+    "version": 1,
+    "disable_existing_loggers": False,
+    "formatters": {
+        "default": {"format": "[{asctime}] [{levelname}] {name}: {message}", "style": "{"},
+    },
+    "handlers": {
+        "console": {"class": "logging.StreamHandler", "formatter": "default"},
+    },
+    "loggers": {
+        "apps": {"handlers": ["console"], "level": "INFO"},
+    },
+}
+
+
 AUTH_PASSWORD_VALIDATORS = [
     {"NAME": "django.contrib.auth.password_validation.UserAttributeSimilarityValidator"},
     {"NAME": "django.contrib.auth.password_validation.MinimumLengthValidator"},

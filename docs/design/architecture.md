@@ -63,6 +63,22 @@ Route 53 → CloudFront ＋ WAF
 - 画面は 30 秒ごとに ping を送ります。切れたらつなぎ直し、メッセージの一覧を取り直します。
 - 配信には ElastiCache Serverless（Valkey）を stg と prd に1つずつ置きます。Serverless は複数の AZ に分けて置かれ、データを保存しません。
 
+方針（決定）：WebSocket で送る JSON と、配信の設定は次のとおりです。
+
+- 画面からは `{"type": "ping"}` だけを受け、`{"type": "pong"}` を返します。ほかに受けたものは無視します。メッセージの書き込みは HTTP の API で行います。
+- メッセージの送信の API（`POST /api/rooms/<room_id>/messages/`）は、保存がコミットされた後に、同じルームの接続へ次の形で配ります。`message` は、メッセージの一覧の API が返す1件と同じ JSON です。
+
+  ```json
+  {"type": "message", "message": {"id": 1, "sender": {"id": 2, "username": "alice"}, "body": "こんにちは", "created_at": "2026-12-06T12:00:00+09:00"}}
+  ```
+
+- 配信に失敗しても、メッセージは保存済みなので、送信の API は 201 を返し、失敗をログに残します。画面はつなぎ直したときに一覧を取り直します。
+- 接続先の Valkey は、ECS のタスクに環境変数 `CHANNEL_LAYER_URL` で渡します。stg と prd では TLS（`rediss://`）だけを受け付けます。
+- `CHANNEL_LAYER_URL` がないか空のときは、channel layer を使いません。WebSocket の接続を拒み、メッセージの配信を省きます。HTTP の API はそのまま動きます。
+- channel layer は channels_redis の `RedisChannelLayer` を使います。Serverless で動かなかったときの切り替え先（`RedisPubSubChannelLayer`）は ADR-0007 にあり、`backend/config/settings/base.py` の1か所で変えられます。
+- ローカルは docker compose の Valkey、自動テストと E2E はメモリの channel layer を使います。
+- 接続したときと切れたときに、利用者の id とルームの id をログ（INFO）に出します。
+
 ### 3.2 メッセージの保存と配信
 
 方針（決定）：メッセージの保存は RDS（PostgreSQL）、配信は ElastiCache と役割を分けます（[ADR-0001](../adr/0001-realtime-websocket-elasticache.md)）。
@@ -112,7 +128,19 @@ Route 53 → CloudFront ＋ WAF
 
 方針（決定）：stg と prd のログインは、Cognito のマネージドログイン（`auth.<環境のドメイン>`）で行い、Django が OIDC の認可コードのフローで結果を受け取って、Django のセッションを作ります。ルームのメンバーかどうかの判定は、Django が DB を見て行います。
 
-方針（決定）：WebSocket の接続も、同じドメインのセッションの Cookie で認証します。Origin が `ALLOWED_HOSTS` のものでない接続と、ルームのメンバーでない接続は拒みます（[ADR-0007](../adr/0007-websocket-elasticache-serverless.md)）。
+方針（決定）：WebSocket の接続も、同じドメインのセッションの Cookie で認証します（[ADR-0007](../adr/0007-websocket-elasticache-serverless.md)）。次の接続は拒みます。
+
+- Origin が画面のオリジン（環境変数 `APP_ORIGIN`）でない接続と、Origin のない接続。Django Channels の `OriginValidator` を使い、許す Origin を設定 `WEBSOCKET_ALLOWED_ORIGINS` の1か所で決めます。ワイルドカードは使いません。
+  - `ALLOWED_HOSTS` は ALB のホストです。CloudFront から ALB に送るときに Host が ALB の名前に変わるためです。画面のオリジンとは一致しないので、`ALLOWED_HOSTS` で Origin を検査する `AllowedHostsOriginValidator` は使いません。
+  - ローカルは Vite の開発サーバー（`http://localhost:5173`）、`vite preview`（`http://localhost:4173`）、Django（`http://localhost:8000`、`http://127.0.0.1:8000`）を許します。
+- ログインしていない接続と、利用者名を決めていない利用者の接続。HTTP の API と同じ条件です。
+- ないルームと、ルームのメンバーでない接続。
+
+つないだ後は、次のときに接続を閉じます（`backend/apps/rooms/consumers.py`、`backend/apps/rooms/signals.py`）。
+
+- ログアウトしたとき：その利用者のすべての接続を閉じます。
+- ルームのメンバーから外されたとき：その利用者の、そのルームの接続を閉じます。
+- 接続から `WEBSOCKET_MAX_AGE_SECONDS`（1時間）たったとき。画面はつなぎ直し、そのときにセッションと所属を確かめ直します。セッションの期限切れは、これで反映します。
 
 ログインの流れ：
 

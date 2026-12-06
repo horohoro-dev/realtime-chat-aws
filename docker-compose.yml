@@ -1,4 +1,6 @@
-# 開発者の PC で使う PostgreSQL。接続情報は CI のサービスコンテナ（.github/workflows/ci.yml）と同じ固定値。
+# 開発者の PC で使う PostgreSQL と Valkey。
+# PostgreSQL の接続情報は CI のサービスコンテナ（.github/workflows/ci.yml）と同じ固定値。
+# Valkey は WebSocket の配信（Django Channels の channel layer）に使う。データは保存しない
 services:
   postgres:
     image: postgres:17
@@ -10,6 +12,16 @@ services:
       - postgres-data:/var/lib/postgresql/data
     healthcheck:
       test: ["CMD", "pg_isready", "-U", "postgres"]
+      interval: 5s
+      retries: 10
+
+  valkey:
+    image: valkey/valkey:8
+    # 認証がないので、PC の外からはつなげないようにする
+    ports:
+      - "127.0.0.1:${VALKEY_PORT:-6379}:6379"
+    healthcheck:
+      test: ["CMD", "valkey-cli", "ping"]
       interval: 5s
       retries: 10
 

@@ -7,8 +7,10 @@
    2. リポジトリ直下で `mise install` を実行すると、`mise.toml` に書いた版の Node.js、Python、uv、Terraform、tflint、SOPS、age、Trivy が入ります。
    3. pnpm は Corepack で入れます。Node.js 25 からは Corepack が同梱されないので、`npm install -g corepack` で Corepack を入れてから `corepack enable` を実行します。pnpm の版は `frontend/package.json` の `packageManager` で決まります。
 2. リポジトリ直下で `make setup` を実行し、バックエンドとフロントエンドの依存を入れます。
-3. `make db-up` で PostgreSQL を起動します。5432番がほかで使われているときは、`POSTGRES_PORT=5433 make db-up` のようにポートを変え、`DATABASE_URL=postgres://postgres:postgres@localhost:5433/postgres` を環境変数で渡します。
+3. `make db-up` で PostgreSQL と Valkey を起動します。5432番がほかで使われているときは、`POSTGRES_PORT=5433 make db-up` のようにポートを変え、`DATABASE_URL=postgres://postgres:postgres@localhost:5433/postgres` を環境変数で渡します。Valkey の 6379番がほかで使われているときは、`VALKEY_PORT=6380 make db-up` のようにポートを変え、`CHANNEL_LAYER_URL=redis://127.0.0.1:6380/0` を環境変数で渡します。
 4. `backend/` で `make migrate`、`make run` を実行します。
+   - `make run` は Django の開発サーバー（WSGI）で、WebSocket（`/ws/rooms/<room_id>/`）を受けません。WebSocket も試すときは、代わりに `make run-asgi` を使います。uvicorn で ASGI のアプリ（`config.asgi`）を動かし、HTTP の API と WebSocket を同じ 8000番で受けます。管理画面の CSS などの静的ファイルは配信しません。
+   - メッセージを送ると、Valkey を通して同じルームの WebSocket に配ります。Valkey が動いていないと配信は失敗しますが、メッセージは保存され、送信の API は 201 を返します。
    - 独自の利用者のモデル（`accounts.User`）に切り替える前に `migrate` した DB は、`InconsistentMigrationHistory` で止まります。標準の利用者のモデルを前提にしたマイグレーション（`admin`、`auth` など）が、すでに適用されているためです。ローカルの DB には残すべきデータがないので、DB を作り直します。
      1. リポジトリ直下で `docker compose down -v` を実行します。PostgreSQL のボリュームを消します。
      2. `make db-up` で PostgreSQL を起動し直します。
