@@ -50,7 +50,7 @@ locals {
     app_username = "rc_app"
   }
 
-  # 日本時間の毎日 9:00〜24:00 だけ動かす
+  # 日本時間の毎日 9:00〜24:00 だけ動かす。変えたときは、prd に画面を配置するワークフローが渡す VITE_SERVICE_HOURS（メンテナンスのページに出す時間帯）も変える
   scheduler = {
     timezone = "Asia/Tokyo"
     cron = {

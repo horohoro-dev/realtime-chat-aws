@@ -57,7 +57,7 @@ locals {
     app_username = "rc_app"
   }
 
-  # 日本時間の毎日 12:00〜翌 3:00 だけ動かす
+  # 日本時間の毎日 12:00〜翌 3:00 だけ動かす。変えたときは、.github/workflows/deploy-stg.yml の VITE_SERVICE_HOURS（メンテナンスのページに出す時間帯）も変える
   scheduler = {
     timezone = "Asia/Tokyo"
     cron = {
