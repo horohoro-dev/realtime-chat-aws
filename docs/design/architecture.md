@@ -22,7 +22,7 @@ Route 53 → CloudFront ＋ WAF
              |                    |
              | 画面の配信          | /api/* と /ws/*
              v                    v
-   S3（フロントエンド）       ALB（パブリックサブネット、2つの AZ）
+   S3（フロントエンド）       ALB（内部向け、プライベートサブネット、2つの AZ）
                                   |
                                   v
                     ECS on Fargate（Django。プライベートサブネット、2つの AZ）
@@ -146,10 +146,53 @@ Route 53 → CloudFront ＋ WAF
 
 ### 3.8 WAF と Shield
 
-方針（未決定）：
+方針（決定）：WAF の Web ACL を、stg と prd の CloudFront に付けます（`infra/modules/aws/wafv2`）。CloudFront 用なので us-east-1 に作ります。ALB は内部向けにし、CloudFront の VPC オリジンからだけ受けるので、WAF を通らずに ALB に届く道はありません（[ADR-0005](../adr/0005-alb-cloudfront-vpc-origin.md)）。
 
-- WAF は CloudFront に付けます。
+| 優先順 | ルール | 中身 |
+|---|---|---|
+| 0 | `ip-reputation` | AWS のマネージドルール `AWSManagedRulesAmazonIpReputationList`。攻撃や bot に使われている IP を止める |
+| 1 | `rate-limit` | 1つの IP から5分に2000件を超えたら、下回るまで止める。画面は3秒ごとにメッセージを取り直すので、1つの画面で5分に約100件になる |
+| 2 | `common` | `AWSManagedRulesCommonRuleSet`。OWASP の上位の攻撃（XSS、大きすぎる本文など） |
+| 3 | `known-bad-inputs` | `AWSManagedRulesKnownBadInputsRuleSet`。Log4j などの既知の悪い入力 |
+
+- どのルールにも当たらないリクエストは通します。
+- 誤検知が出たルールは、マネージドルールの中のそのルールだけを、止めずに数える（`rule_action_overrides` で Count にする）形で除外します。除外した理由は、モジュールのコードのコメントに書きます。
+- ログは us-east-1 の CloudWatch Logs（`aws-waf-logs-rc-<env>`）に送り、30日残します。誤検知を調べるために、止めたリクエストと数えたリクエストだけを残します。Cookie（セッションと CSRF のトークン）は伏せます。
+- Web ACL を付けるのは、環境ごとに CloudFront のディストリビューション1つだけです。ALB と Cognito のユーザープールには付けません。理由は下の「WAF の料金と付ける場所」にあります。
 - Shield Standard は追加の料金なしで自動的に有効です。Shield Advanced は月額の料金が高いため使いません。
+- WAF の検知を Slack に通知することは、Step 7 で決めます。
+
+#### WAF の料金と付ける場所
+
+AWS WAF の料金は、2027-02-01 から次の形に変わります（AWS の料金のページで 2026-12-06 に確かめた）。この構成は、新しい料金に合わせて決めています。
+
+| 項目 | 2027-02-01 から | 2027-01-31 まで |
+|---|---|---|
+| 保護するリソース（Web ACL を付けたリソース。CloudFront のディストリビューション1つは1つ） | 1つにつき1時間 0.01 USD（月 約 7.30 USD） | なし |
+| Web ACL、ルール、ルールグループ | 基本の料金に含まれる（数の制限なし、1つの Web ACL で 2,500 WCU まで） | Web ACL が月 5 USD、ルールとルールグループが1つにつき月 1 USD |
+| リクエスト | 100 万件あたり 0.60 USD（Web ACL が検査したすべてのリクエスト。止めたものも数える） | 同じ |
+| マネージドルール | 共通（Core rule set）、IP の評判、既知の悪い入力、Bot Control の common は基本の料金に含まれる。プレミアム（Bot Control の targeted、Fraud Control など）は 100 万件あたり 5 USD を足す | プレミアムでないものは、ルールグループとして月 1 USD |
+| ログ | リクエスト 100 万件あたり 500 MB までの CloudWatch Logs の取り込みが含まれる | 同じ |
+
+切り替えは自動で、することはありません。2027-01-31 までは今の料金で請求されます。
+
+新しい料金では、ルールの数ではなく、Web ACL を付けるリソースの数とリクエストの数で決まります。そこで、WAF は画面と API の両方を受ける CloudFront の1か所だけに付けます。月額は、1つの環境で次の式になります（N は CloudFront が受けるリクエストの数、N_api はそのうち `/api/*` の数。単位は 100 万件）。
+
+| 構成 | WAF の月額 | ほかに変わる費用 | そのほか |
+|---|---|---|---|
+| CloudFront にだけ付ける（採用） | 7.30 + 0.60 × N | なし | 画面と API の両方を守る。ALB は内部向けなので、WAF を通らずに届く道がない |
+| CloudFront と ALB の両方に付ける | 14.60 + 0.60 × (N + N_api) | なし | API のリクエストを2回検査する。ALB は内部向けなので、ALB の WAF で防げるものが増えない |
+| ALB にだけ付ける（CloudFront に付けない） | 7.30 + 0.60 × N_api | ALB をインターネット向けに戻すので、パブリック IPv4 が月 約 7.30 USD かかる | 画面は守らない。CloudFront を通らない道が開く |
+| 画面と API を別々の CloudFront にし、それぞれに付ける | 14.60 + 0.60 × N | CloudFront のディストリビューションと証明書の管理が2つになる | 画面と API でルールを分けられるが、1つの Web ACL の中でもパスでルールを絞れる（下） |
+
+- 例として、1つの環境で月 100 万件（API が 80 万件）なら、採用した構成は月 約 7.90 USD です。stg と prd の2つで月 約 15.80 USD です。メッセージは3秒ごとに取り直すので、リクエストのほとんどは `/api/*` です。
+- 画面のファイルも CloudFront のキャッシュから返る前に WAF が検査するので、キャッシュでリクエストの料金は減りません。
+- 画面と API で守りたいものは違います。ルールを分けたいときは、Web ACL を分けずに、マネージドルールの `scope_down_statement` でパス（例：`/api/` で始まるもの）に絞ります。新しい料金では、ルールを増やしても料金は変わりません。
+- 1つの Web ACL に集めると、ルールの変更が画面と API の両方に効きます。変更は stg で WAF のログを見て確かめてから prd に入れます（develop から main への順番）。
+- Cognito のマネージドログイン（`auth.<環境のドメイン>`）は、この CloudFront を通らないので、この Web ACL は効きません。ユーザープールに Web ACL を付けると、保護するリソースが1つ増えます（月 約 7.30 USD）。利用者が少ないうちは付けません。
+- API の応答をキャッシュしないことは、WAF とは別に CloudFront の設定で守っています（`/api/*` は `Managed-CachingDisabled`）。
+- VPC オリジンにしたので、ALB のパブリック IPv4（月 約 7.30 USD）がなくなります。WAF の保護するリソースの料金と同じくらいです。
+- Bot Control の common も基本の料金に含まれるようになりますが、2027-01-31 までは Web ACL ごとに月 10 USD とリクエストの料金がかかります。また、curl や HTTP のライブラリからのリクエストを止めるルールがあるので、入れるときは stg で Count にして影響を見てから決めます。
 
 ### 3.9 監視と通知
 
