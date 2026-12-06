@@ -8,7 +8,7 @@
 #    （.github/actions/backend-plan）
 # 1. イメージをビルドし、commit の SHA の先頭12文字をタグにして ECR に push する
 # 2. マイグレーション、サービスの更新、DB への接続の確認、deployed- のタグの追加（.github/actions/backend-deploy）。
-#    DB への接続の確認に失敗したら、サービスを、前に確認を終えたタスク定義に戻す
+#    サービスの更新か DB への接続の確認に失敗したら、サービスを、前に確認を終えたタスク定義に戻す
 #
 # frontend のジョブ（backend のジョブが成功した後に動く）
 # frontend が配置するかを決め（.github/actions/frontend-plan）、frontend-build が AWS の権限なしで画面をビルドし、
@@ -149,7 +149,6 @@ jobs:
           image-tag-parameter: /realtime-chat/stg/backend/image-tag
           verified-image-tag-parameter: ${{ env.VERIFIED_IMAGE_TAG_PARAMETER }}
           verified-task-definition-parameter: ${{ env.VERIFIED_TASK_DEFINITION_PARAMETER }}
-          fallback-task-definition: ${{ steps.plan.outputs.fallback-task-definition }}
           api-config: backend/ecspresso/api/stg/ecspresso.yml
           db-migrator-config: backend/ecspresso/db-migrator/stg/ecspresso.yml
           fail-db-check: ${{ inputs.fail_db_check == true }}
