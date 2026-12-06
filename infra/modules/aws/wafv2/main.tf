@@ -3,6 +3,9 @@ locals {
   region = "us-east-1"
   name   = "rc-${var.env}"
 
+  # ログとリクエストのサンプルで値を伏せるヘッダー。名前は小文字で書く
+  secret_headers = ["cookie", "x-csrftoken"]
+
   # AWS のマネージドルールグループ。どれもプレミアムでないので、2027-02-01 からの WAF の料金では基本の料金に含まれる。
   # ルールの中の対象を除外するときは、rule_action_overrides に名前と理由を書く
   managed_rule_groups = {
@@ -34,15 +37,18 @@ resource "aws_wafv2_web_acl" "main" {
     allow {}
   }
 
-  # Cookie にはセッションと CSRF のトークンが入る。ログの redacted_fields はリクエストのサンプルには効かないので、
-  # データ保護で、ログとサンプルの両方の Cookie の値を置き換える
+  # Cookie にはセッションと CSRF のトークンが入り、画面は書き込みのときに CSRF のトークンを X-CSRFToken ヘッダーでも送る。
+  # ログの redacted_fields はリクエストのサンプルには効かないので、データ保護で、ログとサンプルの両方の値を置き換える
   data_protection_config {
-    data_protection {
-      action = "SUBSTITUTION"
+    dynamic "data_protection" {
+      for_each = local.secret_headers
+      content {
+        action = "SUBSTITUTION"
 
-      field {
-        field_type = "SINGLE_HEADER"
-        field_keys = ["cookie"]
+        field {
+          field_type = "SINGLE_HEADER"
+          field_keys = [data_protection.value]
+        }
       }
     }
   }
@@ -127,15 +133,18 @@ resource "aws_cloudwatch_log_group" "waf" {
   retention_in_days = var.log_retention_in_days
 }
 
-# Cookie にはセッションと CSRF のトークンが入るので、ログに残さない
+# local.secret_headers の値はログに残さない
 resource "aws_wafv2_web_acl_logging_configuration" "main" {
   region                  = local.region
   resource_arn            = aws_wafv2_web_acl.main.arn
   log_destination_configs = [aws_cloudwatch_log_group.waf.arn]
 
-  redacted_fields {
-    single_header {
-      name = "cookie"
+  dynamic "redacted_fields" {
+    for_each = local.secret_headers
+    content {
+      single_header {
+        name = redacted_fields.value
+      }
     }
   }
 
