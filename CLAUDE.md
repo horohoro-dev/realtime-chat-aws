@@ -49,7 +49,6 @@
 
 ## 整形・リント・型検査
 
-- フロントエンドの UI の決まりは `.claude/rules/frontend.md` にあり、`frontend/` のファイルを読み書きするときに読み込まれる
 - 書き方の決まりは docs/development/frontend-rules.md と docs/development/backend-rules.md にある。ルールは `frontend/biome.json`、`frontend/biome-plugins/`、`backend/pyproject.toml` で検査する
 - ファイルを編集すると、hook（`.claude/hooks/lint-edited-file.py`）がそのファイルを整形し、残った違反を返す。返ってきた違反は、その場で直す
 - 応答を終える前に、hook（`.claude/hooks/check-before-stop.py`）が `biome ci`、`tsc --noEmit`、`ruff check`、`ruff format --check` を動かす。失敗が返ってきたら、直してから終える
