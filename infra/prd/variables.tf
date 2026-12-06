@@ -50,7 +50,7 @@ locals {
     max_allocated_storage = 100
     # 時間帯は UTC。日本時間の毎日 22:00〜22:30 にバックアップ、月曜 23:00〜23:30 にメンテナンス。
     # RDS は止まっている間はバックアップをせず、バックアップ中は止められないので、
-    # scheduler.cron.stop（0:00）より前の、動いている時間帯に置く
+    # scheduler の動かす時間帯（12:00〜翌 3:00）の中に置く
     backup_retention_period               = 7
     backup_window                         = "13:00-13:30"
     maintenance_window                    = "mon:14:00-mon:14:30"
@@ -61,13 +61,13 @@ locals {
     app_username = "rc_app"
   }
 
-  # 日本時間の毎日 9:00〜24:00 だけ動かす。変えたときは、prd に画面を配置するワークフローが渡す VITE_SERVICE_HOURS（メンテナンスのページに出す時間帯）も変える
+  # 日本時間の毎日 12:00〜翌 3:00 だけ動かす。変えたときは、prd に画面を配置するワークフローが渡す VITE_SERVICE_HOURS（メンテナンスのページに出す時間帯）も変える
   scheduler = {
     timezone = "Asia/Tokyo"
     cron = {
-      stop      = "cron(0 0 * * ? *)"
-      start     = "cron(30 8 * * ? *)"
-      start_ecs = "cron(0 9 * * ? *)"
+      stop      = "cron(0 3 * * ? *)"
+      start     = "cron(30 11 * * ? *)"
+      start_ecs = "cron(0 12 * * ? *)"
     }
     # API のタスクを 1a と 1c に1つずつ置く。ecspresso の prd の API のサービスの定義の desiredCount と合わせる
     ecs_desired_count = 2

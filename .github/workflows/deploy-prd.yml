@@ -87,7 +87,7 @@ jobs:
       - run: pnpm run build
         env:
           # maintenance.html に出す時間帯。infra/prd/variables.tf の scheduler.cron と合わせる
-          VITE_SERVICE_HOURS: 毎日 9:00〜24:00
+          VITE_SERVICE_HOURS: 毎日 12:00〜翌 3:00
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: frontend-dist
