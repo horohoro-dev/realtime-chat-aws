@@ -56,6 +56,13 @@ Route 53 → CloudFront ＋ WAF
 
 最初の段階ではメッセージを数秒ごとに取りに行く方式（ポーリング）で作り、[作業計画](../roadmap.md)の Step 5 で WebSocket に置き換えます。
 
+方針（決定）：Step 5 の作り方は [ADR-0007](../adr/0007-websocket-elasticache-serverless.md) にあります。
+
+- バックエンドは gunicorn と uvicorn のワーカーで、ASGI で動かします。
+- WebSocket のパスは `/ws/rooms/<room_id>/` です。CloudFront の `/ws/*` の経路で、API と同じ ALB に送ります。
+- 画面は 30 秒ごとに ping を送ります。切れたらつなぎ直し、メッセージの一覧を取り直します。
+- 配信には ElastiCache Serverless（Valkey）を stg と prd に1つずつ置きます。Serverless は複数の AZ に分けて置かれ、データを保存しません。
+
 ### 3.2 メッセージの保存と配信
 
 方針（決定）：メッセージの保存は RDS（PostgreSQL）、配信は ElastiCache と役割を分けます（[ADR-0001](../adr/0001-realtime-websocket-elasticache.md)）。
@@ -99,14 +106,13 @@ Route 53 → CloudFront ＋ WAF
 方針（未決定）：
 
 - ECS のタスクと NAT インスタンスは、prd では2つの AZ に置きます。
-- ElastiCache は配信だけに使い、データを保存しません。prd は別の AZ にレプリカを置き、ノードの障害のときに自動で切り替えます。
 - S3 のバックアップは、添付ファイルを作るとき（Step 6）に決めます。
 
 ### 3.7 認証
 
 方針（決定）：stg と prd のログインは、Cognito のマネージドログイン（`auth.<環境のドメイン>`）で行い、Django が OIDC の認可コードのフローで結果を受け取って、Django のセッションを作ります。ルームのメンバーかどうかの判定は、Django が DB を見て行います。
 
-方針（未決定）：WebSocket の接続も、同じドメインのセッションの Cookie で認証します（Step 5）。
+方針（決定）：WebSocket の接続も、同じドメインのセッションの Cookie で認証します。Origin が `ALLOWED_HOSTS` のものでない接続と、ルームのメンバーでない接続は拒みます（[ADR-0007](../adr/0007-websocket-elasticache-serverless.md)）。
 
 ログインの流れ：
 
@@ -226,7 +232,7 @@ Route 53 → CloudFront ＋ WAF
 - 夜間と休日は、EventBridge Scheduler（決めた時刻に AWS の操作を実行するサービス）で、ECS のタスク数を 0 にし、RDS と NAT インスタンスを止めます。
 - 止めている間は、CloudFront がメンテナンスのページを返します。
 - RDS は止めてから7日たつと自動で起動します。毎日起動するので、この上限にはかかりません。
-- ElastiCache はノードを止める機能がない見込みです（要確認）。動かしたままにするか、ElastiCache Serverless にするか、時間外は削除するかを Step 5 で決めます。
+- ElastiCache は Serverless にし、時間外も動かしたままにします。止める機能がなく、消して作り直す仕組みを作っても安くなるのは月 約 5.6 USD だけだからです（[ADR-0007](../adr/0007-websocket-elasticache-serverless.md)）。
 
 ### 4.1 動かす時間帯と止め方
 
