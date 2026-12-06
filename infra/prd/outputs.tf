@@ -41,3 +41,8 @@ output "ecr_repository_url_backend" {
 output "cognito_user_pool_id" {
   value = module.cognito.user_pool_id
 }
+
+# GitHub の Environment prd の Secrets の AWS_DEPLOY_ROLE_ARN_PRD に入れる値
+output "role_arn_github_deploy" {
+  value = module.iam_role.role_arn_github_deploy
+}

@@ -186,6 +186,8 @@ Route 53 → CloudFront ＋ WAF
 
 方針（決定）：Terraform の plan と apply は、GitHub Actions ではなく HCP Terraform の VCS 連携で動かします。develop 向けの PR で stg の plan、develop へのマージで stg の plan、承認、apply を動かします。main 向けの PR で prd の plan、main へのマージで prd の plan、承認、apply を動かします。ワークスペースの設定と認証は [Terraform の CI/CD](cicd/terraform.md) に、この形を選んだ理由は [ADR-0003](../adr/0003-terraform-hcp-terraform.md) にあります。
 
+方針（決定）：アプリは、develop への push で stg に自動でデプロイし、main への push で prd に承認付きでデプロイします。prd のデプロイは、GitHub の Environment `prd` の承認の後に動き、stg で DB への接続を確かめたイメージを、同じダイジェストのまま prd の ECR に写して使います。main からイメージを作り直しません。詳しくは [アプリのデプロイ](cicd/app-deploy.md) の「8. prd へのデプロイ」にあります。
+
 ### 3.12 SLO と障害の試験
 
 方針（未決定）：

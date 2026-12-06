@@ -1,0 +1,78 @@
+{
+  "containerDefinitions": [
+    {
+      "command": [
+        "sh",
+        "-c",
+        "python manage.py migrate --noinput && python manage.py grant_app_db_user"
+      ],
+      "cpu": 0,
+      "environment": [
+        {
+          "name": "ALLOWED_HOSTS",
+          "value": "alb.horohoro-dev-rc.com"
+        },
+        {
+          "name": "DB_HOST",
+          "value": "{{ ssm `/realtime-chat/prd/ecspresso/db-host` }}"
+        },
+        {
+          "name": "DB_PORT",
+          "value": "{{ ssm `/realtime-chat/prd/ecspresso/db-port` }}"
+        },
+        {
+          "name": "DB_NAME",
+          "value": "{{ ssm `/realtime-chat/prd/ecspresso/db-name` }}"
+        },
+        {
+          "name": "DB_APP_USER",
+          "value": "{{ ssm `/realtime-chat/prd/ecspresso/db-app-user` }}"
+        }
+      ],
+      "essential": true,
+      "image": "{{ ssm `/realtime-chat/prd/ecspresso/ecr-repository-url-backend` }}:{{ ssm `/realtime-chat/prd/backend/image-tag` }}",
+      "logConfiguration": {
+        "logDriver": "awslogs",
+        "options": {
+          "awslogs-group": "/ecs/rc-db-migrator-prd",
+          "awslogs-region": "ap-northeast-1",
+          "awslogs-stream-prefix": "ecs"
+        }
+      },
+      "name": "app",
+      "readonlyRootFilesystem": true,
+      "secrets": [
+        {
+          "name": "SECRET_KEY",
+          "valueFrom": "{{ ssm `/realtime-chat/prd/ecspresso/django-secret-key-secret-arn` }}"
+        },
+        {
+          "name": "DB_USER",
+          "valueFrom": "{{ ssm `/realtime-chat/prd/ecspresso/db-master-user-secret-arn` }}:username::"
+        },
+        {
+          "name": "DB_PASSWORD",
+          "valueFrom": "{{ ssm `/realtime-chat/prd/ecspresso/db-master-user-secret-arn` }}:password::"
+        }
+      ]
+    }
+  ],
+  "cpu": "256",
+  "executionRoleArn": "{{ ssm `/realtime-chat/prd/ecspresso/task-execution-role-arn-db-migrator` }}",
+  "family": "rc-db-migrator-prd",
+  "memory": "512",
+  "networkMode": "awsvpc",
+  "requiresCompatibilities": [
+    "FARGATE"
+  ],
+  "runtimePlatform": {
+    "cpuArchitecture": "X86_64",
+    "operatingSystemFamily": "LINUX"
+  },
+  "tags": [
+    {
+      "key": "Env",
+      "value": "prd"
+    }
+  ]
+}

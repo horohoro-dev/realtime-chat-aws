@@ -18,6 +18,9 @@ locals {
   github_owner_id      = 246857510
   github_repository_id = 1471770363
   deploy_branch        = "develop"
+  # prd にデプロイするジョブ（.github/workflows/deploy-prd.yml）の GitHub の Environment。
+  # このジョブだけが、stg で確かめたイメージを読むロールを引き受けられる
+  prd_deploy_environment = "prd"
 
   ecr = {
     # すべてのイメージを新しいほうから数えて残す数。デプロイしたイメージもこの数に入る

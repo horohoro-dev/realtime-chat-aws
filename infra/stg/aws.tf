@@ -41,6 +41,15 @@ module "iam_role" {
     cloudfront_distribution_arn = module.cloudfront.distribution_arn
     frontend_parameter_prefix   = module.parameter_store.frontend_prefix
   }
+  # prd には、stg で DB への接続を確かめたイメージを、同じダイジェストのまま写して使う
+  github_image_source = {
+    repository                        = local.github_repository
+    owner_id                          = local.github_owner_id
+    repository_id                     = local.github_repository_id
+    environment                       = local.prd_deploy_environment
+    ecr_repository_arn                = module.ecr.arn_backend
+    verified_image_tag_parameter_name = local.verified_image_tag_parameter_name_backend
+  }
   scheduler = {
     ecs_service_arns  = ["${replace(module.ecs.cluster_arn, ":cluster/", ":service/")}/${local.ecs.service_name_api}"]
     rds_instance_arns = [module.rds.arn]

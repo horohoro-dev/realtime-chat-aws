@@ -38,7 +38,7 @@ output "role_arn_scheduler" {
 /************************************************************
 GitHub Actions のデプロイ用のロール
 ************************************************************/
-# リポジトリの Secrets の AWS_DEPLOY_ROLE_ARN_<ENV> に入れる値
+# GitHub の Secrets の AWS_DEPLOY_ROLE_ARN_<ENV> に入れる値
 output "role_arn_github_deploy" {
   value = try(aws_iam_role.github_deploy[0].arn, null)
 }
@@ -56,4 +56,8 @@ output "role_arn_ecs_task_execution_db_migrator" {
 
 output "role_arn_ecs_task_api" {
   value = try(aws_iam_role.ecs_task_api[0].arn, null)
+}
+
+output "role_arn_github_image_source" {
+  value = try(aws_iam_role.github_image_source[0].arn, null)
 }
