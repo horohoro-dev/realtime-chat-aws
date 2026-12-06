@@ -22,9 +22,13 @@ variable "cloudfront_vpc_origin_security_group_id" {
   default = null
 }
 
-# true のときだけ、ElastiCache（WebSocket の配信に使う Valkey）の SG と、API のタスクからの通信の許可を作る。
-# app_enabled も true にする
+# true のときだけ、ElastiCache（WebSocket の配信に使う Valkey）の SG と、API のタスクからの通信の許可を作る
 variable "elasticache_enabled" {
   type    = bool
   default = false
+
+  validation {
+    condition     = !var.elasticache_enabled || var.app_enabled
+    error_message = "elasticache_enabled を true にするときは、app_enabled も true にする（ElastiCache は API のタスクの SG からだけ受ける）。"
+  }
 }

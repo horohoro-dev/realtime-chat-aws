@@ -83,6 +83,9 @@ def redis_channel_layers(url: str, prefix: str = "asgi") -> dict[str, dict]:
         # 受信は 0.1 秒ごとに問い合わせるので、配信がない間もこの時間では切れない
         "socket_connect_timeout": 5,
         "socket_timeout": 15,
+        # 購読の接続は、相手が応答しなくなっても例外にならず、配信が止まったままになる。
+        # この秒数ごとに PING を送り、応答がなければ socket_timeout で切ってつなぎ直す
+        "health_check_interval": 30,
     }
     return {
         "default": {
