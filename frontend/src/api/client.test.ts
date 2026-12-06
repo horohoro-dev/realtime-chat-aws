@@ -1,7 +1,7 @@
 import { HttpResponse, http } from "msw";
 import { describe, expect, it, vi } from "vitest";
 import { server } from "../test/server.ts";
-import { client, createApiClient } from "./client.ts";
+import { client, createApiClient, MAINTENANCE_PAGE_PATH } from "./client.ts";
 
 type EchoPaths = {
   "/api/echo/": {
@@ -56,5 +56,44 @@ describe("CSRF トークンのミドルウェア", () => {
     const { data } = await client.GET("/api/me/");
 
     expect(data?.username).toBe("なし");
+  });
+});
+
+describe("メンテナンスのページへ移るミドルウェア", () => {
+  function respond(status: number, contentType: string) {
+    server.use(
+      http.post(
+        "/api/echo/",
+        () =>
+          new HttpResponse("<html></html>", { status, headers: { "Content-Type": contentType } }),
+      ),
+    );
+  }
+
+  it.each([502, 503, 504])("%i で HTML が返ったら、メンテナンスのページへ移る", async (status) => {
+    respond(status, "text/html; charset=utf-8");
+    const navigate = vi.fn();
+
+    await createApiClient<EchoPaths>(navigate).POST("/api/echo/");
+
+    expect(navigate).toHaveBeenCalledWith(MAINTENANCE_PAGE_PATH);
+  });
+
+  it("503 でも JSON なら移らない", async () => {
+    respond(503, "application/json");
+    const navigate = vi.fn();
+
+    await createApiClient<EchoPaths>(navigate).POST("/api/echo/");
+
+    expect(navigate).not.toHaveBeenCalled();
+  });
+
+  it("500 で HTML が返っても移らない", async () => {
+    respond(500, "text/html");
+    const navigate = vi.fn();
+
+    await createApiClient<EchoPaths>(navigate).POST("/api/echo/");
+
+    expect(navigate).not.toHaveBeenCalled();
   });
 });

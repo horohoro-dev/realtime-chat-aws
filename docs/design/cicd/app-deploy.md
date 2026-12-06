@@ -97,6 +97,7 @@ push の前の commit（`github.event.before`）との差分では決めませ�
 
 `backend` のジョブは次のとおりです。
 
+0. RDS の状態を見て、`available` でなければ、何も変えずに失敗で終える。stg を止めている時間帯（`docs/design/architecture.md` の 4.1）は NAT も止まっていて、API のタスクはイメージもシークレットも取れない。起動した後（`make aws-up ENV=stg` か、12:00 の起動のスケジュール）に、Actions の画面で deploy-stg を develop で動かす（Run workflow）
 1. イメージをビルドし、commit の SHA の先頭12文字をタグにして ECR に push する。タグは書き換えられないので、同じ commit のイメージが ECR にあれば push しない。ビルドのレイヤーは GitHub Actions のキャッシュに週ごとに置き、依存が変わらなければ依存を入れる層を作り直さない。週が変わると全部の層を作り直し、Debian の更新を入れる
 2. タグを `/realtime-chat/stg/backend/image-tag` に書く
 3. `ecspresso run` でマイグレーションとアプリ用の DB の利用者の権限付与を動かし、終わるのを待つ。失敗したら、ここで止まる
@@ -119,7 +120,7 @@ push で動いたときは、サービスが今動かしているイメージの
 
 | 変わったもの | 動かす手順 |
 |---|---|
-| イメージに入るファイルも、DB に関わるファイルも変わっていない | 手順6だけ（サービスが動かしているイメージにタグがなければ付ける） |
+| イメージに入るファイルも、DB に関わるファイルも変わっていない | 手順6だけ（サービスが動かしているイメージにタグがなければ付ける）。手順0も省くので、stg を止めている間も成功する |
 | イメージに入るファイルだけが変わった | 手順3（マイグレーション）を省き、ほかはすべて |
 | DB に関わるファイルが変わった | すべて |
 
@@ -148,6 +149,7 @@ push で動いたときは、サービスが今動かしているイメージの
 |---|---|
 | 引き受けられるジョブ | `repo:horohoro-dev@<オーナーの ID>/realtime-chat-aws@<リポジトリの ID>:ref:refs/heads/develop`（完全一致）。GitHub の OIDC のトークンの `sub` には、名前のあとに数字の ID が付く。ID は `infra/stg/variables.tf` の locals に書く。ジョブに `environment` を付けると `sub` の形が変わり、引き受けられなくなる |
 | ECR | ログインと、バックエンドのリポジトリへの push、デプロイしたイメージへのタグの追加 |
+| RDS | stg の DB インスタンスの状態の読み取り（手順0） |
 | Parameter Store | イメージのタグ（`image-tag`、`verified-image-tag`）の読み書きと、`/realtime-chat/<env>/ecspresso/*` の読み取り |
 | ECS | タスク定義の登録、stg のクラスターのサービスの作成と更新、更新が終わるまでの待機（サービスのデプロイの読み取り）、マイグレーションと、DB への接続の確認の1回だけのタスクの実行 |
 | IAM | タスクの実行ロール（API 用とマイグレーション用）とタスクロールの `iam:PassRole`（`ecs-tasks.amazonaws.com` に渡すときだけ） |

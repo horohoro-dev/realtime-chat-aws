@@ -44,15 +44,29 @@ locals {
     multi_az              = false
     allocated_storage     = 20
     max_allocated_storage = 100
-    # 時間帯は UTC。日本時間の毎日 3:00〜3:30 にバックアップ、月曜 4:00〜4:30 にメンテナンス
+    # 時間帯は UTC。日本時間の毎日 1:00〜1:30 にバックアップ、月曜 2:00〜2:30 にメンテナンス。
+    # RDS は止まっている間はバックアップをせず、バックアップ中は止められないので、
+    # scheduler.cron.stop（3:00）より前の、動いている時間帯に置く
     backup_retention_period               = 7
-    backup_window                         = "18:00-18:30"
-    maintenance_window                    = "sun:19:00-sun:19:30"
+    backup_window                         = "16:00-16:30"
+    maintenance_window                    = "sun:17:00-sun:17:30"
     performance_insights_retention_period = 7
     monitoring_interval                   = 60
     deletion_protection                   = true
     # API が IAM 認証で接続する DB の利用者。マイグレーションのタスク（grant_app_db_user）が作る
     app_username = "rc_app"
+  }
+
+  # 日本時間の毎日 12:00〜翌 3:00 だけ動かす
+  scheduler = {
+    timezone = "Asia/Tokyo"
+    cron = {
+      stop      = "cron(0 3 * * ? *)"
+      start     = "cron(30 11 * * ? *)"
+      start_ecs = "cron(0 12 * * ? *)"
+    }
+    # backend/ecspresso/api/stg/ecs-service-def.json の desiredCount と合わせる
+    ecs_desired_count = 1
   }
 
   public_subnet_ids = {
