@@ -1,4 +1,4 @@
-# 前に配置し終えた commit からの差分で、画面を配置するかを決める（.github/scripts/frontend-deploy-plan.sh）。
+# 前に配置し終えた commit からの差分で、画面を配置するかを決める（同じフォルダの plan.sh）。
 # 前に、リポジトリを履歴ごと（fetch-depth: 0）checkout し、デプロイ用のロールを引き受けておく
 name: frontend-plan
 description: 前に配置し終えた commit からの差分で、画面を配置するかを決める
@@ -28,4 +28,4 @@ runs:
         # frontend-publish が配置の途中に書く値
         DEPLOYING_VALUE: deploying
         WATCH_PATHS: ${{ inputs.watch-paths }}
-      run: "$GITHUB_WORKSPACE/.github/scripts/frontend-deploy-plan.sh"
+      run: "$GITHUB_ACTION_PATH/plan.sh"

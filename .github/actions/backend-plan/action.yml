@@ -1,5 +1,5 @@
 # バックエンドのデプロイで動かす手順を決める。デプロイするときは、環境が動いているかを確かめる。
-# 判定は .github/scripts/backend-deploy-plan.sh、省く条件は docs/design/cicd/app-deploy.md の「変更がない手順を省くとき」。
+# 判定は同じフォルダの plan.sh、省く条件は docs/design/cicd/app-deploy.md の「変更がない手順を省くとき」。
 # 前に、リポジトリを履歴ごと（fetch-depth: 0）checkout し、デプロイ用のロールを引き受けておく
 name: backend-plan
 description: バックエンドのデプロイで動かす手順を決め、環境が動いているかを確かめる
@@ -55,7 +55,7 @@ runs:
         VERIFIED_TASK_DEFINITION_PARAMETER: ${{ inputs.verified-task-definition-parameter }}
         API_CONFIG_PATH: ${{ inputs.api-config-path }}
         DB_MIGRATOR_CONFIG_PATH: ${{ inputs.db-migrator-config-path }}
-      run: "$GITHUB_WORKSPACE/.github/scripts/backend-deploy-plan.sh"
+      run: "$GITHUB_ACTION_PATH/plan.sh"
 
     - name: デプロイできるかを確かめる
       if: steps.plan.outputs.deploy == 'true' && inputs.blocked-reason != ''

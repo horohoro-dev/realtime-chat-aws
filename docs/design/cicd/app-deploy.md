@@ -94,9 +94,9 @@ deploy-stg と deploy-prd に共通の手順は、composite action とスクリ�
 
 | 場所 | 中身 |
 |---|---|
-| `.github/actions/backend-plan` | 動かす手順を決める（`.github/scripts/backend-deploy-plan.sh`、下の「変更がない手順を省くとき」）。デプロイするときは、RDS が `available` かを確かめる（手順0） |
+| `.github/actions/backend-plan` | 動かす手順を決める（同じフォルダの `plan.sh`、下の「変更がない手順を省くとき」）。デプロイするときは、RDS が `available` かを確かめる（手順0） |
 | `.github/actions/backend-deploy` | 手順2〜6 |
-| `.github/actions/frontend-plan` | 画面を配置するかを決める（`.github/scripts/frontend-deploy-plan.sh`、「7. フロントエンドのデプロイ」の手順1） |
+| `.github/actions/frontend-plan` | 画面を配置するかを決める（同じフォルダの `plan.sh`、「7. フロントエンドのデプロイ」の手順1） |
 | `.github/actions/frontend-publish` | 画面を S3 に置き、CloudFront のキャッシュを消す（「7. フロントエンドのデプロイ」の手順3〜10） |
 | `.github/scripts/get-optional-parameter.sh` | Parameter Store の値を読む。パラメーターがないときは空にする |
 

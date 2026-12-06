@@ -16,7 +16,7 @@
 # マイグレーションを省いても、DB への接続の確認の migrate --check が、適用していないマイグレーションを見つける
 set -euo pipefail
 
-script_dir=$(dirname "$0")
+get_optional_parameter="$(dirname "$0")/../../scripts/get-optional-parameter.sh"
 
 # イメージに入るファイル（backend/Dockerfile の COPY）と、API のサービスとタスク定義
 image_paths=(
@@ -47,7 +47,7 @@ td=$(aws ecs describe-services --cluster "$ECS_CLUSTER" --services "$ECS_SERVICE
 if [ "$td" = "None" ]; then
   td=""
 fi
-verified=$("$script_dir/get-optional-parameter.sh" "$VERIFIED_TASK_DEFINITION_PARAMETER")
+verified=$("$get_optional_parameter" "$VERIFIED_TASK_DEFINITION_PARAMETER")
 td_name="${td##*/}"
 verified_name="${verified##*/}"
 echo "サービスのタスク定義: ${td_name:-なし}"

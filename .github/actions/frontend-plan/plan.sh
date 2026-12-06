@@ -8,7 +8,7 @@
 #   WATCH_PATHS                 差分を見るパス。1行に1つ
 set -euo pipefail
 
-script_dir=$(dirname "$0")
+get_optional_parameter="$(dirname "$0")/../../scripts/get-optional-parameter.sh"
 watch_paths=()
 while IFS= read -r path; do
   if [ -n "$path" ]; then
@@ -18,7 +18,7 @@ done <<< "$WATCH_PATHS"
 paths_text="${watch_paths[*]}"
 
 deploy=true
-deployed=$("$script_dir/get-optional-parameter.sh" "$DEPLOYED_COMMIT_PARAMETER")
+deployed=$("$get_optional_parameter" "$DEPLOYED_COMMIT_PARAMETER")
 if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
   echo "手で動かしたので、配置します"
 elif [ -z "$deployed" ]; then
