@@ -12,6 +12,7 @@ ADR（Architecture Decision Record）は、構成や技術を選んだ理由を�
 | [0004](0004-prd-rds-multi-az-instance.md) | prd の RDS をマルチ AZ 配置（インスタンス）にする | 決定 |
 | [0005](0005-alb-cloudfront-vpc-origin.md) | ALB を内部向けにし、CloudFront の VPC オリジンからだけ受ける | 決定 |
 | [0006](0006-waf-cloudfront-managed-rules.md) | WAF を CloudFront にだけ付け、AWS のマネージドルールと IP ごとの回数の制限で守る | 決定 |
+| [0007](0007-websocket-elasticache-serverless.md) | WebSocket を gunicorn と uvicorn で受け、配信に ElastiCache Serverless を時間外も動かしたまま使う | 決定 |
 
 ## 書き方
 
