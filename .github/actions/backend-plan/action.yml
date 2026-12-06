@@ -44,9 +44,6 @@ outputs:
   deployed-tag:
     description: サービスが動かしているイメージのタグ。deploy が false のときは必ず値が入る
     value: ${{ steps.plan.outputs.deployed_tag }}
-  fallback-task-definition:
-    description: 確かめ終えたタスク定義の記録がないときに戻す先。サービスのイメージのタグが verified-image-tag と同じときだけ値が入る
-    value: ${{ steps.plan.outputs.fallback_task_definition }}
 
 runs:
   using: composite

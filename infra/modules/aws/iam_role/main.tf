@@ -570,7 +570,7 @@ resource "aws_iam_role_policy" "github_deploy" {
         Resource = "${format(local.github_deploy_arn_prefix, "ssm")}:parameter${var.github_deploy.verified_image_tag_parameter_name}"
       },
       # 次のデプロイは、サービスのタスク定義がこの値と違えば、DB への接続の確認を含めてすべての手順を動かす。
-      # DB への接続の確認に失敗したときは、サービスをこの値のタスク定義に戻す
+      # サービスの更新か DB への接続の確認に失敗したときは、サービスをこの値のタスク定義に戻す
       {
         Sid      = "VerifiedTaskDefinitionParameter"
         Effect   = "Allow"

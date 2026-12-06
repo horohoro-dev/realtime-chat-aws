@@ -6,9 +6,10 @@
 #    失敗したら、サービスを更新せずに止める
 # 3. ecspresso で ECS のサービスを更新し、安定するまで待つ
 # 4. API のタスク定義で、API の利用者で DB に接続できることを確かめる。
-#    成功したら、タグと、確かめたタスク定義の ARN を Parameter Store に書く。
-#    失敗したら、サービスを、前に DB への接続を確かめ終えたタスク定義に戻し、失敗で終える
+#    成功したら、タグと、確かめたタスク定義の ARN を Parameter Store に書く
 # 5. サービスが動かしているイメージに deployed-<タグ> のタグを足す
+#
+# 3か4が失敗したら、サービスと image-tag-parameter を、前に DB への接続を確かめ終えたタスク定義に戻し、失敗で終える
 #
 # deploy が false のときは5だけ、migration が false のときは2を省く
 name: backend-deploy
@@ -53,10 +54,6 @@ inputs:
   db-migrator-config:
     description: マイグレーションのタスクの ecspresso の設定のファイル
     required: true
-  fallback-task-definition:
-    description: 確かめ終えたタスク定義の記録がないときに戻す先（backend-plan の fallback-task-definition）
-    required: false
-    default: ""
   fail-db-check:
     description: true なら、DB への接続の確認をわざと失敗させ、戻す手順を試す
     required: false
@@ -100,11 +97,37 @@ runs:
 
     # ecspresso deploy は、サービスがないときは作り、安定するまで待つ
     - name: サービスを更新する
+      id: deploy_service
       if: inputs.deploy == 'true'
       shell: bash
       env:
         API_CONFIG: ${{ inputs.api-config }}
       run: ecspresso deploy --config "$API_CONFIG"
+
+    # verified-image-tag-parameter には、ここで控えたタスク定義のイメージのタグを書く。
+    # ワークフローの外でサービスが更新され、イメージのタグが image-tag と違うときは、
+    # 2つの記録がそろわないので、DB への接続を確かめずに失敗で終える。外の更新を消さないよう、
+    # サービスは戻さない（出力 mismatch が true）。AWS の読み取りの失敗で止まったときは、戻す手順が戻す
+    - name: DB への接続を確かめるタスク定義を控える
+      id: checked
+      if: inputs.deploy == 'true'
+      shell: bash
+      env:
+        ECS_CLUSTER: ${{ inputs.ecs-cluster }}
+        ECS_SERVICE: ${{ inputs.ecs-service }}
+        IMAGE_TAG: ${{ inputs.image-tag }}
+      run: |
+        td=$(aws ecs describe-services --cluster "$ECS_CLUSTER" --services "$ECS_SERVICE" \
+          --query 'services[?status==`ACTIVE`].taskDefinition | [0]' --output text)
+        image=$(aws ecs describe-task-definition --task-definition "$td" \
+          --query 'taskDefinition.containerDefinitions[?name==`app`].image | [0]' --output text)
+        echo "確かめるタスク定義: ${td##*/}（イメージのタグ: ${image##*:}）"
+        if [ "${image##*:}" != "$IMAGE_TAG" ]; then
+          echo "::error::サービスのタスク定義 ${td##*/} のイメージのタグ ${image##*:} が、配置したタグ $IMAGE_TAG と違います。ワークフローの外でサービスが更新されたので、DB への接続を確かめません"
+          echo "mismatch=true" >> "$GITHUB_OUTPUT"
+          exit 1
+        fi
+        echo "task_definition=$td" >> "$GITHUB_OUTPUT"
 
     # ALB のヘルスチェックは DB を使わないので、API の利用者で DB に接続できることをここで確かめる。
     # --skip-task-definition は、サービスが今使っているタスク定義を、サービスと同じネットワークで動かす。
@@ -115,15 +138,9 @@ runs:
       if: inputs.deploy == 'true'
       shell: bash
       env:
-        ECS_CLUSTER: ${{ inputs.ecs-cluster }}
-        ECS_SERVICE: ${{ inputs.ecs-service }}
         API_CONFIG: ${{ inputs.api-config }}
         FAIL_DB_CHECK: ${{ inputs.fail-db-check }}
       run: |
-        td=$(aws ecs describe-services --cluster "$ECS_CLUSTER" --services "$ECS_SERVICE" \
-          --query 'services[?status==`ACTIVE`].taskDefinition | [0]' --output text)
-        echo "確かめるタスク定義: ${td##*/}"
-        echo "task_definition=$td" >> "$GITHUB_OUTPUT"
         command='["python","manage.py","migrate","--check"]'
         if [ "$FAIL_DB_CHECK" = "true" ]; then
           echo "fail-db-check が true なので、確認をわざと失敗させます"
@@ -142,7 +159,7 @@ runs:
         ECS_CLUSTER: ${{ inputs.ecs-cluster }}
         ECS_SERVICE: ${{ inputs.ecs-service }}
         IMAGE_TAG: ${{ inputs.image-tag }}
-        CHECKED_TASK_DEFINITION: ${{ steps.db_check.outputs.task_definition }}
+        CHECKED_TASK_DEFINITION: ${{ steps.checked.outputs.task_definition }}
         VERIFIED_IMAGE_TAG_PARAMETER: ${{ inputs.verified-image-tag-parameter }}
         VERIFIED_TASK_DEFINITION_PARAMETER: ${{ inputs.verified-task-definition-parameter }}
       run: |
@@ -158,34 +175,68 @@ runs:
         aws ssm put-parameter --name "$VERIFIED_TASK_DEFINITION_PARAMETER" --value "$td" \
           --type String --overwrite > /dev/null
 
-    # デプロイのサーキットブレーカーは、タスクが起動しないときにしか戻さない。
-    # DB に接続できないタスクは起動して ALB のヘルスチェックも通るので、ここで戻す。
+    # デプロイのサーキットブレーカーは、タスクが起動しないときにしか戻さず、戻す先も直前のデプロイのタスク定義になる。
+    # DB に接続できないタスクは起動して ALB のヘルスチェックも通り、ecspresso deploy が安定を待つ間に時間切れになったときは
+    # サービスが確かめていないタスク定義のまま残るので、どちらもここで戻す。
     # 戻す先は、Parameter Store に記録した、DB への接続を確かめ終えたタスク定義。
     # 前の run がサービスを更新した後、確認の前に止まっていたときも、確かめていないタスク定義には戻らない。
-    # 記録がないときは、fallback-task-definition（run の前にサービスが使っていた、確かめ終えたタグのタスク定義）に戻す。
-    # どちらもないとき（サービスを作ったばかりのとき）は、戻す先がない
-    - name: DB に接続できなかったので、サービスを確かめ終えたタスク定義に戻す
-      if: failure() && steps.db_check.outcome == 'failure'
+    # 記録がないとき（サービスを作ったばかりのときや、パラメーターを消したとき）は、戻す先がない。
+    # 手元の ecspresso も image-tag-parameter のタグでタスク定義を作るので、戻す先のイメージのタグに書き戻す。
+    # 書き戻しに失敗しても、サービスを戻し終えるまで続け、最後に失敗を知らせる
+    - name: デプロイに失敗したので、サービスを確かめ終えたタスク定義に戻す
+      if: >-
+        failure() && (steps.deploy_service.outcome == 'failure'
+        || (steps.checked.outcome == 'failure' && steps.checked.outputs.mismatch != 'true')
+        || steps.db_check.outcome == 'failure')
       shell: bash
       env:
         ECS_CLUSTER: ${{ inputs.ecs-cluster }}
         ECS_SERVICE: ${{ inputs.ecs-service }}
+        IMAGE_TAG_PARAMETER: ${{ inputs.image-tag-parameter }}
         VERIFIED_TASK_DEFINITION_PARAMETER: ${{ inputs.verified-task-definition-parameter }}
-        FALLBACK_TASK_DEFINITION: ${{ inputs.fallback-task-definition }}
       run: |
         target=$("$GITHUB_WORKSPACE/.github/scripts/get-optional-parameter.sh" "$VERIFIED_TASK_DEFINITION_PARAMETER")
-        if [ -z "$target" ] && [ -n "$FALLBACK_TASK_DEFINITION" ]; then
-          echo "確かめ終えたタスク定義の記録がないので、run の前にサービスが使っていたタスク定義に戻します"
-          target="$FALLBACK_TASK_DEFINITION"
-        fi
         if [ -z "$target" ]; then
-          echo "::warning::戻す先のタスク定義がないので、サービスを戻しません"
+          echo "::warning::DB への接続を確かめ終えたタスク定義の記録がないので、サービスを戻しません"
           exit 0
         fi
         echo "戻す先: ${target##*/}"
-        aws ecs update-service --cluster "$ECS_CLUSTER" --service "$ECS_SERVICE" \
-          --task-definition "$target" > /dev/null
-        aws ecs wait services-stable --cluster "$ECS_CLUSTER" --services "$ECS_SERVICE"
+        if td=$(aws ecs describe-services --cluster "$ECS_CLUSTER" --services "$ECS_SERVICE" \
+              --query 'services[?status==`ACTIVE`].taskDefinition | [0]' --output text) &&
+            [ "$td" = "$target" ]; then
+          echo "サービスはすでに ${target##*/} を使っています"
+        else
+          aws ecs update-service --cluster "$ECS_CLUSTER" --service "$ECS_SERVICE" \
+            --task-definition "$target" > /dev/null
+        fi
+        image_tag_restored=true
+        if image=$(aws ecs describe-task-definition --task-definition "$target" \
+              --query 'taskDefinition.containerDefinitions[?name==`app`].image | [0]' --output text) &&
+            aws ssm put-parameter --name "$IMAGE_TAG_PARAMETER" --value "${image##*:}" \
+              --type String --overwrite > /dev/null; then
+          echo "image-tag を ${image##*:} に書き戻しました"
+        else
+          image_tag_restored=false
+        fi
+        # services-stable は、サービスが落ち着いたことだけを見る。デプロイのサーキットブレーカーが
+        # 別のタスク定義に戻しても成功するので、安定した後のタスク定義も target と比べる
+        status=0
+        if ! aws ecs wait services-stable --cluster "$ECS_CLUSTER" --services "$ECS_SERVICE"; then
+          echo "::error::サービスが ${target##*/} で安定したことを確かめられませんでした。ECS のサービスのイベントを確かめてください"
+          status=1
+        elif ! current=$(aws ecs describe-services --cluster "$ECS_CLUSTER" --services "$ECS_SERVICE" \
+              --query 'services[?status==`ACTIVE`].taskDefinition | [0]' --output text); then
+          echo "::error::安定した後のサービスのタスク定義を読めず、${target##*/} で動いていることを確かめられませんでした"
+          status=1
+        elif [ "$current" != "$target" ]; then
+          echo "::error::サービスが ${target##*/} ではなく ${current##*/} で動いています。ECS のサービスのイベントを確かめてください"
+          status=1
+        fi
+        if [ "$image_tag_restored" != "true" ]; then
+          echo "::error::$IMAGE_TAG_PARAMETER を書き戻せませんでした。make -C backend update-image-tag ENV=<環境> IMAGE_TAG=<${target##*/} のイメージのタグ> で書き戻してください"
+          status=1
+        fi
+        exit "$status"
 
     # ECR のライフサイクルポリシーは、deployed- のタグのイメージを、ほかのルールで消さずに数個残す。
     # 同じイメージにタグを足すだけなので、イメージを push し直さない。

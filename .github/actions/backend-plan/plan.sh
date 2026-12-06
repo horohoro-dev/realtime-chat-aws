@@ -3,8 +3,6 @@
 #   deploy                    サービスを更新し、DB への接続を確かめるか（true / false）
 #   migration                 マイグレーションを動かすか（true / false）
 #   deployed_tag              サービスが動かしているイメージのタグ。deploy が false のときは必ず値が入る
-#   fallback_task_definition  DB への接続を確かめ終えたタスク定義の記録がないときに、戻す先にするタスク定義。
-#                             サービスのイメージのタグが verified-image-tag と同じときだけ、サービスのタスク定義が入る
 #
 # 環境変数で受け取る値:
 #   EVENT_NAME                          ワークフローを動かしたイベント。workflow_dispatch なら、すべての手順を動かす
@@ -45,7 +43,6 @@ db_paths=(
 deploy=true
 migration=true
 deployed=""
-fallback=""
 td=$(aws ecs describe-services --cluster "$ECS_CLUSTER" --services "$ECS_SERVICE" \
   --query 'services[?status==`ACTIVE`].taskDefinition | [0]' --output text)
 if [ "$td" = "None" ]; then
@@ -62,11 +59,6 @@ td_name="${td##*/}"
 verified_td_name="${verified_td##*/}"
 echo "サービスのタスク定義: ${td_name:-なし}（イメージのタグ: ${deployed:-なし}）"
 echo "DB への接続を確かめ終えたタスク定義: ${verified_td_name:-なし}（イメージのタグ: ${verified_tag:-なし}）"
-
-if [ -n "$td" ] && [ -z "$verified_td" ] && [ "$deployed" = "$verified_tag" ]; then
-  fallback="$td"
-  echo "確かめ終えたタスク定義の記録がないので、DB への接続の確認に失敗したときは、サービスの今のタスク定義に戻します"
-fi
 
 if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
   echo "手で動かしたので、すべての手順を動かします"
@@ -95,5 +87,4 @@ fi
   echo "deploy=$deploy"
   echo "migration=$migration"
   echo "deployed_tag=$deployed"
-  echo "fallback_task_definition=$fallback"
 } >> "$GITHUB_OUTPUT"
