@@ -218,11 +218,16 @@ runs:
         else
           image_tag_restored=false
         fi
-        aws ecs wait services-stable --cluster "$ECS_CLUSTER" --services "$ECS_SERVICE"
-        if [ "$image_tag_restored" != "true" ]; then
-          echo "::error::サービスは ${target##*/} に戻しましたが、$IMAGE_TAG_PARAMETER を書き戻せませんでした。make -C backend update-image-tag ENV=<環境> IMAGE_TAG=<${target##*/} のイメージのタグ> で書き戻してください"
-          exit 1
+        status=0
+        if ! aws ecs wait services-stable --cluster "$ECS_CLUSTER" --services "$ECS_SERVICE"; then
+          echo "::error::サービスを ${target##*/} に戻しましたが、安定しませんでした。ECS のサービスのイベントを確かめてください"
+          status=1
         fi
+        if [ "$image_tag_restored" != "true" ]; then
+          echo "::error::$IMAGE_TAG_PARAMETER を書き戻せませんでした。make -C backend update-image-tag ENV=<環境> IMAGE_TAG=<${target##*/} のイメージのタグ> で書き戻してください"
+          status=1
+        fi
+        exit "$status"
 
     # ECR のライフサイクルポリシーは、deployed- のタグのイメージを、ほかのルールで消さずに数個残す。
     # 同じイメージにタグを足すだけなので、イメージを push し直さない。
