@@ -5,12 +5,18 @@ export type FakeWebSocket = {
   // 画面が送った JSON を読んだ値
   sent: unknown[];
   closedByClient: boolean;
+  // WebSocket の readyState と同じ値。openSocket で OPEN になる
+  readyState: number;
   onopen: ((event: Event) => void) | null;
   onmessage: ((event: MessageEvent) => void) | null;
   onclose: ((event: CloseEvent) => void) | null;
   send: (data: string) => void;
   close: () => void;
 };
+
+const CONNECTING = 0;
+const OPEN = 1;
+const CLOSED = 3;
 
 const created: { sockets: FakeWebSocket[] } = { sockets: [] };
 
@@ -19,6 +25,7 @@ function createFakeWebSocket(url: string): FakeWebSocket {
     url,
     sent: [],
     closedByClient: false,
+    readyState: CONNECTING,
     onopen: null,
     onmessage: null,
     onclose: null,
@@ -27,6 +34,7 @@ function createFakeWebSocket(url: string): FakeWebSocket {
     },
     close: () => {
       socket.closedByClient = true;
+      socket.readyState = CLOSED;
     },
   };
   created.sockets = [...created.sockets, socket];
@@ -37,12 +45,13 @@ function createFakeWebSocket(url: string): FakeWebSocket {
 // 偽の接続は、テストが openSocket などを呼ぶまで何も起こさない
 export function installFakeWebSocket() {
   created.sockets = [];
-  vi.stubGlobal(
-    "WebSocket",
+  const fakeWebSocketClass = Object.assign(
     vi.fn(function constructFakeWebSocket(url: string) {
       return createFakeWebSocket(url);
     }),
+    { CONNECTING, OPEN, CLOSED },
   );
+  vi.stubGlobal("WebSocket", fakeWebSocketClass);
 }
 
 export function fakeSockets(): FakeWebSocket[] {
@@ -58,6 +67,7 @@ export function latestSocket(): FakeWebSocket {
 }
 
 export function openSocket(socket: FakeWebSocket) {
+  socket.readyState = OPEN;
   socket.onopen?.(new Event("open"));
 }
 
@@ -67,5 +77,6 @@ export function receiveOnSocket(socket: FakeWebSocket, data: unknown) {
 
 // サーバーが閉じたとき、つなぐのを拒んだとき
 export function closeSocketFromServer(socket: FakeWebSocket) {
+  socket.readyState = CLOSED;
   socket.onclose?.(new CloseEvent("close"));
 }

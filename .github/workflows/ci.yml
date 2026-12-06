@@ -269,7 +269,7 @@ jobs:
         ports: ["5432:5432"]
         options: >-
           --health-cmd pg_isready --health-interval 5s --health-retries 10
-      # WebSocket の配信に使う。config.settings.e2e の既定の接続先は redis://127.0.0.1:6379/0
+      # WebSocket の配信に使う。config.settings.e2e の既定の接続先は redis://127.0.0.1:6379/1
       valkey:
         image: valkey/valkey:8
         ports: ["6379:6379"]

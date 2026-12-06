@@ -27,7 +27,32 @@ function mergeMessages(current: Message[], added: Message[]): Message[] {
   return fresh.length === 0 ? current : [...current, ...fresh].toSorted((a, b) => a.id - b.id);
 }
 
+function refetchMessages(queryClient: QueryClient, roomId: number) {
+  return queryClient.invalidateQueries({ queryKey: messageKeys.list(roomId), exact: true });
+}
+
+// 一覧をまだ取れていない間に届いたメッセージ。取得の途中に届いたものは、その取得の結果に
+// 含まれないことがあるので、取得が終わったときに一覧に足す
+const earlyMessages = new WeakMap<QueryClient, Map<number, Message[]>>();
+
+function keepEarlyMessage(queryClient: QueryClient, roomId: number, message: Message) {
+  const byRoom = earlyMessages.get(queryClient) ?? new Map<number, Message[]>();
+  byRoom.set(roomId, [...(byRoom.get(roomId) ?? []), message]);
+  earlyMessages.set(queryClient, byRoom);
+}
+
+function takeEarlyMessages(queryClient: QueryClient, roomId: number): Message[] {
+  const byRoom = earlyMessages.get(queryClient);
+  const messages = byRoom?.get(roomId) ?? [];
+  byRoom?.delete(roomId);
+  return messages;
+}
+
 function addMessage(queryClient: QueryClient, roomId: number, message: Message) {
+  if (queryClient.getQueryData<Message[]>(messageKeys.list(roomId)) === undefined) {
+    keepEarlyMessage(queryClient, roomId, message);
+    return;
+  }
   queryClient.setQueryData<Message[]>(messageKeys.list(roomId), (current) =>
     current === undefined ? undefined : mergeMessages(current, [message]),
   );
@@ -54,21 +79,27 @@ export function useMessages(roomId: number) {
       const arrivedLater = (cache.getQueryData<Message[]>(queryKey) ?? []).filter(
         (message) => message.id > newestId,
       );
-      return mergeMessages(data, arrivedLater);
+      return mergeMessages(data, [...arrivedLater, ...takeEarlyMessages(cache, roomId)]);
     },
   });
   // 404 はルームがないか、メンバーでないことを表す。WebSocket も拒まれるので、つながない
   const isNotFound = isApiError(messages.error) && messages.error.status === 404;
 
   // 開いている間、新しいメッセージを WebSocket で受ける。
-  // つながっていない間のメッセージは WebSocket では届かないので、つながるたびに一覧を取り直す
+  // つながっていない間のメッセージは WebSocket では届かないので、つながるたびに一覧を取り直す。
+  // 切れたときも取り直す。ログアウトやメンバーからの削除で拒まれ続けるときは、
+  // 取り直しの 403 と 404 で、ログインとルームの確かめ直し（queryClient.ts）に進む。
+  // WebSocket が使えない環境では、つなぎ直しの間隔で一覧を取り直すことになる
   useEffect(() => {
     if (isNotFound) {
       return;
     }
     return openRoomSocket(roomId, {
       onOpen: () => {
-        void queryClient.invalidateQueries({ queryKey: messageKeys.list(roomId), exact: true });
+        void refetchMessages(queryClient, roomId);
+      },
+      onClose: () => {
+        void refetchMessages(queryClient, roomId);
       },
       onMessage: (message) => {
         addMessage(queryClient, roomId, message);

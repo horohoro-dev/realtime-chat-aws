@@ -59,8 +59,9 @@ describe("openRoomSocket", () => {
   function open(roomId = 3) {
     const onOpen = vi.fn();
     const onMessage = vi.fn();
-    const close = openRoomSocket(roomId, { onOpen, onMessage });
-    return { onOpen, onMessage, close };
+    const onClose = vi.fn();
+    const close = openRoomSocket(roomId, { onOpen, onMessage, onClose });
+    return { onOpen, onMessage, onClose, close };
   }
 
   it("ルームの URL につなぎ、つながったら onOpen を呼ぶ", () => {
@@ -95,12 +96,13 @@ describe("openRoomSocket", () => {
     expect(pingsSent()).toBe(2);
   });
 
-  it("サーバーが閉じたら ping をやめ、1秒後に新しくつなぐ", () => {
-    const { onOpen } = open();
+  it("サーバーが閉じたら onClose を呼んで ping をやめ、1秒後に新しくつなぐ", () => {
+    const { onOpen, onClose } = open();
     const first = latestSocket();
     openSocket(first);
 
     closeSocketFromServer(first);
+    expect(onClose).toHaveBeenCalledOnce();
     vi.advanceTimersByTime(60_000 - 1000);
     expect(first.sent).toEqual([]);
     expect(fakeSockets()).toHaveLength(2);
@@ -109,12 +111,13 @@ describe("openRoomSocket", () => {
     expect(onOpen).toHaveBeenCalledTimes(2);
   });
 
-  it("つなぐのを拒まれ続けたら、待ち時間を1秒から倍に伸ばし、30秒で止める", () => {
-    open();
+  it("つなぐのを拒まれ続けたら、そのたびに onClose を呼び、待ち時間を1秒から倍に伸ばし、30秒で止める", () => {
+    const { onClose } = open();
     const waits = [1000, 2000, 4000, 8000, 16_000, 30_000, 30_000];
 
     waits.forEach((wait, index) => {
       closeSocketFromServer(latestSocket());
+      expect(onClose).toHaveBeenCalledTimes(index + 1);
       vi.advanceTimersByTime(wait - 1);
       expect(fakeSockets()).toHaveLength(index + 1);
       vi.advanceTimersByTime(1);
@@ -136,8 +139,8 @@ describe("openRoomSocket", () => {
     expect(fakeSockets()).toHaveLength(4);
   });
 
-  it("返した関数で、接続を閉じ、ping と再接続をやめる", () => {
-    const { close } = open();
+  it("返した関数で、接続を閉じ、ping と再接続をやめ、onClose を呼ばない", () => {
+    const { close, onClose } = open();
     const socket = latestSocket();
     openSocket(socket);
 
@@ -147,6 +150,21 @@ describe("openRoomSocket", () => {
     vi.advanceTimersByTime(120_000);
     expect(socket.sent).toEqual([]);
     expect(fakeSockets()).toHaveLength(1);
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it("つながる前に返した関数を呼んだら、つながってから閉じ、onOpen と onMessage を呼ばない", () => {
+    const { close, onOpen, onMessage } = open();
+    const socket = latestSocket();
+
+    close();
+    expect(socket.closedByClient).toBe(false);
+    openSocket(socket);
+    receiveOnSocket(socket, { type: "message", message });
+
+    expect(socket.closedByClient).toBe(true);
+    expect(onOpen).not.toHaveBeenCalled();
+    expect(onMessage).not.toHaveBeenCalled();
   });
 
   it("再接続を待っている間に返した関数を呼んだら、つながない", () => {

@@ -592,14 +592,13 @@ describe("新しいメッセージの受信", () => {
     expect(messageBodies()).toHaveLength(2);
   });
 
-  it("つながるたびに一覧を取り直し、切れている間に送られたメッセージを出す", async () => {
-    const stored = [firstMessage];
+  it("切れたときと、つながったときに一覧を取り直し、切れている間に送られたメッセージを出す", async () => {
     const receiveGet = vi.fn();
     server.use(
       http.get("/api/rooms/3/messages/", () => {
         receiveGet();
         return HttpResponse.json(
-          receiveGet.mock.calls.length >= 3 ? [...stored, secondMessage] : stored,
+          receiveGet.mock.calls.length >= 4 ? [firstMessage, secondMessage] : [firstMessage],
         );
       }),
     );
@@ -618,14 +617,65 @@ describe("新しいメッセージの受信", () => {
     await act(() => vi.advanceTimersByTimeAsync(1));
     vi.useRealTimers();
     expect(fakeSockets()).toHaveLength(2);
-    expect(receiveGet).toHaveBeenCalledTimes(2);
+    await vi.waitFor(() => {
+      expect(receiveGet).toHaveBeenCalledTimes(3);
+    });
 
     act(() => {
       openSocket(latestSocket());
     });
 
     expect(await screen.findByText("今日もよろしく")).toBeInTheDocument();
-    expect(receiveGet).toHaveBeenCalledTimes(3);
+    expect(receiveGet).toHaveBeenCalledTimes(4);
+  });
+
+  it("切れたあとの取り直しが 404 で、ルームも 404 なら、「ルームが見つかりません」を出す", async () => {
+    serveRoomRemovedAfterFirstGet();
+    const receiveGet = vi.fn();
+    server.use(
+      http.get("/api/rooms/3/messages/", () => {
+        receiveGet();
+        return receiveGet.mock.calls.length <= 2 ? HttpResponse.json([firstMessage]) : notFound();
+      }),
+    );
+
+    const { socket } = await openChat();
+    await vi.waitFor(() => {
+      expect(receiveGet).toHaveBeenCalledTimes(2);
+    });
+    act(() => {
+      closeSocketFromServer(socket);
+    });
+
+    await expectRoomNotFound();
+  });
+
+  it("一覧を取れる前に届いたメッセージは、取得が終わったときに一覧に足す", async () => {
+    const firstGet: { resolve: () => void } = { resolve: () => undefined };
+    const receiveGet = vi.fn();
+    server.use(
+      http.get("/api/rooms/3/messages/", async () => {
+        receiveGet();
+        if (receiveGet.mock.calls.length === 1) {
+          await new Promise<void>((resolve) => {
+            firstGet.resolve = resolve;
+          });
+        }
+        return HttpResponse.json([firstMessage]);
+      }),
+    );
+
+    renderRoute("/rooms/3");
+    await vi.waitFor(() => {
+      expect(receiveGet).toHaveBeenCalledOnce();
+    });
+    act(() => {
+      receiveOnSocket(latestSocket(), { type: "message", message: secondMessage });
+    });
+    firstGet.resolve();
+
+    expect(await screen.findByText("今日もよろしく")).toBeInTheDocument();
+    expect(receiveGet).toHaveBeenCalledOnce();
   });
 
   it("一覧を取り直している間に届いたメッセージは、取り直した後も残す", async () => {
@@ -665,6 +715,7 @@ describe("新しいメッセージの受信", () => {
     renderRoute("/rooms/3");
     await screen.findByText("おはようございます");
     const socket = latestSocket();
+    openSocket(socket);
 
     cleanup();
 
@@ -680,6 +731,7 @@ describe("新しいメッセージの受信", () => {
     renderRoute("/rooms/3");
     expect(await screen.findByRole("alert")).toHaveTextContent("メッセージを読み込めませんでした");
     const socket = latestSocket();
+    openSocket(socket);
 
     expect(socket.closedByClient).toBe(true);
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });

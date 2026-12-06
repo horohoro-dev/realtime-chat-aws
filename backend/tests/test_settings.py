@@ -12,6 +12,7 @@ def test_system_check_passes():
 def load_settings(monkeypatch: pytest.MonkeyPatch, module: str, **env: str):
     """環境変数を差し替えて設定のモジュールを読み込む。Django の設定（settings）は変えない。"""
     monkeypatch.delenv("CHANNEL_LAYER_URL", raising=False)
+    monkeypatch.delenv("E2E_CHANNEL_LAYER_URL", raising=False)
     for name, value in env.items():
         monkeypatch.setenv(name, value)
     for name in ("config.settings.local", "config.settings.e2e"):
@@ -38,15 +39,17 @@ def test_local_reads_channel_layer_url(monkeypatch):
     assert channel_layer_addresses(local) == ["redis://127.0.0.1:6380/1"]
 
 
-def test_e2e_uses_valkey_like_local(monkeypatch):
-    e2e = load_settings(monkeypatch, "config.settings.e2e")
-
-    assert channel_layer_addresses(e2e) == ["redis://127.0.0.1:6379/0"]
-
-
-def test_e2e_reads_channel_layer_url(monkeypatch):
+def test_e2e_uses_another_valkey_db_than_local(monkeypatch):
     e2e = load_settings(
-        monkeypatch, "config.settings.e2e", CHANNEL_LAYER_URL="redis://127.0.0.1:6380/1"
+        monkeypatch, "config.settings.e2e", CHANNEL_LAYER_URL="redis://127.0.0.1:6379/0"
     )
 
-    assert channel_layer_addresses(e2e) == ["redis://127.0.0.1:6380/1"]
+    assert channel_layer_addresses(e2e) == ["redis://127.0.0.1:6379/1"]
+
+
+def test_e2e_reads_e2e_channel_layer_url(monkeypatch):
+    e2e = load_settings(
+        monkeypatch, "config.settings.e2e", E2E_CHANNEL_LAYER_URL="redis://127.0.0.1:6380/2"
+    )
+
+    assert channel_layer_addresses(e2e) == ["redis://127.0.0.1:6380/2"]

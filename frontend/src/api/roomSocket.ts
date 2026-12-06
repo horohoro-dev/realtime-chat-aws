@@ -14,6 +14,8 @@ type RoomSocketHandlers = {
   // つながるたびに呼ぶ。つながっていない間に送られたメッセージは、WebSocket では届かない
   onOpen: () => void;
   onMessage: (message: Message) => void;
+  // 切れたとき、つなぐのを拒まれたときに呼ぶ。返した関数で閉じたときは呼ばない
+  onClose: () => void;
 };
 
 // 画面と同じオリジンにつなぐ。CloudFront と vite の proxy が /ws を Django に転送する
@@ -106,6 +108,7 @@ export function openRoomSocket(roomId: number, handlers: RoomSocketHandlers): ()
       const delay = reconnectDelay(state.failures);
       state.failures += 1;
       state.reconnectTimer = setTimeout(connect, delay);
+      handlers.onClose();
     };
   }
 
@@ -115,6 +118,18 @@ export function openRoomSocket(roomId: number, handlers: RoomSocketHandlers): ()
     state.stopped = true;
     stopPing();
     clearTimeout(state.reconnectTimer);
-    state.socket?.close();
+    const socket = state.socket;
+    if (socket === undefined) {
+      return;
+    }
+    // つながる前に閉じると、ブラウザがコンソールに誤りを出すので、つながってから閉じる
+    if (socket.readyState === WebSocket.CONNECTING) {
+      socket.onmessage = null;
+      socket.onopen = () => {
+        socket.close();
+      };
+      return;
+    }
+    socket.close();
   };
 }
