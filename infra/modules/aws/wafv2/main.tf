@@ -3,7 +3,7 @@ locals {
   region = "us-east-1"
   name   = "rc-${var.env}"
 
-  # AWS のマネージドルールグループ。どれも追加の料金はない。
+  # AWS のマネージドルールグループ。どれもプレミアムでないので、2027-02-01 からの WAF の料金では基本の料金に含まれる。
   # ルールの中の対象を除外するときは、rule_action_overrides に名前と理由を書く
   managed_rule_groups = {
     ip-reputation = {
