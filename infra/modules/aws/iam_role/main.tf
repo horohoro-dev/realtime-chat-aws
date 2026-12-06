@@ -530,12 +530,20 @@ resource "aws_iam_role_policy" "github_deploy" {
         Action   = ["ssm:GetParameter", "ssm:GetParameters", "ssm:PutParameter"]
         Resource = "${format(local.github_deploy_arn_prefix, "ssm")}:parameter${var.github_deploy.image_tag_parameter_name}"
       },
-      # 次のデプロイは、サービスのイメージのタグがこの値と違えば、DB への接続の確認を含めてすべての手順を動かす
+      # deploy-prd は、stg のこの値のタグのイメージを prd に写す
       {
         Sid      = "VerifiedImageTagParameter"
         Effect   = "Allow"
         Action   = ["ssm:GetParameter", "ssm:PutParameter"]
         Resource = "${format(local.github_deploy_arn_prefix, "ssm")}:parameter${var.github_deploy.verified_image_tag_parameter_name}"
+      },
+      # 次のデプロイは、サービスのタスク定義がこの値と違えば、DB への接続の確認を含めてすべての手順を動かす。
+      # DB への接続の確認に失敗したときは、サービスをこの値のタスク定義に戻す
+      {
+        Sid      = "VerifiedTaskDefinitionParameter"
+        Effect   = "Allow"
+        Action   = ["ssm:GetParameter", "ssm:PutParameter"]
+        Resource = "${format(local.github_deploy_arn_prefix, "ssm")}:parameter${var.github_deploy.verified_task_definition_parameter_name}"
       },
       {
         Sid      = "EcspressoParameters"
