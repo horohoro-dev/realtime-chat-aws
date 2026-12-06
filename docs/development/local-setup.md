@@ -18,7 +18,7 @@
    - `POSTGRES_PORT` を変えている場合は、`make db-up` にも同じ `POSTGRES_PORT` を付け、`DATABASE_URL` を同じポートに合わせます（手順3）。
 5. `frontend/` で `make dev` を実行します。
    - Vite の開発サーバーは、`/api` へのリクエストと `/ws` の WebSocket を `http://localhost:8000` に転送します（`server.proxy`）。stg と prd と同じく、フロントエンドと API を同じオリジンから配信する形にして、セッション Cookie と CSRF トークンをそのまま使うためです。
-   - チャットの画面は、新しいメッセージを WebSocket で受けます。`make run`（WSGI）では WebSocket がつながらず、ほかの人のメッセージは画面を開き直すまで出ません。チャットを試すときは `make run-asgi` を使います。
+   - チャットの画面は、新しいメッセージを WebSocket で受けます。`make run`（WSGI）では WebSocket がつながりません。画面はつなぎ直すたびに一覧を取り直すので、ほかの人のメッセージは、つなぎ直しの間隔（1秒から30秒）だけ遅れて出ます。チャットを試すときは `make run-asgi` を使います。
    - 転送のときに `Host` のヘッダーを書き換えません（`changeOrigin: false`）。Django の CSRF の検査は、POST の `Origin` と `Host` が同じオリジンかを見るので、書き換えると 403 になります。
 6. 手元では、Cognito を使わずに仮のログインを使います。仮のログインと管理画面は、AWS の環境の設定（`config.settings.deployed`）にはありません。
    - `make -C backend createsuperuser` か管理画面（`/admin/`）で利用者を作ります。

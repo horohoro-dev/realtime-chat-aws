@@ -678,6 +678,65 @@ describe("新しいメッセージの受信", () => {
     expect(receiveGet).toHaveBeenCalledOnce();
   });
 
+  it("最初の取得の途中につながったら、つながった後に一覧を取り直す", async () => {
+    const firstGet: { resolve: () => void } = { resolve: () => undefined };
+    const receiveGet = vi.fn();
+    server.use(
+      http.get("/api/rooms/3/messages/", async () => {
+        receiveGet();
+        if (receiveGet.mock.calls.length === 1) {
+          await new Promise<void>((resolve) => {
+            firstGet.resolve = resolve;
+          });
+          return HttpResponse.json([firstMessage]);
+        }
+        return HttpResponse.json([firstMessage, secondMessage]);
+      }),
+    );
+
+    renderRoute("/rooms/3");
+    await vi.waitFor(() => {
+      expect(receiveGet).toHaveBeenCalledOnce();
+    });
+    act(() => {
+      openSocket(latestSocket());
+    });
+    await vi.waitFor(() => {
+      expect(receiveGet).toHaveBeenCalledTimes(2);
+    });
+    firstGet.resolve();
+
+    expect(await screen.findByText("今日もよろしく")).toBeInTheDocument();
+  });
+
+  it("一覧を取れる前に、自分の送信が応答と WebSocket の両方で届いても、二重に出さない", async () => {
+    const posted = { ...secondMessage, sender: alice };
+    const firstGet: { resolve: () => void } = { resolve: () => undefined };
+    server.use(
+      http.get("/api/rooms/3/messages/", async () => {
+        await new Promise<void>((resolve) => {
+          firstGet.resolve = resolve;
+        });
+        return HttpResponse.json([firstMessage]);
+      }),
+      http.post("/api/rooms/3/messages/", () => HttpResponse.json(posted, { status: 201 })),
+    );
+
+    renderRoute("/rooms/3");
+    await submitBody("今日もよろしく");
+    await vi.waitFor(() => {
+      expect(screen.getByRole("textbox", { name: "メッセージ" })).toHaveValue("");
+    });
+    act(() => {
+      receiveOnSocket(latestSocket(), { type: "message", message: posted });
+    });
+    firstGet.resolve();
+
+    const list = await screen.findByRole("list", { name: "メッセージ" });
+    expect(await within(list).findByText("今日もよろしく")).toBeInTheDocument();
+    expect(within(list).getAllByText("今日もよろしく")).toHaveLength(1);
+  });
+
   it("一覧を取り直している間に届いたメッセージは、取り直した後も残す", async () => {
     // 取り直しの応答が画面に出たことを、本文の違いで見分ける
     const refetched = { ...firstMessage, body: "おはようございます（取り直し）" };

@@ -23,12 +23,18 @@ export const messageKeys = {
 // 一覧は id の昇順（API と同じ古い順）に並べ、同じ id のメッセージは1件にする
 function mergeMessages(current: Message[], added: Message[]): Message[] {
   const knownIds = new Set(current.map((message) => message.id));
-  const fresh = added.filter((message) => !knownIds.has(message.id));
+  const fresh = [...new Map(added.map((message) => [message.id, message])).values()].filter(
+    (message) => !knownIds.has(message.id),
+  );
   return fresh.length === 0 ? current : [...current, ...fresh].toSorted((a, b) => a.id - b.id);
 }
 
-function refetchMessages(queryClient: QueryClient, roomId: number) {
-  return queryClient.invalidateQueries({ queryKey: messageKeys.list(roomId), exact: true });
+// 呼んだ後に始まる取得で一覧を取る。TanStack Query の invalidateQueries は、
+// データのないクエリが取得の途中なら、その取得の結果を返すだけなので、先に cancelQueries で打ち切る
+async function refetchMessages(queryClient: QueryClient, roomId: number) {
+  const queryKey = messageKeys.list(roomId);
+  await queryClient.cancelQueries({ queryKey, exact: true });
+  await queryClient.invalidateQueries({ queryKey, exact: true });
 }
 
 // 一覧をまだ取れていない間に届いたメッセージ。取得の途中に届いたものは、その取得の結果に
