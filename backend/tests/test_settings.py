@@ -25,10 +25,24 @@ def channel_layer_addresses(settings_module) -> list[str]:
     return [host["address"] for host in hosts]
 
 
+def channel_layer_prefix(settings_module) -> str:
+    return settings_module.CHANNEL_LAYERS["default"]["CONFIG"]["prefix"]
+
+
 def test_local_uses_compose_valkey_by_default(monkeypatch):
     local = load_settings(monkeypatch, "config.settings.local")
 
     assert channel_layer_addresses(local) == ["redis://127.0.0.1:6379/0"]
+
+
+def test_local_uses_pubsub_channel_layer(monkeypatch):
+    local = load_settings(monkeypatch, "config.settings.local")
+
+    assert (
+        local.CHANNEL_LAYERS["default"]["BACKEND"]
+        == "channels_redis.pubsub.RedisPubSubChannelLayer"
+    )
+    assert channel_layer_prefix(local) == "asgi"
 
 
 def test_local_reads_channel_layer_url(monkeypatch):
@@ -39,12 +53,13 @@ def test_local_reads_channel_layer_url(monkeypatch):
     assert channel_layer_addresses(local) == ["redis://127.0.0.1:6380/1"]
 
 
-def test_e2e_uses_another_valkey_db_than_local(monkeypatch):
-    e2e = load_settings(
-        monkeypatch, "config.settings.e2e", CHANNEL_LAYER_URL="redis://127.0.0.1:6379/0"
-    )
+def test_e2e_uses_another_prefix_than_local(monkeypatch):
+    local = load_settings(monkeypatch, "config.settings.local")
+    e2e = load_settings(monkeypatch, "config.settings.e2e")
 
-    assert channel_layer_addresses(e2e) == ["redis://127.0.0.1:6379/1"]
+    assert channel_layer_addresses(e2e) == ["redis://127.0.0.1:6379/0"]
+    assert channel_layer_prefix(e2e) == "e2e"
+    assert channel_layer_prefix(e2e) != channel_layer_prefix(local)
 
 
 def test_e2e_reads_e2e_channel_layer_url(monkeypatch):

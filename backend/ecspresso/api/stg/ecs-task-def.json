@@ -50,6 +50,10 @@
         {
           "name": "COGNITO_CLIENT_ID",
           "value": "{{ ssm `/realtime-chat/stg/ecspresso/cognito-client-id` }}"
+        },
+        {
+          "name": "CHANNEL_LAYER_URL",
+          "value": "{{ ssm `/realtime-chat/stg/ecspresso/channel-layer-url` }}"
         }
       ],
       "essential": true,

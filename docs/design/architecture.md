@@ -75,8 +75,11 @@ Route 53 → CloudFront ＋ WAF
 - 配信に失敗しても、メッセージは保存済みなので、送信の API は 201 を返し、失敗をログに残します。画面はつなぎ直したときに一覧を取り直します。
 - 接続先の Valkey は、ECS のタスクに環境変数 `CHANNEL_LAYER_URL` で渡します。stg と prd では TLS（`rediss://`）だけを受け付けます。
 - `CHANNEL_LAYER_URL` がないか空のときは、channel layer を使いません。WebSocket の接続を拒み、メッセージの配信を省きます。HTTP の API はそのまま動きます。
-- channel layer は channels_redis の `RedisChannelLayer` を使います。Serverless で動かなかったときの切り替え先（`RedisPubSubChannelLayer`）は ADR-0007 にあり、`backend/config/settings/base.py` の1か所で変えられます。
-- ローカルと E2E は docker compose（CI ではサービスコンテナ）の Valkey、バックエンドの自動テストはメモリの channel layer を使います。
+- channel layer は channels_redis の Pub/Sub の channel layer（`RedisPubSubChannelLayer`）を使います。標準の `RedisChannelLayer` は、クラスターモード（Serverless）でグループへの配信が CROSSSLOT で拒まれました。試した結果は ADR-0007 にあります。設定は `backend/config/settings/base.py` の1か所です。
+- Pub/Sub の配信はキーに残らず、その時点で購読しているタスクにだけ届きます。届かなかったメッセージは、画面がつなぎ直して一覧を取り直すときに埋まります。
+- ローカルと E2E は docker compose（CI ではサービスコンテナ）の Valkey、バックエンドの自動テストはメモリの channel layer を使います。Pub/Sub は DB の番号で分かれないので、E2E は channel layer の `prefix` を `e2e` にして、同じ Valkey を使う開発の Django と配信を分けます。
+- ElastiCache は `infra/modules/aws/elasticache` で作ります。今は stg にだけ置き、prd にはまだ置いていません。prd の API は `CHANNEL_LAYER_URL` がないので、WebSocket の接続を拒みます。
+- 使用量に上限を付けて、料金が増え続けないようにします。stg はデータ 1 GB、処理 5000 ECPU/秒です（`infra/stg/variables.tf` の `elasticache`）。channel layer はデータを残さないので、スナップショットは取りません。
 - 接続したときと切れたときに、利用者の id とルームの id をログ（INFO）に出します。
 
 ### 3.2 メッセージの保存と配信
@@ -106,6 +109,8 @@ Route 53 → CloudFront ＋ WAF
 ### 3.5 ネットワーク
 
 方針（未決定）：ECS のタスクと RDS と ElastiCache はプライベートサブネットに置きます。外への通信は、パブリックサブネットの NAT インスタンスが中継します。NAT ゲートウェイより料金を抑えるためです。prd は AZ ごとに NAT インスタンスを1台置きます。
+
+方針（決定）：ElastiCache（stg）は、1a と 1c のプライベートサブネットに置きます。SG（`rc-elasticache-<env>`）で、API のタスクの SG からの 6379 番だけを受けます。API のタスクの SG も、ElastiCache の SG への 6379 番だけを送信で許します。マイグレーションのタスクは ElastiCache を使わないので、許しません。通信は TLS（`rediss://`）で、Serverless では TLS が必須です。
 
 ### 3.6 マルチ AZ とバックアップ
 
@@ -260,7 +265,8 @@ Route 53 → CloudFront ＋ WAF
 - 夜間と休日は、EventBridge Scheduler（決めた時刻に AWS の操作を実行するサービス）で、ECS のタスク数を 0 にし、RDS と NAT インスタンスを止めます。
 - 止めている間は、CloudFront がメンテナンスのページを返します。
 - RDS は止めてから7日たつと自動で起動します。毎日起動するので、この上限にはかかりません。
-- ElastiCache は Serverless にし、時間外も動かしたままにします。止める機能がなく、消して作り直す仕組みを作っても安くなるのは月 約 5.6 USD だけだからです（[ADR-0007](../adr/0007-websocket-elasticache-serverless.md)）。
+- ElastiCache は Serverless にし、時間外も動かしたままにします。止める機能がなく、消して作り直す仕組みを作っても安くなるのは月 約 5.6 USD だけだからです（[ADR-0007](../adr/0007-websocket-elasticache-serverless.md)）。データは最小の 100 MB で数えるので、stg は月 約 7.4 USD と処理の料金です。夜間と休日のスケジュール（4.1）の対象に入れません。
+- 止めている間に WebSocket（`/ws/*`）につなごうとすると、ALB が 503 を返し、CloudFront がメンテナンスのページを返します。画面は接続に失敗したものとして、つなぎ直しを続けます。
 
 ### 4.1 動かす時間帯と止め方
 

@@ -136,7 +136,7 @@ def test_reads_channel_layer_url_from_env(load_deployed):
     settings = load_deployed(**REQUIRED_ENV, CHANNEL_LAYER_URL=f" {url} ")
     layer = settings.CHANNEL_LAYERS["default"]
 
-    assert layer["BACKEND"] == "channels_redis.core.RedisChannelLayer"
+    assert layer["BACKEND"] == "channels_redis.pubsub.RedisPubSubChannelLayer"
     assert [host["address"] for host in layer["CONFIG"]["hosts"]] == [url]
 
 

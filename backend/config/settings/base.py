@@ -59,28 +59,37 @@ ASGI_APPLICATION = "config.asgi.application"
 # ここにない Origin と、Origin のない接続は拒む
 WEBSOCKET_ALLOWED_ORIGINS: list[str] = []
 
-# WebSocket の接続は、この秒数で閉じる。画面がつなぎ直すときに、セッションと所属を確かめ直す。
-# channel layer のグループへの登録が切れる group_expiry（既定は1日）より短くする
+# WebSocket の接続は、この秒数で閉じる。画面がつなぎ直すときに、セッションと所属を確かめ直す
 WEBSOCKET_MAX_AGE_SECONDS = 60 * 60
 
 # 空のとき WebSocket の接続を拒み、メッセージの配信もしない。HTTP の API は動く
 CHANNEL_LAYERS: dict[str, dict] = {}
 
-# ElastiCache Serverless（クラスターモード）で配信できないときは、
-# channels_redis.pubsub.RedisPubSubChannelLayer にする（docs/adr/0007）
-REDIS_CHANNEL_LAYER_BACKEND = "channels_redis.core.RedisChannelLayer"
+# Valkey の Pub/Sub で配信する。複数のキーをまたぐ命令を使わないので、
+# クラスターモードだけの ElastiCache Serverless でも動く（docs/adr/0007）。
+# 配信はキーに残らず、購読しているタスクにだけ届く
+REDIS_CHANNEL_LAYER_BACKEND = "channels_redis.pubsub.RedisPubSubChannelLayer"
 
 
-def redis_channel_layers(url: str) -> dict[str, dict]:
-    """Valkey（redis:// か rediss:// の URL）を使う CHANNEL_LAYERS を返す。"""
+def redis_channel_layers(url: str, prefix: str = "asgi") -> dict[str, dict]:
+    """Valkey（redis:// か rediss:// の URL）を使う CHANNEL_LAYERS を返す。
+
+    Pub/Sub のチャンネルは URL の DB の番号で分かれない。同じ Valkey を使う環境の間で
+    配信を分けるときは、prefix を変える。
+    """
     host = {
         "address": url,
-        # 接続先に届かないときや応答がないとき、メッセージの送信の応答を待たせ続けない
+        # 接続先に届かないときや応答がないとき、メッセージの送信の応答を待たせ続けない。
+        # 受信は 0.1 秒ごとに問い合わせるので、配信がない間もこの時間では切れない
         "socket_connect_timeout": 5,
-        # channels_redis はメッセージを待つとき BZPOPMIN で最大5秒止まるので、それより長くする
         "socket_timeout": 15,
     }
-    return {"default": {"BACKEND": REDIS_CHANNEL_LAYER_BACKEND, "CONFIG": {"hosts": [host]}}}
+    return {
+        "default": {
+            "BACKEND": REDIS_CHANNEL_LAYER_BACKEND,
+            "CONFIG": {"hosts": [host], "prefix": prefix},
+        }
+    }
 
 
 # apps の INFO 以上のログを標準エラーに出す。ECS では CloudWatch Logs に送られる

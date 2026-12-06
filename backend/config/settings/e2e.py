@@ -19,8 +19,10 @@ DATABASES = {
     ),
 }
 
-# 配信のグループ名はルームと利用者の id から作る。開発の Django と同じ Valkey の DB を使うと、
-# id の同じルームと利用者の間でメッセージと「接続を閉じる」知らせが混ざるので、DB の番号を分ける
+# 配信のグループ名はルームと利用者の id から作る。開発の Django と同じ Valkey を使うと、
+# id の同じルームと利用者の間でメッセージと「接続を閉じる」知らせが混ざるので、prefix を分ける。
+# Pub/Sub は DB の番号では分かれない
 CHANNEL_LAYERS = redis_channel_layers(
-    os.environ.get("E2E_CHANNEL_LAYER_URL", "").strip() or "redis://127.0.0.1:6379/1"
+    os.environ.get("E2E_CHANNEL_LAYER_URL", "").strip() or "redis://127.0.0.1:6379/0",
+    prefix="e2e",
 )
