@@ -116,15 +116,29 @@ RDS はプライベートサブネットにあり、`rc-rds-prd` はマイグレ
 1. メンテナンスのページを出すか、API のタスク数を 0 にして、書き込みを止める。
 2. 元のインスタンスの削除保護を外し、名前を `rc-db-prd-old` に変える（「すぐに適用」）。
 3. `rc-db-prd-restore` の名前を `rc-db-prd` に変える（「すぐに適用」）。
-4. Terraform の state は、元のインスタンス（`rc-db-prd-old`）を `module.rds.aws_db_instance.main` として持っている。PR で、`infra/prd` に次の2つを足す。
-   - `removed` ブロック（`lifecycle { destroy = false }`）で、`module.rds.aws_db_instance.main` を state から外す
-   - `import` ブロック（`id = "rc-db-prd"`）で、復元したインスタンスを `module.rds.aws_db_instance.main` として取り込む
-5. HCP Terraform の plan で、次の変更が出ることを確かめる。
+4. Terraform の state は、元のインスタンス（`rc-db-prd-old`）を `module.rds.aws_db_instance.main` として持っている。手元から、prd のワークスペースの state からだけ外す（AWS の DB は消えない）。
+   - `removed` ブロックは使えない。`module.rds` の中に同じアドレスの `resource` が残っていると、plan がエラーになる。`resource` を消すには、`module.rds` の出力を使うすべての所（IAM、Parameter Store、バックアップなど）も直す必要がある
+   - HCP Terraform のワークスペースの画面で、ワークスペースをロックしてから、次を動かす
+
+   ```bash
+   terraform login
+   ```
+
+   ```bash
+   terraform -chdir=infra/prd init
+   ```
+
+   ```bash
+   terraform -chdir=infra/prd state rm 'module.rds.aws_db_instance.main'
+   ```
+
+   - 終わったら、ワークスペースのロックを外す
+5. PR で、`infra/prd` に `import` ブロック（`to = module.rds.aws_db_instance.main`、`id = "rc-db-prd"`）を足し、復元したインスタンスを取り込む。HCP Terraform の plan で、次の変更が出ることを確かめる。
    - 復元したインスタンスの設定を、コードの値（マルチ AZ、削除保護、拡張モニタリング、Performance Insights）に合わせる
    - API のタスクロールの `rds-db:connect` の権限が、新しい ID（DbiResourceId）を指す
    - マスターのシークレットの ARN が変わり、マイグレーションの実行ロールの権限と Parameter Store の `db-master-user-secret-arn` が新しい ARN を指す
    - インスタンスの作り直し（`-/+`）が出ないこと。出たら apply しない
-6. マージして apply する。apply が終わったら、PR で `removed` と `import` のブロックを消す。
+6. マージして apply する。apply が終わったら、PR で `import` のブロックを消す。
 7. deploy-prd を main で動かし、API のタスクを新しいタスク定義（新しいシークレットの ARN）で作り直す。DB への接続の確認が通ることを確かめる。
 8. 書き込みを戻し、ログインとメッセージの送信ができることを確かめる。
 9. `rc-db-prd-old` は、原因を調べ終えてから消す。
