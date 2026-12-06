@@ -35,6 +35,9 @@ realtime-chat-aws/
 │   │   └── check-before-stop.py  # 応答を終える前に lint と型検査を動かし、失敗なら直させる
 │   ├── rules/
 │   │   └── frontend.md           # フロントエンドの UI の決まり。frontend/ を読み書きするときに読み込む
+│   ├── scripts/
+│   │   ├── wait-pr-checks.sh     # PR の check run がすべて終わるまで待つ
+│   │   └── wait-codex-review.sh  # PR に Codex のレビューかコメントが付くまで待つ
 │   └── skills/                   # issue-loop、tasks-to-issues と、取り込んだ skill
 │
 ├── docs/

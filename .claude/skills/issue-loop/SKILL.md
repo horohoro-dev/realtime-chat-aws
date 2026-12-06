@@ -179,37 +179,24 @@ Codex は、Codex の設定の Automatic review がオンなら、PR を作っ�
 
 CI は、`.claude/scripts/wait-pr-checks.sh <PR番号>` を Bash の `run_in_background` で動かして待つ。CI が失敗していれば、`gh run view <ID> --log-failed` で原因を調べて直す。
 
-Codex のレビューは PR のチェックに出ない。Codex は、レビューを始めると PR に 👀 のリアクションを付け、終わると PR のレビュー（`pulls/<PR番号>/reviews`）を書く。Codex のボットのログイン名には `codex` が入る（`chatgpt-codex-connector[bot]`）。次のコマンドを Bash の `run_in_background` で動かし、Codex のレビューかコメントが付くまで待つ。上限は20分。
+Codex のレビューは PR のチェックに出ない。Codex は、レビューを始めると PR に 👀 のリアクションを付け、終わると PR のレビュー（`pulls/<PR番号>/reviews`）か、PR のコメントを書く。Codex のボットは、ログイン名に `codex` が入る Bot のアカウント（`chatgpt-codex-connector[bot]`）。`.claude/scripts/wait-codex-review.sh <PR番号>` を Bash の `run_in_background` で動かし、Codex のレビューかコメントが付くまで待つ。上限は20分。スクリプトは、いちばん新しい Codex のレビューかコメントを1行で出す。
 
-```bash
-for i in $(seq 1 20); do
-  reviews=$(gh api "repos/{owner}/{repo}/pulls/<PR番号>/reviews" --jq '[.[] | select(.user.login | test("codex"))] | length')
-  comments=$(gh api "repos/{owner}/{repo}/issues/<PR番号>/comments" --jq '[.[] | select(.user.login | test("codex"))] | length')
-  if [ "$reviews" -gt 0 ] || [ "$comments" -gt 0 ]; then echo "reviews=$reviews comments=$comments"; exit 0; fi
-  sleep 60
-done
-echo "Codex のレビューもコメントもない"; exit 2
-```
+`@codex review` を頼み直したあとは、頼んだ時刻（`date -u +%Y-%m-%dT%H:%M:%SZ`）をスクリプトの2つ目の引数に渡し、それより後のものだけを待つ。渡さないと、前のコメントを新しい結果として読んでしまう。
 
 クラウドのセッションでは、`subscribe_pr_activity` で受け取るレビューの通知でも、Codex のレビューが付いたことが分かる。
 
 #### レビュー済みかを確かめる
 
-Codex のレビューとコメントを読み、次のように扱う。
+スクリプトが出した、いちばん新しい Codex のレビューかコメントで判断する。古いコメント（前の上限やエラーの知らせ）では判断しない。
 
-```bash
-gh api "repos/{owner}/{repo}/pulls/<PR番号>/reviews" --jq '.[] | select(.user.login | test("codex")) | {user: .user.login, commit_id, state, body}'
-gh api "repos/{owner}/{repo}/issues/<PR番号>/comments" --jq '.[] | select(.user.login | test("codex")) | {user: .user.login, created_at, body}'
-gh api "repos/{owner}/{repo}/issues/<PR番号>/reactions" --jq '.[] | select(.user.login | test("codex")) | .content'
-```
-
-| 状態 | 扱い |
+| スクリプトの結果 | 扱い |
 |---|---|
-| Codex のレビューがある | レビュー済み。手順9に進む |
-| レビューはなく、Codex のコメントが「大きな問題は見つからなかった」と書いている | レビュー済み。指摘はない。手順9の「CI を待つ」に進む |
-| Codex のコメントが、使用量の上限でレビューできないと書いている | 待たずに手順2に戻り、ほかの issue に進む。上限が戻る時刻（コメントに出る）を過ぎたら、PR に `@codex review` だけを書いたコメントを付けて、この手順で待つ |
-| Codex のコメントが、エラーでレビューできないと書いている | `@codex review` で1回だけやり直す。もう一度エラーなら、手順10の「止める」に進む |
-| 20分待っても、Codex のレビューもコメントもない | 自動でレビューされていない。PR に `@codex review` だけを書いたコメントを付けて、もう一度この手順で待つ。それでも何も付かなければ、Codex の連携が動いていない。手順10の「止める」に進む |
+| 終了コード 0 で、Codex のレビュー（`review`） | レビュー済み。手順9に進む |
+| 終了コード 0 で、Codex のコメントが「大きな問題は見つからなかった」と書いている | レビュー済み。指摘はない。手順9の「CI を待つ」に進む |
+| 終了コード 0 で、Codex のコメントが使用量の上限でレビューできないと書いている | 待たずに手順2に戻り、ほかの issue に進む。上限が戻る時刻がコメントにあれば、その時刻を過ぎてから、なければコメントから1時間たってから、PR に `@codex review` だけを書いたコメントを付けて、この手順で待つ |
+| 終了コード 0 で、Codex のコメントがエラーでレビューできないと書いている | `@codex review` で1回だけやり直す。もう一度エラーなら、手順10の「止める」に進む |
+| 終了コード 3（Codex のリアクションはあるが、結果がない） | レビューの途中。頼み直さずに、スクリプトをもう一度動かして待つ。2回続けて 3 なら、手順10の「止める」に進む |
+| 終了コード 2（何もない） | 自動でレビューされていない。PR に `@codex review` だけを書いたコメントを付けて、頼んだ時刻を渡してもう一度待つ。それでも 2 なら、Codex の連携が動いていない。手順10の「止める」に進む |
 
 `@codex review` は、1つの PR につき、上の表で頼むときだけ使う。指摘を直したあとの push では頼まない。
 
@@ -238,13 +225,13 @@ Codex のレビュー本文（コードの外の指摘が入ることがある�
 
 ```bash
 gh api "repos/{owner}/{repo}/pulls/<PR番号>/reviews" --paginate \
-  --jq '.[] | select(.user.login | test("codex")) | {commit_id, body}'
+  --jq '.[] | select(.user.type == "Bot" and (.user.login | test("codex"))) | {commit_id, body}'
 ```
 
 Codex の指摘には、重さ（P0 か P1）と理由が書いてある。指摘ごとに、該当するコードと照らして、正しいかと、直すことで増える複雑さに見合うかを判断する。正しい指摘でも、次のものは採らない。
 
 - 運用の前提（`AGENTS.md` の「指摘しないもの」）の外でしか起きないもの。返信で前提を説明する
-- P1 の指摘で、直すと分岐や手順が増えるもの。採るかは人が決めるので、「人が確認してほしい点」に挙げる
+- まれな場合にしか起きない指摘で、直すと分岐や手順が増えるもの。採るかは人が決めるので、「人が確認してほしい点」に挙げる
 - 同じ箇所に守りを足すのが2回目以降になるもの。採る前に人に聞く（手順10の「止める」）
 
 - 採るもの：次の順で進める（解決しないと、次に取ったときにまた未解決として出る）。
