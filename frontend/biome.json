@@ -128,8 +128,8 @@
                 "message": "クエリとミューテーションは src/api/queries/ にフックとして書き、画面からはそのフックを使ってください（docs/development/frontend-rules.md の3章）。"
               },
               "react-router-dom": "React Router は react-router から読み込みます。",
-              "@react-aria/toast": "トースト通知は使いません。インラインの Alert かページ遷移を使ってください（CLAUDE.md のフロントエンドUI規約）。",
-              "@react-stately/toast": "トースト通知は使いません。インラインの Alert かページ遷移を使ってください（CLAUDE.md のフロントエンドUI規約）。"
+              "@react-aria/toast": "トースト通知は使いません。インラインの Alert かページ遷移を使ってください（docs/development/frontend-rules.md の5章）。",
+              "@react-stately/toast": "トースト通知は使いません。インラインの Alert かページ遷移を使ってください（docs/development/frontend-rules.md の5章）。"
             }
           }
         }
@@ -193,14 +193,14 @@
                     "message": "クエリとミューテーションは src/api/queries/ にフックとして書き、部品には props でデータを渡してください（docs/development/frontend-rules.md の3章）。"
                   },
                   "react-router-dom": "React Router は react-router から読み込みます。",
-                  "@react-aria/toast": "トースト通知は使いません。インラインの Alert かページ遷移を使ってください（CLAUDE.md のフロントエンドUI規約）。",
-                  "@react-stately/toast": "トースト通知は使いません。インラインの Alert かページ遷移を使ってください（CLAUDE.md のフロントエンドUI規約）。"
+                  "@react-aria/toast": "トースト通知は使いません。インラインの Alert かページ遷移を使ってください（docs/development/frontend-rules.md の5章）。",
+                  "@react-stately/toast": "トースト通知は使いません。インラインの Alert かページ遷移を使ってください（docs/development/frontend-rules.md の5章）。"
                 },
                 "patterns": [
                   {
                     "group": ["react-aria-components"],
                     "importNamePattern": ".*Toast.*",
-                    "message": "トースト通知は使いません。インラインの Alert かページ遷移を使ってください（CLAUDE.md のフロントエンドUI規約）。"
+                    "message": "トースト通知は使いません。インラインの Alert かページ遷移を使ってください（docs/development/frontend-rules.md の5章）。"
                   }
                 ]
               }
