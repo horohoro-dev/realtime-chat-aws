@@ -52,12 +52,18 @@ api: ## API 定義（api/openapi.yaml）を出力し、フロントエンドの�
 db-up: ## 手元の PostgreSQL を起動する
 	$(MAKE) -C backend db-up
 
+aws-up: .check-env ## RDS、NAT インスタンス、API のタスクを起動する（例: make aws-up ENV=stg）
+	MODE=up ENV=$(ENV) ./scripts/aws_cost_cutter/main.sh
+
+aws-down: .check-env ## API のタスク、RDS、NAT インスタンスを止める（例: make aws-down ENV=stg）
+	MODE=down ENV=$(ENV) ./scripts/aws_cost_cutter/main.sh
+
 labels: ## issue ループのラベルを GitHub に作る。人が gh にログインして1回だけ動かす
 	gh label create loop:ready --force --color 0e8a16 --description "ループが着手してよい issue"
 	gh label create loop:in-progress --force --color fbca04 --description "ループが作業中、または PR がマージ待ちの issue"
 	gh label create loop:needs-human --force --color d93f0b --description "ループでは進められず、人の判断が要る"
 	gh label create loop:awaiting-merge --force --color 1d76db --description "レビュー対応が済み、人のマージを待つ PR"
 
-.PHONY: setup check fix lint test lint-infra e2e api db-up labels \
+.PHONY: setup check fix lint test lint-infra e2e api db-up aws-up aws-down labels \
 	setup-backend setup-frontend fix-backend fix-frontend \
 	lint-backend lint-frontend test-backend test-frontend

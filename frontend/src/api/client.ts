@@ -27,14 +27,33 @@ export const csrfMiddleware: Middleware = {
   },
 };
 
-export function createApiClient<Paths extends object>() {
+// frontend/public/maintenance.html。stg と prd では、API が止まっているとき CloudFront がこのページを返す
+export const MAINTENANCE_PAGE_PATH = "/maintenance.html";
+const MAINTENANCE_STATUSES = new Set([502, 503, 504]);
+
+// API は JSON を返すので、502、503、504 で HTML が返ったら、API の前の CloudFront か ALB が返したページとみなす
+export function createMaintenanceMiddleware(navigate: (url: string) => void): Middleware {
+  return {
+    onResponse({ response }) {
+      const contentType = response.headers.get("Content-Type") ?? "";
+      if (MAINTENANCE_STATUSES.has(response.status) && contentType.startsWith("text/html")) {
+        navigate(MAINTENANCE_PAGE_PATH);
+      }
+      return undefined;
+    },
+  };
+}
+
+export function createApiClient<Paths extends object>(
+  navigate: (url: string) => void = (url) => window.location.assign(url),
+) {
   const apiClient = createClient<Paths>({
     baseUrl: window.location.origin,
     // openapi-fetch は既定では createClient の時点の globalThis.fetch を持ち続ける。
     // 呼ぶたびに参照して、MSW などがあとから差し替えた fetch も使う
     fetch: (request) => globalThis.fetch(request),
   });
-  apiClient.use(csrfMiddleware);
+  apiClient.use(csrfMiddleware, createMaintenanceMiddleware(navigate));
   return apiClient;
 }
 

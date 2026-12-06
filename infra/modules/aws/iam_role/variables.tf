@@ -40,8 +40,10 @@ variable "github_deploy" {
     verified_image_tag_parameter_name = string
     # ecspresso が読む値を置いた Parameter Store のパス（/ から始まる）
     ecspresso_parameter_prefix = string
-    ecs_cluster_arn            = string
-    ecs_cluster_name           = string
+    # 状態を読める RDS の DB インスタンス
+    rds_instance_arn = string
+    ecs_cluster_arn  = string
+    ecs_cluster_name = string
     # 更新、作成できる ECS のサービスの名前
     ecs_service_names = list(string)
     # 1回だけのタスク（run-task）として動かせるタスク定義のファミリー
@@ -60,6 +62,18 @@ variable "github_deploy" {
     condition     = var.github_deploy == null || var.ecs != null
     error_message = "デプロイ用のロールは ECS のロールを PassRole するので、github_deploy を渡すときは ecs も渡す"
   }
+}
+
+# null のときは、EventBridge Scheduler でリソースを止めて動かすロールを作らない
+variable "scheduler" {
+  type = object({
+    # タスク数を変えられる ECS のサービス
+    ecs_service_arns = list(string)
+    # 停止と起動ができる RDS の DB インスタンスと EC2 のインスタンス
+    rds_instance_arns = list(string)
+    ec2_instance_arns = list(string)
+  })
+  default = null
 }
 
 # null のときは、ECS のタスクの実行ロールとタスクロールを作らない
