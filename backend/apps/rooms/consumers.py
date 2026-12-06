@@ -36,12 +36,20 @@ class RoomConsumer(AsyncWebsocketConsumer):
     async def connect(self) -> None:
         user = self.scope["user"]
         room_id = self.scope["url_route"]["kwargs"]["room_id"]
-        if self.channel_layer is None or not await _can_join(user, room_id):
+        if self.channel_layer is None or not user.is_authenticated:
             await self.close()
             return
-        self.groups_joined = (room_group_name(room_id), user_group_name(user.id))
-        for group in self.groups_joined:
+        # 所属を確かめる前にグループに入る。
+        # 確かめた直後にメンバーから外されても、閉じる知らせを受け取れる
+        groups = (room_group_name(room_id), user_group_name(user.id))
+        for group in groups:
             await self.channel_layer.group_add(group, self.channel_name)
+        if not await _can_join(user, room_id):
+            for group in groups:
+                await self.channel_layer.group_discard(group, self.channel_name)
+            await self.close()
+            return
+        self.groups_joined = groups
         await self.accept()
         self.expiry = asyncio.create_task(self._close_after(settings.WEBSOCKET_MAX_AGE_SECONDS))
         logger.info("WebSocket の接続: user_id=%s room_id=%s", user.id, room_id)

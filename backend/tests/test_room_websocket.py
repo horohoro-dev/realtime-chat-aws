@@ -10,6 +10,7 @@ from channels.testing import HttpCommunicator, WebsocketCommunicator
 from django.conf import settings
 from django.test import Client
 
+from apps.rooms import consumers
 from apps.rooms.models import Membership, Room
 from config.asgi import application
 
@@ -214,6 +215,33 @@ def test_removing_member_closes_their_connection_to_that_room(alice, bob):
             return await removed.receive_output(), await kept.receive_nothing()
 
     assert async_to_sync(run)() == ({"type": "websocket.close"}, True)
+
+
+def test_removal_right_after_membership_check_closes_connection(alice, bob, monkeypatch):
+    room = make_room("general", alice, members=[bob])
+    bob_client = logged_in_client(bob)
+    can_join = consumers._can_join
+
+    async def can_join_then_removed(user, room_id):
+        result = await can_join(user, room_id)
+        await sync_to_async(Membership.objects.filter(room=room, user=bob).delete)()
+        return result
+
+    monkeypatch.setattr(consumers, "_can_join", can_join_then_removed)
+
+    async def run():
+        async with websocket(f"/ws/rooms/{room.id}/", headers(bob_client)) as (ws, connected):
+            assert connected
+            return await ws.receive_output()
+
+    assert async_to_sync(run)() == {"type": "websocket.close"}
+
+
+def test_rejected_connection_leaves_no_group(alice, bob):
+    room = make_room("general", alice)
+
+    assert connects(f"/ws/rooms/{room.id}/", headers(logged_in_client(bob))) is False
+    assert not any(get_channel_layer().groups.values())
 
 
 def test_logout_closes_all_connections_of_the_user(alice, bob):
