@@ -13,7 +13,7 @@ realtime-chat-aws/
 ├── INDEX.md                      # このファイル
 ├── LICENSE                       # MIT
 ├── THIRD_PARTY_NOTICES.md        # 取り込んだファイルのライセンス
-├── CLAUDE.md                     # Claude Code と人が守る決まり（言語、公開してよい内容、コメント、UI、ライセンス）
+├── CLAUDE.md                     # Claude Code と人が守る決まり（言語、公開してよい内容、PR、コメント、検査、ライセンス）
 ├── Makefile                      # リポジトリ全体の入口。make help で一覧。中身は各サービスの Makefile に任せる
 ├── mk/                           # 各サービスの Makefile が include する共通の入口
 │   ├── common.mk                 # help、ENV の検査、コミットのハッシュ
@@ -33,6 +33,8 @@ realtime-chat-aws/
 │   │   ├── check-history-comments.py  # 経緯を書いたコメントを指摘する
 │   │   ├── lint-edited-file.py   # 編集したファイルを整形し、残った lint の違反を返す
 │   │   └── check-before-stop.py  # 応答を終える前に lint と型検査を動かし、失敗なら直させる
+│   ├── rules/
+│   │   └── frontend.md           # フロントエンドの UI の決まり。frontend/ を読み書きするときに読み込む
 │   └── skills/                   # issue-loop、tasks-to-issues と、取り込んだ skill
 │
 ├── docs/
