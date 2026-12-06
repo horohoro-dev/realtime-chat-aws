@@ -34,6 +34,19 @@ resource "aws_wafv2_web_acl" "main" {
     allow {}
   }
 
+  # Cookie にはセッションと CSRF のトークンが入る。ログの redacted_fields はリクエストのサンプルには効かないので、
+  # データ保護で、ログとサンプルの両方の Cookie の値を置き換える
+  data_protection_config {
+    data_protection {
+      action = "SUBSTITUTION"
+
+      field {
+        field_type = "SINGLE_HEADER"
+        field_keys = ["cookie"]
+      }
+    }
+  }
+
   dynamic "rule" {
     for_each = local.managed_rule_groups
     content {
