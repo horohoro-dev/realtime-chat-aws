@@ -106,7 +106,8 @@ runs:
 
     # verified-image-tag-parameter には、ここで控えたタスク定義のイメージのタグを書く。
     # ワークフローの外でサービスが更新され、イメージのタグが image-tag と違うときは、
-    # 2つの記録がそろわないので、DB への接続を確かめずに失敗で終える。サービスは戻さない
+    # 2つの記録がそろわないので、DB への接続を確かめずに失敗で終える。外の更新を消さないよう、
+    # サービスは戻さない（出力 mismatch が true）。AWS の読み取りの失敗で止まったときは、戻す手順が戻す
     - name: DB への接続を確かめるタスク定義を控える
       id: checked
       if: inputs.deploy == 'true'
@@ -123,6 +124,7 @@ runs:
         echo "確かめるタスク定義: ${td##*/}（イメージのタグ: ${image##*:}）"
         if [ "${image##*:}" != "$IMAGE_TAG" ]; then
           echo "::error::サービスのタスク定義 ${td##*/} のイメージのタグ ${image##*:} が、配置したタグ $IMAGE_TAG と違います。ワークフローの外でサービスが更新されたので、DB への接続を確かめません"
+          echo "mismatch=true" >> "$GITHUB_OUTPUT"
           exit 1
         fi
         echo "task_definition=$td" >> "$GITHUB_OUTPUT"
@@ -179,9 +181,13 @@ runs:
     # 戻す先は、Parameter Store に記録した、DB への接続を確かめ終えたタスク定義。
     # 前の run がサービスを更新した後、確認の前に止まっていたときも、確かめていないタスク定義には戻らない。
     # 記録がないとき（サービスを作ったばかりのときや、パラメーターを消したとき）は、戻す先がない。
-    # 手元の ecspresso も image-tag-parameter のタグでタスク定義を作るので、戻す先のイメージのタグに書き戻す
+    # 手元の ecspresso も image-tag-parameter のタグでタスク定義を作るので、戻す先のイメージのタグに書き戻す。
+    # 書き戻しに失敗しても、サービスを戻し終えるまで続け、最後に失敗を知らせる
     - name: デプロイに失敗したので、サービスを確かめ終えたタスク定義に戻す
-      if: failure() && (steps.deploy_service.outcome == 'failure' || steps.db_check.outcome == 'failure')
+      if: >-
+        failure() && (steps.deploy_service.outcome == 'failure'
+        || (steps.checked.outcome == 'failure' && steps.checked.outputs.mismatch != 'true')
+        || steps.db_check.outcome == 'failure')
       shell: bash
       env:
         ECS_CLUSTER: ${{ inputs.ecs-cluster }}
@@ -194,11 +200,7 @@ runs:
           echo "::warning::DB への接続を確かめ終えたタスク定義の記録がないので、サービスを戻しません"
           exit 0
         fi
-        image=$(aws ecs describe-task-definition --task-definition "$target" \
-          --query 'taskDefinition.containerDefinitions[?name==`app`].image | [0]' --output text)
-        echo "戻す先: ${target##*/}（イメージのタグ: ${image##*:}）"
-        aws ssm put-parameter --name "$IMAGE_TAG_PARAMETER" --value "${image##*:}" \
-          --type String --overwrite > /dev/null
+        echo "戻す先: ${target##*/}"
         td=$(aws ecs describe-services --cluster "$ECS_CLUSTER" --services "$ECS_SERVICE" \
           --query 'services[?status==`ACTIVE`].taskDefinition | [0]' --output text)
         if [ "$td" = "$target" ]; then
@@ -207,7 +209,20 @@ runs:
           aws ecs update-service --cluster "$ECS_CLUSTER" --service "$ECS_SERVICE" \
             --task-definition "$target" > /dev/null
         fi
+        image_tag_restored=true
+        if image=$(aws ecs describe-task-definition --task-definition "$target" \
+              --query 'taskDefinition.containerDefinitions[?name==`app`].image | [0]' --output text) &&
+            aws ssm put-parameter --name "$IMAGE_TAG_PARAMETER" --value "${image##*:}" \
+              --type String --overwrite > /dev/null; then
+          echo "image-tag を ${image##*:} に書き戻しました"
+        else
+          image_tag_restored=false
+        fi
         aws ecs wait services-stable --cluster "$ECS_CLUSTER" --services "$ECS_SERVICE"
+        if [ "$image_tag_restored" != "true" ]; then
+          echo "::error::サービスは ${target##*/} に戻しましたが、$IMAGE_TAG_PARAMETER を書き戻せませんでした。make -C backend update-image-tag ENV=<環境> IMAGE_TAG=<${target##*/} のイメージのタグ> で書き戻してください"
+          exit 1
+        fi
 
     # ECR のライフサイクルポリシーは、deployed- のタグのイメージを、ほかのルールで消さずに数個残す。
     # 同じイメージにタグを足すだけなので、イメージを push し直さない。
