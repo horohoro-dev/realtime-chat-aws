@@ -54,12 +54,28 @@
 - 通信は TLS で暗号化します（Serverless では必須）。受ける通信は、セキュリティグループで ECS のタスクからだけにします。
 - 接続先は、ECS のタスクに環境変数で渡します。
 
-### Serverless で動かなかったとき
+### channel layer
 
-Serverless はクラスターモードでしか使えません。channels_redis の標準の channel layer（`RedisChannelLayer`）は複数のキーをまたぐ命令を使うので、クラスターモードでは拒まれるおそれがあります。そこで、stg に置いたときに最初に配信を試し、動かなければ次の順に変えます。
+Serverless はクラスターモードでしか使えません。クラスターモードでは、1つの命令で扱うキーが同じスロットにないと、命令が拒まれます（CROSSSLOT）。channels_redis の channel layer がクラスターモードで動くかを、次の順に試し、動いたほうを使うと決めていました。
 
-1. channels_redis の Pub/Sub の channel layer（`RedisPubSubChannelLayer`）にする
-2. それでも動かなければ、ノード（cache.t4g.micro、クラスターモードなし）に変え、この ADR を置き換える
+1. channels_redis の標準の channel layer（`RedisChannelLayer`）
+2. 1 が動かなければ、Pub/Sub の channel layer（`RedisPubSubChannelLayer`）
+3. それでも動かなければ、ノード（cache.t4g.micro、クラスターモードなし）に変え、この ADR を置き換える
+
+試した結果（2026-12-06、channels_redis 4.3.0）：手元の redis-server を、1台ですべてのスロットを持つクラスターモードで動かし、Serverless と同じく CROSSSLOT の決まりが効く形で試しました。
+
+| channel layer | 結果 |
+|---|---|
+| `RedisChannelLayer` | グループに接続が1つなら動く。グループに別のチャンネルの接続が2つ以上あると、`group_send` が `ClusterCrossSlotError`（Keys in request don't hash to the same slot）で失敗する |
+| `RedisPubSubChannelLayer` | 3つの layer、6つの接続のグループへの配信、特定のチャンネルへの送信、40秒何も送らなかった後の配信が、すべて動いた |
+
+この結果から、channel layer は `RedisPubSubChannelLayer` にします。ローカル、E2E、stg、prd で同じものを使います（`backend/config/settings/base.py`）。
+
+- Pub/Sub の配信はキーに残らず、その時点で購読しているタスクにだけ届きます。配信の途中でタスクが止まったときに届かなかったメッセージは、画面がつなぎ直して一覧を取り直すときに埋まります。
+- タスクと Valkey の購読の接続が切れてからつなぎ直すまでの間（数秒）の配信も届きません。WebSocket は開いたままなので、画面はつなぎ直さず、届かなかったメッセージは、タブに戻ったとき、WebSocket が切れたとき、接続の寿命（1時間）のどれかで一覧を取り直すまで出ません。ログアウトとメンバーの削除の「接続を閉じる」知らせも同じで、届かなければ、その接続は寿命まで残ります。channels_redis 4.3.0 は、購読の接続が切れたことをアプリに知らせないので、切れたときに WebSocket を閉じてつなぎ直させることはしていません。
+- 購読の接続が、相手の応答のないまま切れずに残る（half-open）と、配信が止まったことに気づけません。channels_redis は 0.1 秒の期限で受信を待ち、期限切れを例外にしないので、`socket_timeout` では切れません。そのため、30秒ごとに PING を送ります（redis-py の `health_check_interval`）。PING に TCP の確認が来なければ、OS が再送をあきらめたとき（Linux の既定で約15分）に接続が切れ、channels_redis がつなぎ直して購読し直します。Valkey が TCP には応答するのに PING に答えない場合は、気づけません。これより早く気づく仕組み（TCP の再送の期限を縮める、PONG の期限を作る）は、まれな場合のために設定と分岐が増えるので入れません。
+- Pub/Sub のチャンネルは、Valkey の DB の番号では分かれません。同じ Valkey を使う開発の Django と E2E は、channel layer の `prefix` で分けます。
+- 本物の Serverless での動きは、stg に置いた後に確かめます。動かなければ、上の3に進みます。
 
 ## 検討した案
 
@@ -67,7 +83,7 @@ Serverless はクラスターモードでしか使えません。channels_redis 
 
 | 案 | 月の料金（stg と prd） | 良い点 | 気になる点 |
 |---|---|---|---|
-| Serverless を動かしたまま（採用） | 約 15 USD | 仕組みを足さない。prd の AZ の障害にも備わる | channels_redis がクラスターモードで動くかを試す必要がある |
+| Serverless を動かしたまま（採用） | 約 15 USD | 仕組みを足さない。prd の AZ の障害にも備わる | クラスターモードなので、channels_redis の標準の channel layer は使えない（上の「channel layer」） |
 | Serverless を時間外は消す | 約 9.2 USD | 料金が一番安い | 止める機能がないので、消して作り直す仕組み（EventBridge Scheduler と Lambda など）が要る。作り直すと接続先の名前が変わるので、タスクの起動の前に接続先を書き換える必要がある。安くなるのは月 約 5.6 USD |
 | ノードを動かしたまま | 約 44 USD（stg 1台、prd はレプリカと2台） | channels_redis がそのまま動く | 料金が Serverless の約3倍 |
 | ノードを時間外は消す | 約 27 USD | channels_redis がそのまま動く | 消して作り直す仕組みが要り、作り直しに5〜10分かかる。それでも Serverless を動かしたままより高い |
@@ -90,5 +106,7 @@ Serverless はクラスターモードでしか使えません。channels_redis 
 ## 結果
 
 - 良くなること：channel layer の料金が月 約 15 USD で済み、時間外の止め方を作らなくて済みます。prd の ElastiCache は、AZ の障害にも備わります。
-- 増えること：stg に置いたときに、channels_redis が Serverless で動くかを試す作業。動かなければ、channel layer かノードへの切り替え。
-- 確かめること：タスクの入れ替えで接続が切れたあと、画面がつなぎ直してメッセージを取りこぼさないこと。
+- 増えること：channel layer が Pub/Sub なので、配信の途中でタスクが止まったときや、Valkey との接続が一瞬切れたときのメッセージは届きません。画面が一覧を取り直すことで埋めます（上の「channel layer」）。
+- 確かめること：
+  - stg の Serverless で、`RedisPubSubChannelLayer` の配信が動くこと
+  - タスクの入れ替えで接続が切れたあと、画面がつなぎ直してメッセージを取りこぼさないこと

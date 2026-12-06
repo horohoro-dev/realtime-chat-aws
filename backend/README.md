@@ -46,7 +46,7 @@ AWS の環境のイメージは、gunicorn のワーカーを uvicorn にして�
 |---|---|---|
 | `local.py` | `http://localhost:5173`、`http://localhost:4173`、`http://localhost:8000`、`http://127.0.0.1:8000` | Valkey。`CHANNEL_LAYER_URL`、なければ `redis://127.0.0.1:6379/0` |
 | `test.py` | `https://app.example.test` | メモリ（`InMemoryChannelLayer`） |
-| `e2e.py` | `local.py` と同じ | メモリ |
+| `e2e.py` | `local.py` と同じ | Valkey。`E2E_CHANNEL_LAYER_URL`、なければ `redis://127.0.0.1:6379/0`。prefix を `e2e` にして開発の Django と配信を分ける |
 | `deployed.py` | `APP_ORIGIN` | Valkey。`CHANNEL_LAYER_URL`（`rediss://` だけ）。ないか空なら空にし、WebSocket を拒む |
 
 ## 設定ファイル

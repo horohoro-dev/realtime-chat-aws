@@ -61,6 +61,13 @@ locals {
     app_username = "rc_app"
   }
 
+  # WebSocket の配信に使う ElastiCache Serverless の使用量の上限。
+  # 配信はデータを残さないので、データの量は最小の課金の単位（100 MB）に収まる
+  elasticache = {
+    max_data_storage_gb = 1
+    max_ecpu_per_second = 5000
+  }
+
   waf = {
     # 1つの IP から5分に2000件まで。画面は3秒ごとにメッセージを取り直すので、1つの画面で5分に約100件になる
     rate_limit = {
