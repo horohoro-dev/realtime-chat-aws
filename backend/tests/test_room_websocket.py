@@ -198,6 +198,38 @@ def test_posted_message_is_delivered_only_to_same_room(alice, bob):
     assert received["message"]["sender"] == {"id": alice.id, "username": "alice"}
 
 
+def test_removed_member_stops_receiving_messages(alice, bob):
+    room = make_room("general", alice, members=[bob])
+    alice_client = logged_in_client(alice)
+    bob_client = logged_in_client(bob)
+
+    async def run():
+        async with websocket(f"/ws/rooms/{room.id}/", headers(bob_client)) as (ws, connected):
+            assert connected
+            await sync_to_async(Membership.objects.filter(room=room, user=bob).delete)()
+            response = await sync_to_async(alice_client.post)(
+                f"/api/rooms/{room.id}/messages/", {"body": "秘密"}, "application/json"
+            )
+            assert response.status_code == 201
+            return await ws.receive_output()
+
+    assert async_to_sync(run)() == {"type": "websocket.close"}
+
+
+def test_ping_after_logout_closes_connection(alice):
+    room = make_room("general", alice)
+    client = logged_in_client(alice)
+
+    async def run():
+        async with websocket(f"/ws/rooms/{room.id}/", headers(client)) as (ws, connected):
+            assert connected
+            await sync_to_async(client.logout)()
+            await ws.send_json_to({"type": "ping"})
+            return await ws.receive_output()
+
+    assert async_to_sync(run)() == {"type": "websocket.close"}
+
+
 def test_post_returns_201_when_broadcast_fails(alice, monkeypatch, caplog):
     room = make_room("general", alice)
 
