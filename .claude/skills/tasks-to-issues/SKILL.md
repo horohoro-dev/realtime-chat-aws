@@ -56,6 +56,6 @@ description: 設計文書やタスクの一覧を、1つの PR で終わる大�
    gh issue create --title "<日本語の題名>" --body-file <本文のファイル> --label loop:ready
    ```
 
-   `loop:ready` を付けると CodeRabbit が Coding Plan を自動で作り始める。すぐにループへ渡したくない issue には付けない。
+   すぐにループへ渡したくない issue には `loop:ready` を付けない。
 
 6. **報告する。** 作った issue の番号と題名、依存の関係、`loop:ready` を付けなかったものを伝える。

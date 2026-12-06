@@ -25,7 +25,6 @@ realtime-chat-aws/
 ├── docker-compose.yml            # 開発者の PC で使う PostgreSQL
 ├── .editorconfig                 # 文字コード、改行、インデント
 ├── .gitignore                    # 秘密情報、tfstate、ビルドの生成物
-├── .coderabbit.yaml              # CodeRabbit のレビューの設定
 │
 ├── .claude/
 │   ├── settings.json             # 許可と拒否のコマンド、フック
@@ -36,6 +35,9 @@ realtime-chat-aws/
 │   │   └── check-before-stop.py  # 応答を終える前に lint と型検査を動かし、失敗なら直させる
 │   ├── rules/
 │   │   └── frontend.md           # フロントエンドの UI の決まり。frontend/ を読み書きするときに読み込む
+│   ├── scripts/
+│   │   ├── wait-pr-checks.sh     # PR の check run がすべて終わるまで待つ
+│   │   └── wait-codex-review.sh  # PR の commit への Codex のレビューが終わるまで待つ
 │   └── skills/                   # issue-loop、tasks-to-issues と、取り込んだ skill
 │
 ├── docs/
