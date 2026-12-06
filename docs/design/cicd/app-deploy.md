@@ -32,6 +32,8 @@
 |---|---|---|
 | `/realtime-chat/<env>/ecspresso/*` | サブネット、SG、ターゲットグループ、ロール、DB の接続先、シークレットの ARN、Cognito の発行者の URL とマネージドログインの URL とクライアントの ID | Terraform（`infra/modules/aws/parameter_store`） |
 | `/realtime-chat/<env>/backend/image-tag` | デプロイするイメージのタグ（commit の SHA の先頭12文字） | デプロイのワークフロー、または `make update-image-tag` |
+| `/realtime-chat/<env>/backend/verified-image-tag` | DB への接続を確かめ終えたイメージのタグ。deploy-prd は stg のこの値のイメージを写す | デプロイのワークフロー（「3. 流れ」の手順5） |
+| `/realtime-chat/<env>/backend/verified-task-definition` | DB への接続を確かめ終えたタスク定義の ARN（リビジョンまで）。DB の確認に失敗したときの戻す先と、手順を省くかの判定に使う | デプロイのワークフロー（「3. 流れ」の手順5） |
 
 ### ECR のイメージの残し方
 
@@ -86,7 +88,19 @@ DB には、タスクごとに別の利用者で接続します。
 
 ## 3. 流れ
 
-develop への push で `.github/workflows/deploy-stg.yml` が動きます。対象は `backend/`（ecspresso の定義を含む）、`frontend/`、このワークフローが変わったときです。Actions の画面から手で動かすこともできます（develop を選んだときだけ）。
+develop への push で `.github/workflows/deploy-stg.yml` が動きます。対象は `backend/`（ecspresso の定義を含む）、`frontend/`、このワークフロー、`.github/actions/`、`.github/scripts/` が変わったときです。Actions の画面から手で動かすこともできます（develop を選んだときだけ）。
+
+deploy-stg と deploy-prd に共通の手順は、composite action とスクリプトにあります。イメージの用意（stg はビルド、prd は stg から写す）と、ロールの引き受けは、それぞれのワークフローに書きます。引き受けるロールと回数が、環境ごとに違うためです。
+
+| 場所 | 中身 |
+|---|---|
+| `.github/actions/backend-plan` | 動かす手順を決める（`.github/scripts/backend-deploy-plan.sh`、下の「変更がない手順を省くとき」）。デプロイするときは、RDS が `available` かを確かめる（手順0） |
+| `.github/actions/backend-deploy` | 手順2〜6 |
+| `.github/actions/frontend-plan` | 画面を配置するかを決める（`.github/scripts/frontend-deploy-plan.sh`、「7. フロントエンドのデプロイ」の手順1） |
+| `.github/actions/frontend-publish` | 画面を S3 に置き、CloudFront のキャッシュを消す（「7. フロントエンドのデプロイ」の手順3〜10） |
+| `.github/scripts/get-optional-parameter.sh` | Parameter Store の値を読む。パラメーターがないときは空にする |
+
+環境ごとの値（クラスター、サービス、Parameter Store の名前、ecspresso の設定のファイル）は、ワークフローが action の inputs で渡します。ecspresso の版とチェックサムは `backend-deploy` にあります。
 
 `backend`（下の1〜6）と、画面の `frontend`、`frontend-build`、`frontend-publish`（「7. フロントエンドのデプロイ」）のジョブが、毎回この順に動きます。画面のジョブは `backend` が成功したときだけ動くので、新しい画面が、まだ配置されていない API を呼ぶことはありません。`backend` が失敗したときは、画面も前の版のままです。どちらのジョブも、前に配置し終えた commit と今の commit の差分を見て、変わっていなければ配置を省きます。
 
@@ -104,7 +118,7 @@ push の前の commit（`github.event.before`）との差分では決めませ�
 2. タグを `/realtime-chat/stg/backend/image-tag` に書く
 3. `ecspresso run` でマイグレーションとアプリ用の DB の利用者の権限付与を動かし、終わるのを待つ。失敗したら、ここで止まる
 4. `ecspresso deploy` でサービスを新しいタスク定義に更新し、安定するまで待つ。サービスがまだないときは、`ecspresso deploy` がサービスを作る
-5. サービスが使っているタスク定義で、`python manage.py migrate --check` を1回だけのタスクとして動かす。API の利用者で DB に接続でき、適用していないマイグレーションがないことを確かめる。ALB のヘルスチェックは DB を使わないので、DB に接続できなくてもサービスは安定する。ここで失敗したら、サービスを手順4の前に使っていたタスク定義に戻し、安定するまで待ってから、ワークフローを失敗で終える。手順4でサービスを作ったとき（戻す先がないとき）は戻さない。成功したら、タグを `/realtime-chat/stg/backend/verified-image-tag` に書く
+5. サービスが使っているタスク定義で、`python manage.py migrate --check` を1回だけのタスクとして動かす。API の利用者で DB に接続でき、適用していないマイグレーションがないことを確かめる。ALB のヘルスチェックは DB を使わないので、DB に接続できなくてもサービスは安定する。ここで失敗したら、サービスを、`/realtime-chat/stg/backend/verified-task-definition` のタスク定義（前に DB への接続を確かめ終えたもの）に戻し、安定するまで待ってから、ワークフローを失敗で終える。値がないとき（最初のデプロイ）は戻さない。成功したら、タグを `/realtime-chat/stg/backend/verified-image-tag` に、サービスのタスク定義の ARN を `verified-task-definition` に書く
 6. サービスが動かしているイメージに `deployed-<タグ>` のタグを足す。同じイメージにタグを足すだけで、push し直さない（「ECR のイメージの残し方」）
 
 push で動いたときは、変更のない手順を省きます（下の「変更がない手順を省くとき」）。
@@ -112,7 +126,7 @@ push で動いたときは、変更のない手順を省きます（下の「変
 - デプロイは同時に1つだけ動きます。後から来たものは、前のものが終わるのを待ちます。待っている run は1つだけで、さらに後から来た run に置き換えられます。
 - サービスはデプロイのサーキットブレーカーを有効にしているので、新しいタスクが起動しないときは前のタスク定義に戻ります。タスクが起動して DB に接続できないときは、サーキットブレーカーでは戻らないので、手順5でワークフローが戻します。
 - 手順5で戻した後も、DB は手順3のマイグレーションを適用した状態のままです。
-- 手順5の戻す処理は、Run workflow で `fail_db_check` を選ぶと試せます。DB への接続の確認を、終了コード 1 で終わるコマンドに差し替えます。サービスは新しいタスク定義に更新された後、更新の前のタスク定義に戻り、run は失敗で終わります。Run workflow のボタンは、ワークフローが既定のブランチ（main）にあるときだけ画面に出ます。ないときは `gh workflow run deploy-stg.yml --ref develop -f fail_db_check=true` で動かします。
+- 手順5の戻す処理は、Run workflow で `fail_db_check` を選ぶと試せます。DB への接続の確認を、終了コード 1 で終わるコマンドに差し替えます。サービスは新しいタスク定義に更新された後、`verified-task-definition` のタスク定義に戻り、run は失敗で終わります。Run workflow のボタンは、ワークフローが既定のブランチ（main）にあるときだけ画面に出ます。ないときは `gh workflow run deploy-stg.yml --ref develop -f fail_db_check=true` で動かします。
 - マイグレーションが成功してサービスの更新が失敗したときは、DB だけが新しい状態になります。マイグレーションは、前の版のアプリでも動くように書きます。
 - タスク定義が新しい Parameter Store の値やロールの権限を使うときは、Terraform の apply を先に済ませます。値がないと、`ecspresso run` がタスク定義を作れずに止まります。apply の後に、Actions の画面で deploy-stg を develop で動かします（Run workflow）。失敗した run を動かし直すと、その run の commit をデプロイするので、後に新しい commit をデプロイし終えていると、古い commit に戻ります。
 
@@ -139,7 +153,9 @@ push で動いたときは、サービスが今動かしているイメージの
 
 - `backend/tests/`、`backend/Makefile`、`backend/README.md`、このワークフロー、文書だけを変えたときは、デプロイを省きます。
 - 手で動かしたとき（Run workflow）、サービスがないとき、サービスのイメージのタグの commit が見つからないときは、すべての手順を動かします。
-- サービスのイメージのタグが `verified-image-tag`（手順5で DB への接続を確かめ終えたタグ）と違うときも、すべての手順を動かします。手順4でサービスを更新した後、手順5が終わる前に run が止まると、サービスは確かめていないタスク定義で動いています。このとき差分だけで決めると、次の run は手順5を省いて成功し、`frontend` のジョブも動きます。値がまだないとき（最初の run）も、すべての手順を動かします。
+- サービスのタスク定義の ARN が `verified-task-definition`（手順5で DB への接続を確かめ終えたタスク定義）と違うときも、すべての手順を動かします。手順4でサービスを更新した後、手順5が終わる前に run が止まると、サービスは確かめていないタスク定義で動いています。このとき差分だけで決めると、次の run は手順5を省いて成功し、`frontend` のジョブも動きます。値がまだないとき（最初の run）も、すべての手順を動かします。
+- 比べるのはイメージのタグではなく、タスク定義の ARN（リビジョンまで）です。同じタグのまま、環境変数やロールだけを変えたタスク定義で止まったときも、確かめていないことが分かります。確かめ終えたタスク定義には、確かめ終えたイメージが入っているので、タグを別に比べる必要はありません。
+- 手順5で戻す先も、この run の前にサービスが使っていたタスク定義ではなく、`verified-task-definition` です。前の run が手順4の後、手順5の前に止まっていても、確かめていないタスク定義に戻りません。
 - マイグレーションを省いて、適用していないマイグレーションが残っていたときは、手順5の `migrate --check` が失敗し、サービスを前のタスク定義に戻します。そのときは Run workflow で動かし直すと、マイグレーションを動かします。
 - デプロイを省いたときは、Parameter Store の `image-tag` も書き換えません。サービスが動かしているイメージのタグのままにします。
 
@@ -152,7 +168,7 @@ push で動いたときは、サービスが今動かしているイメージの
 | 引き受けられるジョブ | stg：`repo:horohoro-dev@<オーナーの ID>/realtime-chat-aws@<リポジトリの ID>:ref:refs/heads/develop`（完全一致）。GitHub の OIDC のトークンの `sub` には、名前のあとに数字の ID が付く。ID は `infra/<env>/variables.tf` の locals に書く。ジョブに `environment` を付けると `sub` の形が変わり、引き受けられなくなる。prd は「8. prd へのデプロイ」 |
 | ECR | ログインと、バックエンドのリポジトリへの push、デプロイしたイメージへのタグの追加 |
 | RDS | stg の DB インスタンスの状態の読み取り（手順0） |
-| Parameter Store | イメージのタグ（`image-tag`、`verified-image-tag`）の読み書きと、`/realtime-chat/<env>/ecspresso/*` の読み取り |
+| Parameter Store | イメージのタグ（`image-tag`、`verified-image-tag`）と、確かめ終えたタスク定義（`verified-task-definition`）の読み書きと、`/realtime-chat/<env>/ecspresso/*` の読み取り |
 | ECS | タスク定義の登録、stg のクラスターのサービスの作成と更新、更新が終わるまでの待機（サービスのデプロイの読み取り）、マイグレーションと、DB への接続の確認の1回だけのタスクの実行 |
 | IAM | タスクの実行ロール（API 用とマイグレーション用）とタスクロールの `iam:PassRole`（`ecs-tasks.amazonaws.com` に渡すときだけ） |
 | CloudWatch Logs | 1回だけのタスクのログの読み取り |
@@ -245,7 +261,7 @@ ecspresso exec --config backend/ecspresso/api/stg/ecspresso.yml --command "pytho
 
 ## 8. prd へのデプロイ
 
-main への push で `.github/workflows/deploy-prd.yml` が動きます。対象は `backend/`、`frontend/`、このワークフローが変わったときです。Actions の画面から main で手で動かすこともできます（Run workflow）。
+main への push で `.github/workflows/deploy-prd.yml` が動きます。対象は `backend/`、`frontend/`、このワークフロー、`.github/actions/`、`.github/scripts/` が変わったときです。Actions の画面から main で手で動かすこともできます（Run workflow）。
 
 prd には、stg で DB への接続を確かめたイメージを、同じダイジェストのまま出します。main からイメージを作り直しません。stg で動作を確かめたものと同じものを本番に出すためです。
 
@@ -277,7 +293,7 @@ Environment `prd` は、GitHub のリポジトリの Settings の Environments �
 1. prd のロールに切り替え、サービスが動かしているイメージのタグの commit から、動かす手順を決める（deploy-stg の「変更がない手順を省くとき」と同じ。比べるファイルは `backend/ecspresso/*/prd/`）。デプロイするのに手順0の条件を満たさないときは、何も変えずに失敗で終える
 2. prd の RDS が `available` でなければ、何も変えずに失敗で終える。prd を止めている時間帯（0:00〜9:00）は、起動した後（`make aws-up ENV=prd` か、8:30 の起動のスケジュール）に、deploy-prd を main で動かす
 3. stg の ECR のイメージを、同じタグのまま prd の ECR に写す（下の「イメージの写し方」）
-4. タグを `/realtime-chat/prd/backend/image-tag` に書き、マイグレーション、サービスの更新、DB への接続の確認、`verified-image-tag` の書き込み、`deployed-` のタグの追加を行う。deploy-stg の手順2〜6と同じ。DB への接続の確認に失敗したら、サービスを前のタスク定義に戻す
+4. タグを `/realtime-chat/prd/backend/image-tag` に書き、マイグレーション、サービスの更新、DB への接続の確認、`verified-image-tag` の書き込み、`deployed-` のタグの追加を行う。deploy-stg の手順2〜6と同じ（`.github/actions/backend-deploy`）。DB への接続の確認に失敗したら、サービスを `/realtime-chat/prd/backend/verified-task-definition` のタスク定義に戻す
 5. `/realtime-chat/prd/frontend/deployed-commit` から `frontend/` かこのワークフローが変わっていれば、画面を S3 に置き、CloudFront のキャッシュを消す。「7. フロントエンドのデプロイ」の手順4〜10と同じ
 
 - 画面は、バックエンドの手順が成功した後にだけ置きます。

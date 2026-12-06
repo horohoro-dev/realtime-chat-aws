@@ -1,0 +1,84 @@
+# ビルドした画面を S3 に置き、CloudFront の index.html のキャッシュを消す。
+# 前に、.github/scripts を checkout し、デプロイ用のロールを引き受けておく。
+# 手順の説明は docs/design/cicd/app-deploy.md の「7. フロントエンドのデプロイ」
+name: frontend-publish
+description: ビルドした画面を S3 に置き、CloudFront のキャッシュを消す
+
+inputs:
+  parameter-prefix:
+    description: 配置先のバケットとディストリビューションを置いた Parameter Store のパス
+    required: true
+  deployed-commit-parameter:
+    description: 配置し終えた commit を置く Parameter Store の名前
+    required: true
+  dist:
+    description: ビルドした画面のフォルダ
+    required: true
+
+runs:
+  using: composite
+  steps:
+    - name: 配置先のバケットとディストリビューションを決める
+      shell: bash
+      env:
+        PARAMETER_PREFIX: ${{ inputs.parameter-prefix }}
+      run: |
+        bucket=$(aws ssm get-parameter --name "$PARAMETER_PREFIX/bucket-name" --query Parameter.Value --output text)
+        distribution=$(aws ssm get-parameter --name "$PARAMETER_PREFIX/cloudfront-distribution-id" --query Parameter.Value --output text)
+        {
+          echo "FRONTEND_BUCKET=$bucket"
+          echo "CLOUDFRONT_DISTRIBUTION_ID=$distribution"
+        } >> "$GITHUB_ENV"
+
+    # 配置の途中で止まったときに、次の run が差分なしとして配置を省かないよう、S3 を変える前に印を書く。
+    # 値は frontend-plan が配置の途中を表す値として見るもの
+    - name: 配置を始めたことを Parameter Store に書く
+      shell: bash
+      env:
+        DEPLOYED_COMMIT_PARAMETER: ${{ inputs.deployed-commit-parameter }}
+      run: |
+        aws ssm put-parameter --name "$DEPLOYED_COMMIT_PARAMETER" --value deploying \
+          --type String --overwrite > /dev/null
+
+    # 1. assets/ のファイルは名前に中身のハッシュが付くので、1年キャッシュさせる
+    # 2. dist/assets にあるファイルの、消す予定の印を外す（.github/scripts/prune-frontend-assets.sh）。
+    #    3の後に止まっても、公開した index.html が指すファイルに古い印が残らない
+    # 3. index.html などのほかのファイルは、ブラウザに毎回確かめさせる
+    # 4. dist/ にない、assets/ と _deploy/ の外のファイルを消す。3で置いたファイルは S3 と大きさが同じなので、
+    #    置き直さない
+    - name: 画面のファイルを S3 に置く
+      shell: bash
+      env:
+        DIST: ${{ inputs.dist }}
+      run: |
+        aws s3 sync "$DIST/assets" "s3://$FRONTEND_BUCKET/assets" --no-progress \
+          --cache-control "public, max-age=31536000, immutable"
+        "$GITHUB_WORKSPACE/.github/scripts/prune-frontend-assets.sh" unmark "$FRONTEND_BUCKET" "$DIST"
+        aws s3 sync "$DIST" "s3://$FRONTEND_BUCKET" --no-progress --exclude "assets/*" \
+          --cache-control "no-cache"
+        aws s3 sync "$DIST" "s3://$FRONTEND_BUCKET" --no-progress --delete --size-only \
+          --exclude "assets/*" --exclude "_deploy/*"
+
+    # 画面の URL（/、/rooms/1 など）は、CloudFront Functions が /index.html に書き換えてからキャッシュを引く
+    - name: CloudFront の index.html のキャッシュを消す
+      shell: bash
+      run: |
+        id=$(aws cloudfront create-invalidation --distribution-id "$CLOUDFRONT_DISTRIBUTION_ID" \
+          --paths /index.html --query Invalidation.Id --output text)
+        aws cloudfront wait invalidation-completed --distribution-id "$CLOUDFRONT_DISTRIBUTION_ID" --id "$id"
+
+    # dist/assets にない assets/ のファイルは、古い index.html を開いている画面が読むので、7日おいてから消す。
+    # 新しい index.html が公開された後にだけ、印を置き、期限の過ぎたファイルを消す
+    - name: 古い assets に印を置き、期限の過ぎたものを消す
+      shell: bash
+      env:
+        DIST: ${{ inputs.dist }}
+      run: '"$GITHUB_WORKSPACE/.github/scripts/prune-frontend-assets.sh" retire "$FRONTEND_BUCKET" "$DIST" 7'
+
+    - name: 配置し終えた commit を Parameter Store に書く
+      shell: bash
+      env:
+        DEPLOYED_COMMIT_PARAMETER: ${{ inputs.deployed-commit-parameter }}
+      run: |
+        aws ssm put-parameter --name "$DEPLOYED_COMMIT_PARAMETER" --value "$GITHUB_SHA" \
+          --type String --overwrite > /dev/null

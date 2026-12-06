@@ -42,6 +42,8 @@ variable "github_deploy" {
     image_tag_parameter_name = string
     # デプロイの後に DB への接続を確かめ終えたイメージのタグを書き込む Parameter Store の名前（/ から始まる）
     verified_image_tag_parameter_name = string
+    # デプロイの後に DB への接続を確かめ終えたタスク定義の ARN を書き込む Parameter Store の名前（/ から始まる）
+    verified_task_definition_parameter_name = string
     # ecspresso が読む値を置いた Parameter Store のパス（/ から始まる）
     ecspresso_parameter_prefix = string
     # 状態を読める RDS の DB インスタンス

@@ -1,0 +1,31 @@
+# 前に配置し終えた commit からの差分で、画面を配置するかを決める（.github/scripts/frontend-deploy-plan.sh）。
+# 前に、リポジトリを履歴ごと（fetch-depth: 0）checkout し、デプロイ用のロールを引き受けておく
+name: frontend-plan
+description: 前に配置し終えた commit からの差分で、画面を配置するかを決める
+
+inputs:
+  deployed-commit-parameter:
+    description: 配置し終えた commit を置く Parameter Store の名前
+    required: true
+  watch-paths:
+    description: 差分を見るパス。1行に1つ
+    required: true
+
+outputs:
+  deploy:
+    description: 画面を配置するか（true / false）
+    value: ${{ steps.plan.outputs.deploy }}
+
+runs:
+  using: composite
+  steps:
+    - name: 前に配置した commit からの変更で、画面を配置するかを決める
+      id: plan
+      shell: bash
+      env:
+        EVENT_NAME: ${{ github.event_name }}
+        DEPLOYED_COMMIT_PARAMETER: ${{ inputs.deployed-commit-parameter }}
+        # frontend-publish が配置の途中に書く値
+        DEPLOYING_VALUE: deploying
+        WATCH_PATHS: ${{ inputs.watch-paths }}
+      run: "$GITHUB_WORKSPACE/.github/scripts/frontend-deploy-plan.sh"

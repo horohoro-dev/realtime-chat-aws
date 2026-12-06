@@ -1,0 +1,85 @@
+# バックエンドのデプロイで動かす手順を決める。デプロイするときは、環境が動いているかを確かめる。
+# 判定は .github/scripts/backend-deploy-plan.sh、省く条件は docs/design/cicd/app-deploy.md の「変更がない手順を省くとき」。
+# 前に、リポジトリを履歴ごと（fetch-depth: 0）checkout し、デプロイ用のロールを引き受けておく
+name: backend-plan
+description: バックエンドのデプロイで動かす手順を決め、環境が動いているかを確かめる
+
+inputs:
+  environment:
+    description: 環境の名前（stg、prd）
+    required: true
+  ecs-cluster:
+    description: ECS のクラスターの名前
+    required: true
+  ecs-service:
+    description: API のサービスの名前
+    required: true
+  rds-instance:
+    description: RDS の DB インスタンスの識別子
+    required: true
+  verified-task-definition-parameter:
+    description: DB への接続を確かめ終えたタスク定義の ARN を置く Parameter Store の名前
+    required: true
+  api-config-path:
+    description: 差分を見る、API のサービスとタスク定義の ecspresso の定義のパス
+    required: true
+  db-migrator-config-path:
+    description: 差分を見る、マイグレーションのタスク定義の ecspresso の定義のパス
+    required: true
+  blocked-reason:
+    description: 空でなければ、デプロイするときに、この理由で何も変えずに失敗で終える
+    required: false
+    default: ""
+
+outputs:
+  deploy:
+    description: サービスを更新し、DB への接続を確かめるか（true / false）
+    value: ${{ steps.plan.outputs.deploy }}
+  migration:
+    description: マイグレーションを動かすか（true / false）
+    value: ${{ steps.plan.outputs.migration }}
+  deployed-tag:
+    description: サービスが動かしているイメージのタグ。deploy が false のときは必ず値が入る
+    value: ${{ steps.plan.outputs.deployed_tag }}
+
+runs:
+  using: composite
+  steps:
+    - name: 前にデプロイした commit からの変更で、動かす手順を決める
+      id: plan
+      shell: bash
+      env:
+        EVENT_NAME: ${{ github.event_name }}
+        ECS_CLUSTER: ${{ inputs.ecs-cluster }}
+        ECS_SERVICE: ${{ inputs.ecs-service }}
+        VERIFIED_TASK_DEFINITION_PARAMETER: ${{ inputs.verified-task-definition-parameter }}
+        API_CONFIG_PATH: ${{ inputs.api-config-path }}
+        DB_MIGRATOR_CONFIG_PATH: ${{ inputs.db-migrator-config-path }}
+      run: "$GITHUB_WORKSPACE/.github/scripts/backend-deploy-plan.sh"
+
+    - name: デプロイできるかを確かめる
+      if: steps.plan.outputs.deploy == 'true' && inputs.blocked-reason != ''
+      shell: bash
+      env:
+        BLOCKED_REASON: ${{ inputs.blocked-reason }}
+      run: |
+        echo "::error::$BLOCKED_REASON"
+        exit 1
+
+    # 環境を止めている時間帯（docs/design/architecture.md の 4.1）は NAT も止まっていて、
+    # API のタスクはイメージもシークレットも取れない。ECS を変えずに失敗で終え、起動した後に動かし直させる
+    - name: 環境が動いているかを確かめる
+      if: steps.plan.outputs.deploy == 'true'
+      shell: bash
+      env:
+        ENVIRONMENT: ${{ inputs.environment }}
+        RDS_INSTANCE: ${{ inputs.rds-instance }}
+        WORKFLOW: ${{ github.workflow }}
+        REF_NAME: ${{ github.ref_name }}
+      run: |
+        status=$(aws rds describe-db-instances --db-instance-identifier "$RDS_INSTANCE" \
+          --query 'DBInstances[0].DBInstanceStatus' --output text)
+        if [ "$status" != "available" ]; then
+          echo "::error::RDS（$RDS_INSTANCE）が $status なので、$ENVIRONMENT は止まっています。配置しません。make aws-up ENV=$ENVIRONMENT で起動してから、$WORKFLOW を $REF_NAME で Run workflow してください"
+          exit 1
+        fi
