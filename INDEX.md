@@ -25,7 +25,6 @@ realtime-chat-aws/
 ├── docker-compose.yml            # 開発者の PC で使う PostgreSQL
 ├── .editorconfig                 # 文字コード、改行、インデント
 ├── .gitignore                    # 秘密情報、tfstate、ビルドの生成物
-├── .coderabbit.yaml              # CodeRabbit のレビューの設定
 │
 ├── .claude/
 │   ├── settings.json             # 許可と拒否のコマンド、フック
