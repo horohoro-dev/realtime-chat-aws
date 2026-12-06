@@ -428,7 +428,8 @@ resource "aws_iam_role_policy" "ecs_task_api_exec" {
 
 # API が RDS の IAM 認証で DB に接続する。ARN の dbuser の後ろは <RDS のインスタンスの ID>/<DB の利用者>
 resource "aws_iam_role_policy" "ecs_task_api_db_connect" {
-  count = local.ecs_enabled && length(try(var.ecs.api_db_users, [])) > 0 ? 1 : 0
+  # count は plan のときに決まる値で決める。api_db_users の要素の値（RDS の resource_id）は、RDS を作る前は決まらないので、リストの長さだけを使う
+  count = length(local.ecs_enabled ? var.ecs.api_db_users : []) > 0 ? 1 : 0
   name  = "rds-iam-auth"
   role  = aws_iam_role.ecs_task_api[0].id
   policy = jsonencode({
