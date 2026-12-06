@@ -15,3 +15,6 @@ DATABASES = {
         default="postgres://postgres:postgres@localhost:5432/e2e",
     ),
 }
+
+# 配信は1つのプロセスの中で足りるので、Valkey を使わない
+CHANNEL_LAYERS = {"default": {"BACKEND": "channels.layers.InMemoryChannelLayer"}}

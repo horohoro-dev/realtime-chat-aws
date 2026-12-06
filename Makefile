@@ -49,7 +49,7 @@ api: ## API 定義（api/openapi.yaml）を出力し、フロントエンドの�
 	$(MAKE) -C backend schema
 	$(MAKE) -C frontend gen-api
 
-db-up: ## 手元の PostgreSQL を起動する
+db-up: ## 手元の PostgreSQL と Valkey を起動する
 	$(MAKE) -C backend db-up
 
 aws-up: .check-env ## RDS、NAT インスタンス、API のタスクを起動する（例: make aws-up ENV=stg）

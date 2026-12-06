@@ -1,3 +1,5 @@
+from functools import partial
+
 from django.db import transaction
 from django.shortcuts import get_object_or_404
 from django.utils.functional import cached_property
@@ -6,6 +8,7 @@ from rest_framework.permissions import IsAuthenticated
 
 from apps.accounts.permissions import HasChosenUsername
 from apps.rooms.models import Membership, Message, Room
+from apps.rooms.realtime import broadcast_message
 from apps.rooms.serializers import MemberSerializer, MessageSerializer, RoomSerializer
 
 LATEST_MESSAGE_COUNT = 50
@@ -83,3 +86,4 @@ class MessageListCreateView(generics.ListCreateAPIView):
 
     def perform_create(self, serializer):
         serializer.save(room=self.room, sender=self.request.user)
+        transaction.on_commit(partial(broadcast_message, self.room.id, serializer.data))

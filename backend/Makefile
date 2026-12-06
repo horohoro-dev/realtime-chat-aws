@@ -6,14 +6,17 @@ include $(ROOT_DIR)mk/aws.mk
 MANAGE := $(UV) run python manage.py
 OPENAPI_FILE := $(REPO_ROOT)/api/openapi.yaml
 
-db-up: ## 手元の PostgreSQL を起動する（docker compose）
+db-up: ## 手元の PostgreSQL と Valkey を起動する（docker compose）
 	docker compose -f $(REPO_ROOT)/docker-compose.yml up -d --wait
 
-db-down: ## 手元の PostgreSQL を止める。データは残す
+db-down: ## 手元の PostgreSQL と Valkey を止める。データは残す
 	docker compose -f $(REPO_ROOT)/docker-compose.yml down
 
-run: ## 開発サーバーを起動する（http://localhost:8000）
+run: ## 開発サーバーを起動する（http://localhost:8000）。WebSocket は受けない
 	$(MANAGE) runserver
+
+run-asgi: ## WebSocket も受ける ASGI のサーバーを起動する（http://localhost:8000）。静的ファイルは配信しない
+	$(UV) run uvicorn config.asgi:application --reload --host 127.0.0.1 --port 8000
 
 migrate: ## マイグレーションを適用する
 	$(MANAGE) migrate
@@ -34,7 +37,7 @@ schema: ## API 定義（api/openapi.yaml）を出力する
 	DJANGO_SETTINGS_MODULE=config.settings.test $(MANAGE) spectacular \
 		--file $(OPENAPI_FILE) --validate --fail-on-warn
 
-.PHONY: db-up db-down run migrate makemigrations check-migrations createsuperuser shell schema
+.PHONY: db-up db-down run run-asgi migrate makemigrations check-migrations createsuperuser shell schema
 
 .check-app:
 	@test -n "$(APP)" || { echo "APP を指定してください。例: make makemigrations APP=rooms" >&2; exit 1; }

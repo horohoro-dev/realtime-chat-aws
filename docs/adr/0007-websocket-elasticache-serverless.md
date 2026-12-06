@@ -36,7 +36,7 @@
 ### WebSocket の入口と認証
 
 - パスは `/ws/rooms/<room_id>/` にします。CloudFront に `/ws/*` の経路を足し、API と同じ ALB に送ります。キャッシュせず、Host 以外のヘッダーと Cookie を ALB に渡します。
-- 認証は、HTTP の API と同じセッションの Cookie で行います（Django Channels の `AuthMiddlewareStack`）。Origin が `ALLOWED_HOSTS` のものでない接続は拒みます（`AllowedHostsOriginValidator`）。
+- 認証は、HTTP の API と同じセッションの Cookie で行います（Django Channels の `AuthMiddlewareStack`）。Origin が画面のオリジン（環境変数 `APP_ORIGIN`）でない接続と、Origin のない接続は拒みます（`OriginValidator`）。`ALLOWED_HOSTS` は CloudFront が ALB に送るときの Host（ALB のホスト）で、画面のオリジンと一致しないので、`AllowedHostsOriginValidator` は使えません。
 - ログインしていない接続と、ルームのメンバーでない接続は拒みます。
 
 ### 接続を保つこと

@@ -19,8 +19,12 @@
     （https://cognito-idp.<リージョン>.amazonaws.com/<プールの ID>）
   - COGNITO_DOMAIN_URL：マネージドログインの URL（例：https://auth.example.com）
   - COGNITO_CLIENT_ID、COGNITO_CLIENT_SECRET：アプリのクライアントの ID とシークレット
+- CHANNEL_LAYER_URL：WebSocket の配信に使う Valkey の URL（rediss://ホスト:ポート）。
+  ないか空のときは、WebSocket の接続を拒み、メッセージの配信をしない。HTTP の API は動く
 
 DB への接続は、どちらの渡し方でも TLS を必須にする（sslmode は require 以上）。
+Valkey への接続も TLS を必須にする（rediss://）。
+WebSocket の接続を許す Origin は APP_ORIGIN だけにする。
 """
 
 import os
@@ -29,6 +33,7 @@ import dj_database_url
 from django.core.exceptions import ImproperlyConfigured
 
 from config.settings.base import *  # noqa: F403  設定の継承は Django の慣習
+from config.settings.base import redis_channel_layers
 
 
 def _require_env(name: str) -> str:
@@ -84,7 +89,26 @@ def _cognito_config() -> dict[str, str] | None:
 
 COGNITO = _cognito_config()
 
+WEBSOCKET_ALLOWED_ORIGINS = [COGNITO["APP_ORIGIN"]] if COGNITO else []
+
+
+def _channel_layers() -> dict[str, dict]:
+    url = os.environ.get("CHANNEL_LAYER_URL", "").strip()
+    if not url:
+        return {}
+    if not url.startswith("rediss://"):
+        msg = "環境変数 CHANNEL_LAYER_URL は rediss:// で始めてください"
+        raise ImproperlyConfigured(msg)
+    return redis_channel_layers(url)
+
+
+CHANNEL_LAYERS = _channel_layers()
+
 _TLS_SSLMODES = {"require", "verify-ca", "verify-full"}
+
+# ASGI（uvicorn のワーカー）では、Django の持続的な DB 接続を使えない。
+# リクエストごとに接続し、終わったら閉じる
+_CONN_MAX_AGE = 0
 
 
 _DB_ENV_NAMES = ("DB_HOST", "DB_NAME", "DB_USER", "DB_PASSWORD")
@@ -92,7 +116,7 @@ _DB_ENV_NAMES = ("DB_HOST", "DB_NAME", "DB_USER", "DB_PASSWORD")
 
 def _database_config_from_url(url: str) -> dict:
     """DATABASE_URL に sslmode がなければ require にする。"""
-    config = dj_database_url.parse(url, conn_max_age=60, conn_health_checks=True)
+    config = dj_database_url.parse(url, conn_max_age=_CONN_MAX_AGE, conn_health_checks=True)
     options = config.setdefault("OPTIONS", {})
     sslmode = options.setdefault("sslmode", "require")
     if sslmode not in _TLS_SSLMODES:
@@ -110,7 +134,7 @@ def _database_config_from_parts() -> dict:
         "USER": _require_env("DB_USER"),
         # パスワードは前後の空白も値の一部なので、strip しない
         "PASSWORD": os.environ.get("DB_PASSWORD") or _require_env("DB_PASSWORD"),
-        "CONN_MAX_AGE": 60,
+        "CONN_MAX_AGE": _CONN_MAX_AGE,
         "CONN_HEALTH_CHECKS": True,
         "OPTIONS": {"sslmode": "require"},
     }
@@ -124,7 +148,7 @@ def _database_config_with_iam_auth() -> dict:
         "NAME": _require_env("DB_NAME"),
         "USER": _require_env("DB_USER"),
         "AWS_REGION": _require_env("AWS_REGION"),
-        "CONN_MAX_AGE": 60,
+        "CONN_MAX_AGE": _CONN_MAX_AGE,
         "CONN_HEALTH_CHECKS": True,
         "OPTIONS": {"sslmode": "require"},
     }
