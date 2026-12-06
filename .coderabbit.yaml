@@ -27,6 +27,8 @@ reviews:
         このリポジトリは公開リポジトリです。AWS のアカウント ID、アクセスキー、メールアドレス、
         秘密の値（DJANGO_SECRET_KEY、OIDC_CLIENT_SECRET、DB のパスワード）がコード、設定、ログの出力に
         含まれていないかを確認してください。
+        個人のポートフォリオで、利用者は少ないです。まれな場合に備える分岐を足すより、
+        読んで説明できる単純さを優先します。
     - path: "backend/**"
       instructions: |
         Django のバックエンドです。
@@ -61,6 +63,12 @@ reviews:
         既定の権限は contents: read にし、id-token: write と pull-requests: write は要るジョブにだけ付けること、
         pull_request_target を使わないこと、アクションの版をコミットハッシュで固定すること、
         set -x を使わないこと、Terraform の plan と apply をワークフローで動かさないこと（HCP Terraform で動かす）を確認してください。
+        運用の前提：ECS のサービスとタスク定義を変えるのはデプロイのワークフローだけで、
+        インフラの変更は HCP Terraform の apply だけで行います。コンソールや手元からは変えません。
+        デプロイは concurrency で1つずつ動きます。
+        この前提の外で起きること（人の手での変更、ワークフローと人の作業の重なり）、
+        runner が途中で止まったときの値のずれ、まれな場合分けは指摘しないでください。
+        指摘するのは、前提の中で実際に起きる失敗と、セキュリティの問題だけにしてください。
     - path: "docs/**"
       instructions: |
         日本語の設計文書です。docs/README.md の用語表と同じ語を使っているか、
