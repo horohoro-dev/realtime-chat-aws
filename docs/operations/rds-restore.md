@@ -134,7 +134,9 @@ API のタスクが1つも動いていなければ、DB に書き込むものは
 7. `rc-db-prd-restore` の名前を `rc-db-prd` に変える（「すぐに適用」）。状態が「利用可能」に戻るまで待つ。
 8. Terraform の state は、元のインスタンス（`rc-db-prd-old`）を `module.rds.aws_db_instance.main` として持っている。手元から、prd のワークスペースの state からだけ外す（AWS の DB は消えない）。
    - `removed` ブロックは使えない。`module.rds` の中に同じアドレスの `resource` が残っていると、plan がエラーになる。`resource` を消すには、`module.rds` の出力を使うすべての所（IAM、Parameter Store、バックアップなど）も直す必要がある
-   - HCP Terraform のワークスペースの画面で、ワークスペースをロックしてから、次を動かす
+   - HCP Terraform の prd のワークスペースの「Runs」で、動いている run と、apply の確認を待っている run がないことを確かめる。あれば、終わるのを待つか、Discard する
+   - ワークスペースを画面でロックしない。HCP Terraform では、ワークスペースのロックが state のロックを兼ねる。`state rm` は自分でロックを取り、終わると外すので、先にロックしてあると `state rm` が失敗する
+   - 次を動かす
 
    ```bash
    terraform login
@@ -148,7 +150,7 @@ API のタスクが1つも動いていなければ、DB に書き込むものは
    terraform -chdir=infra/prd state rm 'module.rds.aws_db_instance.main'
    ```
 
-   - 終わったら、ワークスペースのロックを外す
+   - ここから手順 10 の apply が終わるまで、ほかの PR を main にマージしない。state に `module.rds.aws_db_instance.main` がない間に別の run を apply すると、DB を新しく作ろうとする
 
 #### Terraform に取り込む
 
