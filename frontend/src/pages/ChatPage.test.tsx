@@ -19,12 +19,14 @@ const firstMessage = {
   sender: alice,
   body: "おはようございます",
   created_at: "2026-11-03T09:00:00Z",
+  attachments: [],
 };
 const secondMessage = {
   id: 11,
   sender: bob,
   body: "今日もよろしく",
   created_at: "2026-11-03T09:05:00Z",
+  attachments: [],
 };
 
 const carol = { id: 4, username: "carol" };
@@ -510,6 +512,7 @@ describe("新しいメッセージの受信", () => {
     sender: bob,
     body: "お昼にしましょう",
     created_at: "2026-11-03T09:10:00Z",
+    attachments: [],
   };
 
   function serveMessages(messages: unknown[]) {

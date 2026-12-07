@@ -9,12 +9,15 @@ const variants = {
     "bg-white/10 text-white hover:bg-white/20 pressed:bg-white/25 focus-visible:outline-white",
   quiet:
     "text-nezumi hover:bg-kamenozoki/70 hover:text-sumi pressed:bg-kamenozoki focus-visible:outline-hanada",
+  // サムネイルの画像を入れる正方形のボタン
+  tile: "relative overflow-hidden border border-rule bg-aijiro hover:border-asagi pressed:border-hanada focus-visible:outline-hanada",
 } as const;
 
 const sizes = {
   md: "h-10 px-4 text-sm",
   sm: "h-8 px-3 text-[0.8125rem]",
   icon: "size-9 justify-center",
+  tile: "size-24 justify-center p-0",
 } as const;
 
 type ButtonProps = Omit<AriaButtonProps, "className"> & {
