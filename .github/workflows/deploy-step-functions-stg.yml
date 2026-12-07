@@ -42,7 +42,7 @@ jobs:
       fail-fast: false
       matrix:
         # infra/stg/variables.tf の ecr.step_functions と合わせる
-        function: [compress-image, thumbnail-video, thumbnail-pdf, notify-result, compress-video]
+        function: [compress-image, thumbnail-video, thumbnail-pdf, notify-result]
     env:
       ECR_REPOSITORY: rc-${{ matrix.function }}-stg
     steps:

@@ -17,6 +17,9 @@ VIDEO_BITRATE = "2500k"
 AUDIO_BITRATE = "128k"
 # ffmpeg のエラーの出力を、ログと例外に残す長さ
 STDERR_LOG_LIMIT = 2000
+# ffmpeg の時間の上限。Step Functions がタスクを待つ上限（30分）より短くし、
+# 止まった ffmpeg のエラーを残す
+FFMPEG_TIMEOUT_SECONDS = 20 * 60
 
 # 長い辺だけを MAX_SIDE まで縮め、もう一方の辺は縦横の比から決める。小さい動画は大きくしない。
 # H.264（yuv420p）は幅と高さが偶数でないと符号化できないので、偶数に切り下げる。
@@ -83,7 +86,13 @@ def compress_video(source: Path, output: Path, ffmpeg: str) -> None:
         "mp4",
         str(output),
     ]
-    result = subprocess.run(command, capture_output=True, check=False)  # noqa: S603  引数はリストで渡し、シェルを通さない
+    try:
+        result = subprocess.run(  # noqa: S603  引数はリストで渡し、シェルを通さない
+            command, capture_output=True, check=False, timeout=FFMPEG_TIMEOUT_SECONDS
+        )
+    except subprocess.TimeoutExpired as error:
+        logger.error("ffmpeg timed out: seconds=%s", FFMPEG_TIMEOUT_SECONDS)
+        raise CompressError(f"ffmpeg が {FFMPEG_TIMEOUT_SECONDS} 秒で終わらなかった") from error
     if result.returncode != 0:
         stderr = result.stderr.decode(errors="replace")[:STDERR_LOG_LIMIT]
         logger.error("ffmpeg failed: returncode=%s stderr=%s", result.returncode, stderr)

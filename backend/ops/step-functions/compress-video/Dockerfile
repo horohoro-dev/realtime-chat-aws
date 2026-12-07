@@ -3,7 +3,7 @@
 # イメージはタグとダイジェストで固定する。更新は Dependabot（.github/dependabot.yml）が PR にする
 FROM ghcr.io/astral-sh/uv:0.11.32@sha256:df4cae8f3a96d175e2e5f992e597550000edbe78fdc2594d5cd8de1a217f504c AS uv
 
-# ECS（Fargate）のタスクで動かすので、Lambda のベースイメージは使わない。
+# ECS（Fargate）のタスクで動かす。
 # ダイジェストは複数のアーキテクチャをまとめた一覧のもの。x86_64 のイメージは、ビルドの --platform=linux/amd64 で選ぶ
 FROM python:3.13.18-slim-trixie@sha256:168d3a5d10f2152f8e8d77b6843ac82c22a846cfefeef7afdf9aa630404e82a7 AS python-base
 
@@ -44,6 +44,7 @@ COPY --from=openh264 /opt/openh264 /opt/openh264
 WORKDIR /build/src
 
 # 読む形式は mov（MP4、QuickTime）、書く形式は MP4 だけにし、エンコーダーは OpenH264 と ffmpeg の aac だけにする。
+# 利用者が上げた動画を読むので、デコーダーも、スマートフォンとカメラの MP4 と QuickTime で使うものだけにする。
 # lavfi の入力（テスト用の映像と音声）と、mov を書く機能は、テストで動画を作るために残す。
 # OpenH264 は静的にリンクするので、実行するイメージには OpenH264 のライブラリを入れなくてよい
 RUN PKG_CONFIG_PATH=/opt/openh264/lib/pkgconfig ./configure \
@@ -61,6 +62,18 @@ RUN PKG_CONFIG_PATH=/opt/openh264/lib/pkgconfig ./configure \
         --disable-muxers \
         --enable-muxer=mp4 \
         --enable-muxer=mov \
+        --disable-decoders \
+        --enable-decoder=h264 \
+        --enable-decoder=hevc \
+        --enable-decoder=mpeg4 \
+        --enable-decoder=prores \
+        --enable-decoder=aac \
+        --enable-decoder=alac \
+        --enable-decoder=mp3 \
+        --enable-decoder=pcm_s16le \
+        --enable-decoder=pcm_s16be \
+        --enable-decoder=pcm_s24le \
+        --enable-decoder=pcm_f32le \
         --disable-encoders \
         --enable-encoder=aac \
         --enable-libopenh264 \

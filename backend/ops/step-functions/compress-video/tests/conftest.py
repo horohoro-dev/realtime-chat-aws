@@ -21,9 +21,12 @@ def ffmpeg() -> str:
     path = os.environ.get("FFMPEG_PATH") or shutil.which("ffmpeg")
     encoders = ""
     if path is not None:
-        encoders = subprocess.run(  # noqa: S603  引数はリストで渡す
-            [path, "-hide_banner", "-encoders"], capture_output=True, text=True, check=True
-        ).stdout
+        try:
+            encoders = subprocess.run(  # noqa: S603  引数はリストで渡す
+                [path, "-hide_banner", "-encoders"], capture_output=True, text=True, check=True
+            ).stdout
+        except (OSError, subprocess.CalledProcessError):
+            encoders = ""
     if " libopenh264 " not in encoders:
         reason = (
             f"OpenH264 のエンコーダーを持つ ffmpeg がない（{path}）。"
@@ -40,7 +43,10 @@ def ffprobe(ffmpeg: str) -> str:
     """ffmpeg と同じフォルダにある ffprobe のパス。"""
     path = Path(ffmpeg).with_name("ffprobe")
     if not path.exists():
-        pytest.fail(f"{path} がない")
+        reason = f"{path} がない"
+        if os.environ.get("COMPRESS_VIDEO_REQUIRE_FFMPEG") == "1":
+            pytest.fail(reason)
+        pytest.skip(reason)
     return str(path)
 
 
