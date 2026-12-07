@@ -130,3 +130,14 @@ variable "ecs" {
   })
   default = null
 }
+
+# null のときは、GuardDuty の S3 のマルウェア検査が使うロールを作らない
+variable "malware_protection" {
+  type = object({
+    # 検査するバケット
+    bucket_arn = string
+    # 検査するオブジェクトのキーの接頭辞（例：attachments/）。保護の計画の object_prefixes と同じ値を渡す
+    object_prefixes = list(string)
+  })
+  default = null
+}

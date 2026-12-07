@@ -68,3 +68,12 @@ output "role_arn_ecs_task_api" {
 output "role_arn_github_image_source" {
   value = try(aws_iam_role.github_image_source[0].arn, null)
 }
+
+/************************************************************
+GuardDuty の S3 のマルウェア検査
+************************************************************/
+# GuardDuty は保護の計画を作るときにロールの権限を確かめるので、権限を付けてから ARN を渡す
+output "role_arn_malware_protection" {
+  value      = try(aws_iam_role.malware_protection[0].arn, null)
+  depends_on = [aws_iam_role_policy.malware_protection]
+}
