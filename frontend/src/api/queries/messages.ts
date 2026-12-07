@@ -1,19 +1,26 @@
 import { type QueryClient, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect } from "react";
+import type { SelectedFile } from "../attachmentRules.ts";
 import { client } from "../client.ts";
 import { createApiError, isApiError } from "../errors.ts";
 import { fieldErrorMessages } from "../fieldErrors.ts";
 import { openRoomSocket } from "../roomSocket.ts";
+import { uploadToS3 } from "../s3Upload.ts";
 import type { components } from "../schema.d.ts";
+import { clearUploadProgress, setUploadProgress } from "../uploadProgress.ts";
 import { roomKeys } from "./rooms.ts";
 
 type Message = components["schemas"]["Message"];
+type CreatedMessage = components["schemas"]["CreatedMessage"];
+type UploadingAttachment = components["schemas"]["UploadingAttachment"];
 type MessageRequest = components["schemas"]["MessageRequest"];
 
 export type MessageFieldErrors = Partial<Record<keyof MessageRequest, string[]>>;
 
+export type SendMessageInput = { body: string; files: readonly SelectedFile[] };
+
 export type SendMessageResult =
-  | { status: "sent"; message: Message }
+  | { status: "sent"; message: CreatedMessage }
   | { status: "invalid"; errors: MessageFieldErrors };
 
 export const messageKeys = {
@@ -27,6 +34,13 @@ function mergeMessages(current: Message[], added: Message[]): Message[] {
     (message) => !knownIds.has(message.id),
   );
   return fresh.length === 0 ? current : [...current, ...fresh].toSorted((a, b) => a.id - b.id);
+}
+
+// 一覧にあるメッセージは置き換え、ないメッセージは id の順（送った時刻の順）に入れる
+function upsertMessage(current: Message[], message: Message): Message[] {
+  return current.some((item) => item.id === message.id)
+    ? current.map((item) => (item.id === message.id ? message : item))
+    : mergeMessages(current, [message]);
 }
 
 // 呼んだ後に始まる取得で一覧を取る。TanStack Query の invalidateQueries は、
@@ -61,6 +75,16 @@ function addMessage(queryClient: QueryClient, roomId: number, message: Message) 
   }
   queryClient.setQueryData<Message[]>(messageKeys.list(roomId), (current) =>
     current === undefined ? undefined : mergeMessages(current, [message]),
+  );
+}
+
+function updateMessage(queryClient: QueryClient, roomId: number, message: Message) {
+  if (queryClient.getQueryData<Message[]>(messageKeys.list(roomId)) === undefined) {
+    keepEarlyMessage(queryClient, roomId, message);
+    return;
+  }
+  queryClient.setQueryData<Message[]>(messageKeys.list(roomId), (current) =>
+    current === undefined ? undefined : upsertMessage(current, message),
   );
 }
 
@@ -110,21 +134,114 @@ export function useMessages(roomId: number) {
       onMessage: (message) => {
         addMessage(queryClient, roomId, message);
       },
+      onMessageUpdated: (message) => {
+        updateMessage(queryClient, roomId, message);
+      },
     });
   }, [isNotFound, queryClient, roomId]);
 
   return messages;
 }
 
-// 400 の body の誤りは、項目ごとの誤りとして返す
+type UploadPair = { attachment: UploadingAttachment; file: File | undefined };
+
+// 応答の添付と選んだファイルを、ファイル名と大きさで組にする。同じファイルを2つ選んでも、1つずつ組にする
+function pairUploads(
+  attachments: readonly UploadingAttachment[],
+  files: readonly SelectedFile[],
+): UploadPair[] {
+  return attachments.reduce<{ pairs: UploadPair[]; used: ReadonlySet<string> }>(
+    ({ pairs, used }, attachment) => {
+      const selected = files.find(
+        (item) =>
+          !used.has(item.id) &&
+          item.file.name === attachment.filename &&
+          item.file.size === attachment.size,
+      );
+      return {
+        pairs: [...pairs, { attachment, file: selected?.file }],
+        used: selected === undefined ? used : new Set([...used, selected.id]),
+      };
+    },
+    { pairs: [], used: new Set() },
+  ).pairs;
+}
+
+async function uploadOne({ attachment, file }: UploadPair): Promise<boolean> {
+  if (file === undefined) {
+    return false;
+  }
+  try {
+    return await uploadToS3(attachment.upload, file, (ratio) => {
+      setUploadProgress(attachment.id, ratio);
+    });
+  } catch (error) {
+    console.error("添付ファイルを S3 に送れませんでした", error);
+    return false;
+  }
+}
+
+// 添付を S3 に並列に送り、終わったら（失敗したものも含めて）完了の API で成否を知らせる。
+// 完了の API を呼べなかった添付は、一覧の API が1時間後に failed として返す
+async function uploadAttachments(
+  queryClient: QueryClient,
+  roomId: number,
+  message: CreatedMessage,
+  files: readonly SelectedFile[],
+) {
+  const pairs = pairUploads(message.attachments, files);
+  const ids = pairs.map(({ attachment }) => attachment.id);
+  ids.forEach((id) => {
+    setUploadProgress(id, 0);
+  });
+  try {
+    const results = await Promise.all(pairs.map(uploadOne));
+    const { data, response } = await client.POST(
+      "/api/rooms/{room_id}/messages/{message_id}/attachments/complete/",
+      {
+        params: { path: { room_id: roomId, message_id: message.id } },
+        body: {
+          uploaded: ids.filter((_, index) => results[index] === true),
+          failed: ids.filter((_, index) => results[index] !== true),
+        },
+      },
+    );
+    if (data === undefined) {
+      console.error(`添付ファイルの完了を知らせられませんでした（${response.status}）`);
+      return;
+    }
+    updateMessage(queryClient, roomId, data);
+  } catch (error) {
+    console.error("添付ファイルの完了を知らせられませんでした", error);
+  } finally {
+    clearUploadProgress(ids);
+  }
+}
+
+function toMessageRequest({ body, files }: SendMessageInput): MessageRequest {
+  if (files.length === 0) {
+    return { body };
+  }
+  return {
+    body,
+    attachments: files.map(({ file, contentType }) => ({
+      filename: file.name,
+      content_type: contentType,
+      size: file.size,
+    })),
+  };
+}
+
+// 400 の body の誤りは、項目ごとの誤りとして返す。
+// 添付があれば、送信の応答を一覧に足したあと、画面を待たせずに S3 へのアップロードと完了の API を進める
 export function useSendMessage(roomId: number) {
   const queryClient = useQueryClient();
   return useMutation({
     mutationKey: messageKeys.list(roomId),
-    mutationFn: async (body: MessageRequest): Promise<SendMessageResult> => {
+    mutationFn: async (input: SendMessageInput): Promise<SendMessageResult> => {
       const { data, error, response } = await client.POST("/api/rooms/{room_id}/messages/", {
         params: { path: { room_id: roomId } },
-        body,
+        body: toMessageRequest(input),
       });
       const messages = response.status === 400 ? fieldErrorMessages(error, "body") : undefined;
       if (messages !== undefined) {
@@ -139,9 +256,13 @@ export function useSendMessage(roomId: number) {
       return { status: "sent", message: data };
     },
     // 同じメッセージは WebSocket でも届く。一覧には id で1件だけ残す
-    onSuccess: (result) => {
-      if (result.status === "sent") {
-        addMessage(queryClient, roomId, result.message);
+    onSuccess: (result, input) => {
+      if (result.status !== "sent") {
+        return;
+      }
+      addMessage(queryClient, roomId, result.message);
+      if (result.message.attachments.length > 0) {
+        void uploadAttachments(queryClient, roomId, result.message, input.files);
       }
     },
   });

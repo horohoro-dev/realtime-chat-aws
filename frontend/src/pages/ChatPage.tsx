@@ -1,14 +1,22 @@
-import { ChevronLeft, SendHorizontal } from "lucide-react";
+import { ChevronLeft, FileText, Film, Image, Paperclip, SendHorizontal, X } from "lucide-react";
 import { type FormEvent, type ReactNode, useState } from "react";
 import { useParams } from "react-router";
+import {
+  ACCEPTED_CONTENT_TYPES,
+  formatFileSize,
+  type SelectedFile,
+  selectFiles,
+} from "../api/attachmentRules.ts";
 import { useSendMessage } from "../api/queries/messages.ts";
 import { useRoom } from "../api/queries/rooms.ts";
 import { Alert } from "../components/ui/Alert.tsx";
 import { Button } from "../components/ui/Button.tsx";
+import { FileButton } from "../components/ui/FileButton.tsx";
 import { Form } from "../components/ui/Form.tsx";
 import { Link } from "../components/ui/Link.tsx";
 import { MessageField } from "../components/ui/MessageField.tsx";
 import { Noren } from "../components/ui/Noren.tsx";
+import { useSignedInUser } from "../hooks/useSignedInUser.ts";
 import { useSubmitLock } from "../hooks/useSubmitLock.ts";
 import { ChatMessages } from "./ChatMessages.tsx";
 import { InviteButton, MembersButton, MembersPanel } from "./RoomMembers.tsx";
@@ -43,9 +51,76 @@ function RoomNotFound() {
   );
 }
 
+function SelectedFileIcon({ kind }: { kind: SelectedFile["kind"] }) {
+  switch (kind) {
+    case "image":
+      return <Image aria-hidden="true" className="text-nezumi size-4 shrink-0" />;
+    case "video":
+      return <Film aria-hidden="true" className="text-nezumi size-4 shrink-0" />;
+    case "pdf":
+      return <FileText aria-hidden="true" className="text-nezumi size-4 shrink-0" />;
+  }
+}
+
+function SelectedFiles({
+  files,
+  onRemove,
+}: {
+  files: readonly SelectedFile[];
+  onRemove: (id: string) => void;
+}) {
+  if (files.length === 0) {
+    return null;
+  }
+  return (
+    <ul aria-label="添付するファイル" className="flex flex-wrap gap-2">
+      {files.map((selected) => (
+        <li
+          key={selected.id}
+          className="border-rule bg-paper flex max-w-full items-center gap-2 rounded-md border py-1 pr-1 pl-2.5 text-[0.8125rem]"
+        >
+          <SelectedFileIcon kind={selected.kind} />
+          <span className="text-sumi min-w-0 truncate">{selected.file.name}</span>
+          <span className="text-nezumi shrink-0 text-xs">{formatFileSize(selected.file.size)}</span>
+          <Button
+            variant="quiet"
+            size="sm"
+            aria-label={`${selected.file.name} を外す`}
+            onPress={() => {
+              onRemove(selected.id);
+            }}
+          >
+            <X aria-hidden="true" className="size-4" />
+          </Button>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+function FileErrors({ errors }: { errors: readonly string[] }) {
+  if (errors.length === 0) {
+    return null;
+  }
+  return (
+    <Alert tone="error">
+      <p>次のファイルは添付できません。</p>
+      <ul className="mt-1 list-disc space-y-0.5 pl-5">
+        {errors.map((error) => (
+          <li key={error}>{error}</li>
+        ))}
+      </ul>
+    </Alert>
+  );
+}
+
 function MessageForm({ roomId, roomName }: { roomId: number; roomName: string }) {
   // edits は入力が変わるたびに増える。同じ本文を打ち直した場合も含めて、送信の途中に入力が変わったかをこの回数で見分ける
   const [draft, setDraft] = useState({ body: "", edits: 0 });
+  const [files, setFiles] = useState<readonly SelectedFile[]>([]);
+  const [fileErrors, setFileErrors] = useState<readonly string[]>([]);
+  // API の設定に添付の置き場所がない環境では、添付のボタンを出さない
+  const attachmentsEnabled = useSignedInUser().attachments_enabled;
   const sendMessage = useSendMessage(roomId);
   const submitLock = useSubmitLock();
   // 送った値から入力が変わったら、その値への誤りは出さない
@@ -61,15 +136,18 @@ function MessageForm({ roomId, roomName }: { roomId: number; roomName: string })
       return;
     }
     const editsAtSend = draft.edits;
+    const sentFiles = files;
     sendMessage.mutate(
-      { body: draft.body },
+      { body: draft.body, files: sentFiles },
       {
         onSuccess: (result) => {
           if (result.status === "sent") {
-            // 送信の途中に打ち始めた次の本文は残す
+            // 送信の途中に打ち始めた次の本文と、選んだ次のファイルは残す
             setDraft((current) =>
               current.edits === editsAtSend ? { body: "", edits: current.edits + 1 } : current,
             );
+            setFiles((current) => current.filter((selected) => !sentFiles.includes(selected)));
+            setFileErrors([]);
           }
         },
         onSettled: submitLock.release,
@@ -81,6 +159,17 @@ function MessageForm({ roomId, roomName }: { roomId: number; roomName: string })
     setDraft((current) => ({ body: value, edits: current.edits + 1 }));
   }
 
+  function handleSelectFiles(selectedFiles: File[]) {
+    const selection = selectFiles(files, selectedFiles);
+    setFiles([...files, ...selection.added]);
+    setFileErrors(selection.errors);
+  }
+
+  function handleRemoveFile(id: string) {
+    setFiles(files.filter((selected) => selected.id !== id));
+    setFileErrors([]);
+  }
+
   return (
     <div className="border-rule bg-aijiro shrink-0 border-t">
       <div className="mx-auto max-w-3xl space-y-2 px-3 pt-3 pb-3 sm:px-6 sm:pb-4">
@@ -89,8 +178,11 @@ function MessageForm({ roomId, roomName }: { roomId: number; roomName: string })
             メッセージを送信できませんでした。入力した内容は残っています。もう一度送信してください。
           </Alert>
         ) : null}
+        <FileErrors errors={fileErrors} />
+        <SelectedFiles files={files} onRemove={handleRemoveFile} />
         <Form onSubmit={handleSubmit} validationErrors={validationErrors}>
-          {/* 本文の文字数の上限はバックエンドだけが検査し、超えたら 400 の body の誤りで返る */}
+          {/* 本文の文字数の上限はバックエンドだけが検査し、超えたら 400 の body の誤りで返る。
+              添付があれば本文は空でよい */}
           <MessageField
             name="body"
             label="メッセージ"
@@ -98,12 +190,23 @@ function MessageForm({ roomId, roomName }: { roomId: number; roomName: string })
             hint="Enter で送信、Shift + Enter で改行"
             value={draft.body}
             onChange={handleChange}
-            isRequired
+            isRequired={files.length === 0}
             action={
-              <Button type="submit" size="sm" isPending={sendMessage.isPending}>
-                <SendHorizontal aria-hidden="true" className="size-4" />
-                送信
-              </Button>
+              <span className="flex items-center gap-1">
+                {attachmentsEnabled ? (
+                  <FileButton
+                    label="ファイルを添付"
+                    acceptedFileTypes={ACCEPTED_CONTENT_TYPES}
+                    onSelect={handleSelectFiles}
+                  >
+                    <Paperclip aria-hidden="true" className="size-4" />
+                  </FileButton>
+                ) : null}
+                <Button type="submit" size="sm" isPending={sendMessage.isPending}>
+                  <SendHorizontal aria-hidden="true" className="size-4" />
+                  送信
+                </Button>
+              </span>
             }
           />
         </Form>

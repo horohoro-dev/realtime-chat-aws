@@ -14,6 +14,8 @@ type RoomSocketHandlers = {
   // つながるたびに呼ぶ。つながっていない間に送られたメッセージは、WebSocket では届かない
   onOpen: () => void;
   onMessage: (message: Message) => void;
+  // 添付の状態が変わったメッセージ。ほかの人には、本文が空のメッセージがこれで初めて届くことがある
+  onMessageUpdated: (message: Message) => void;
   // 切れたとき、つなぐのを拒まれたときに呼ぶ。返した関数で閉じたときは呼ばない
   onClose: () => void;
 };
@@ -38,22 +40,30 @@ function isMessage(value: unknown): value is Message {
     typeof value.id === "number" &&
     typeof value.body === "string" &&
     typeof value.created_at === "string" &&
+    Array.isArray(value.attachments) &&
     isRecord(value.sender) &&
     typeof value.sender.id === "number" &&
     typeof value.sender.username === "string"
   );
 }
 
-// サーバーが送るのは {"type": "message", "message": ...} と {"type": "pong"}。メッセージ以外は undefined を返す
-export function parseRoomEvent(data: unknown): Message | undefined {
+export type RoomEvent = { type: "message" | "message.updated"; message: Message };
+
+// サーバーが送るのは {"type": "message", "message": ...}、{"type": "message.updated", "message": ...}、
+// {"type": "pong"}。メッセージの2つの種類のほかは undefined を返す
+export function parseRoomEvent(data: unknown): RoomEvent | undefined {
   if (typeof data !== "string") {
     return undefined;
   }
   try {
     const event: unknown = JSON.parse(data);
-    return isRecord(event) && event.type === "message" && isMessage(event.message)
-      ? event.message
-      : undefined;
+    if (!(isRecord(event) && isMessage(event.message))) {
+      return undefined;
+    }
+    if (event.type === "message" || event.type === "message.updated") {
+      return { type: event.type, message: event.message };
+    }
+    return undefined;
   } catch {
     return undefined;
   }
@@ -94,9 +104,12 @@ export function openRoomSocket(roomId: number, handlers: RoomSocketHandlers): ()
       handlers.onOpen();
     };
     socket.onmessage = (event: MessageEvent) => {
-      const message = parseRoomEvent(event.data);
-      if (message !== undefined) {
-        handlers.onMessage(message);
+      const roomEvent = parseRoomEvent(event.data);
+      if (roomEvent?.type === "message") {
+        handlers.onMessage(roomEvent.message);
+      }
+      if (roomEvent?.type === "message.updated") {
+        handlers.onMessageUpdated(roomEvent.message);
       }
     };
     // 拒まれたときも、つないだ後に切れたときも close が来る
