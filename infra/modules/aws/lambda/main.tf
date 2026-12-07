@@ -8,10 +8,11 @@ locals {
       memory_size = 2048
       timeout     = 60
     }
-    # ffmpeg の時間の上限（frames.FFMPEG_TIMEOUT_SECONDS の 60 秒）より長くする
+    # ffmpeg は位置を変えて最大2回動き、1回の上限は frames.FFMPEG_TIMEOUT_SECONDS の 60 秒。
+    # 2回分と、S3 の読み書きが終わる長さにする
     thumbnail-video = {
       memory_size = 1024
-      timeout     = 120
+      timeout     = 180
     }
     thumbnail-pdf = {
       memory_size = 1024
