@@ -25,6 +25,8 @@
   添付ファイルを処理する Step Functions のステートマシンの ARN。どちらかがないか空のときは、
   添付ファイルを受け付けない
 - AWS_REGION：S3 と Step Functions を呼ぶリージョン（例：ap-northeast-1）
+- INTERNAL_API_TOKEN：添付の処理の結果を送る Lambda が、ヘッダー X-Internal-Token に付ける値。
+  ないか空のときは、結果を受ける内部の API（/api/internal/attachments/results/）が 404 を返す
 
 DB への接続は、どちらの渡し方でも TLS を必須にする（sslmode は require 以上）。
 Valkey への接続も TLS を必須にする（rediss://）。
@@ -111,6 +113,7 @@ CHANNEL_LAYERS = _channel_layers()
 ATTACHMENTS_BUCKET = os.environ.get("ATTACHMENTS_BUCKET", "").strip()
 ATTACHMENTS_STATE_MACHINE_ARN = os.environ.get("ATTACHMENTS_STATE_MACHINE_ARN", "").strip()
 AWS_REGION = os.environ.get("AWS_REGION", "").strip() or None
+INTERNAL_API_TOKEN = os.environ.get("INTERNAL_API_TOKEN", "").strip()
 
 _TLS_SSLMODES = {"require", "verify-ca", "verify-full"}
 

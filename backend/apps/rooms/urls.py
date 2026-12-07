@@ -20,4 +20,9 @@ urlpatterns = [
         views.AttachmentCompleteView.as_view(),
         name="attachment-complete",
     ),
+    path(
+        "internal/attachments/results/",
+        views.AttachmentResultsView.as_view(),
+        name="attachment-results",
+    ),
 ]

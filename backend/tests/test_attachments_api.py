@@ -7,6 +7,7 @@ from urllib.parse import parse_qs, urlparse
 
 import pytest
 from botocore.stub import Stubber
+from django.test import Client
 
 from apps.rooms import attachments, views
 from apps.rooms.attachments import MB
@@ -69,6 +70,14 @@ def aws(settings, monkeypatch):
         sfn.assert_no_pending_responses()
     attachments.s3_client.cache_clear()
     attachments.stepfunctions_client.cache_clear()
+
+
+@pytest.fixture
+def updates(monkeypatch):
+    """message.updated として配ったもの。（ルームの id, メッセージ）を並べる。"""
+    delivered = []
+    monkeypatch.setattr(views, "broadcast_message_updated", lambda *args: delivered.append(args))
+    return delivered
 
 
 def new_attachment(content_type="image/png", size=1234, filename="a.png"):
@@ -234,7 +243,7 @@ def test_send_broadcasts_message_without_upload(
 
 @pytest.mark.django_db
 def test_complete_checks_uploads_and_starts_execution_once(
-    client, alice, room, aws, django_capture_on_commit_callbacks
+    client, alice, room, aws, updates, django_capture_on_commit_callbacks
 ):
     message = Message.objects.create(room=room, sender=alice, body="")
     ok = make_attachment(message)
@@ -272,7 +281,8 @@ def test_complete_checks_uploads_and_starts_execution_once(
         )
 
     assert response.status_code == 200
-    assert len(callbacks) == 1
+    assert len(callbacks) == 2
+    assert updates == [(room.id, response.json())]
     assert [a["status"] for a in response.json()["attachments"]] == [
         "processing",
         "failed",
@@ -291,6 +301,7 @@ def test_complete_checks_uploads_and_starts_execution_once(
 
     assert again.status_code == 200
     assert callbacks == []
+    assert len(updates) == 1
     assert statuses(ok, wrong_size, missing, upload_failed) == [
         "processing",
         "failed",
@@ -301,7 +312,7 @@ def test_complete_checks_uploads_and_starts_execution_once(
 
 @pytest.mark.django_db
 def test_complete_split_across_calls_starts_one_execution_with_all_attachments(
-    client, alice, room, aws, django_capture_on_commit_callbacks
+    client, alice, room, aws, updates, django_capture_on_commit_callbacks
 ):
     message = Message.objects.create(room=room, sender=alice, body="")
     first = make_attachment(message)
@@ -315,7 +326,8 @@ def test_complete_split_across_calls_starts_one_execution_with_all_attachments(
         response = complete(client, message, uploaded=[first.id])
 
     assert response.status_code == 200
-    assert callbacks == []
+    assert len(callbacks) == 1
+    assert updates == [(room.id, response.json())]
     assert statuses(first, second) == ["processing", "uploading"]
 
     aws.s3.add_response(
@@ -341,13 +353,14 @@ def test_complete_split_across_calls_starts_one_execution_with_all_attachments(
         response = complete(client, message, uploaded=[second.id])
 
     assert response.status_code == 200
-    assert len(callbacks) == 1
+    assert len(callbacks) == 2
+    assert updates[-1] == (room.id, response.json())
     assert statuses(first, second) == ["processing", "processing"]
 
 
 @pytest.mark.django_db
 def test_complete_without_uploaded_attachments_does_not_start_execution(
-    client, alice, room, aws, django_capture_on_commit_callbacks
+    client, alice, room, aws, updates, django_capture_on_commit_callbacks
 ):
     message = Message.objects.create(room=room, sender=alice, body="")
     attachment = make_attachment(message)
@@ -357,14 +370,16 @@ def test_complete_without_uploaded_attachments_does_not_start_execution(
         response = complete(client, message, failed=[attachment.id])
 
     assert response.status_code == 200
-    assert callbacks == []
+    assert len(callbacks) == 1
+    assert updates == [(room.id, response.json())]
     assert statuses(attachment) == ["failed"]
 
 
 @pytest.mark.django_db
 def test_complete_marks_failed_when_execution_cannot_start(
-    client, alice, room, aws, django_capture_on_commit_callbacks, caplog
+    client, room, aws, updates, django_capture_on_commit_callbacks, caplog
 ):
+    alice = room.created_by
     message = Message.objects.create(room=room, sender=alice, body="")
     attachment = make_attachment(message)
     aws.s3.add_response(
@@ -381,6 +396,9 @@ def test_complete_marks_failed_when_execution_cannot_start(
 
     assert response.status_code == 200
     assert statuses(attachment) == ["failed"]
+    listed = client.get(f"/api/rooms/{room.id}/messages/").json()
+    assert updates == [(room.id, listed[-1])]
+    assert updates[0][1]["attachments"][0]["status"] == "failed"
     assert any(f"message_id={message.id}" in r.getMessage() for r in caplog.records)
 
 
@@ -537,3 +555,294 @@ def test_me_reports_attachments_enabled_with_settings(client, alice, aws):
     client.force_login(alice)
 
     assert client.get("/api/me/").json()["attachments_enabled"] is True
+
+
+@pytest.mark.django_db
+def test_list_returns_processing_older_than_an_hour_as_failed(client, alice, room, aws):
+    message = Message.objects.create(room=room, sender=alice, body="")
+    stale = make_attachment(message, status=AttachmentStatus.PROCESSING)
+    set_created_at(stale, timedelta(hours=1, minutes=1))
+    processing = make_attachment(message, status=AttachmentStatus.PROCESSING)
+    set_created_at(processing, timedelta(minutes=59))
+    client.force_login(alice)
+
+    response = client.get(f"/api/rooms/{room.id}/messages/")
+
+    listed = {a["id"]: a for a in response.json()[0]["attachments"]}
+    assert listed[str(stale.id)]["status"] == "failed"
+    assert listed[str(stale.id)]["file_url"] is None
+    assert listed[str(processing.id)]["status"] == "processing"
+    assert statuses(stale, processing) == ["processing", "processing"]
+
+
+INTERNAL_TOKEN = "test-internal-token"
+RESULTS_PATH = "/api/internal/attachments/results/"
+
+
+@pytest.fixture
+def internal_token(settings):
+    settings.INTERNAL_API_TOKEN = INTERNAL_TOKEN
+    return INTERNAL_TOKEN
+
+
+def post_results(message, results, token=INTERNAL_TOKEN, client=None):
+    headers = {} if token is None else {"X-Internal-Token": token}
+    return (client or Client()).post(
+        RESULTS_PATH,
+        {"message_id": message.id, "results": results},
+        content_type="application/json",
+        headers=headers,
+    )
+
+
+def result(attachment, **fields):
+    return {"id": str(attachment.id), **fields}
+
+
+def display_statuses(*items):
+    return [Attachment.objects.get(pk=item.pk).display_status for item in items]
+
+
+@pytest.mark.django_db
+@pytest.mark.usefixtures("aws", "internal_token")
+def test_results_update_attachments_and_broadcast_after_commit(
+    client, alice, room, updates, django_capture_on_commit_callbacks
+):
+    message = Message.objects.create(room=room, sender=alice, body="")
+    image = make_attachment(message, status=AttachmentStatus.PROCESSING)
+    pdf = make_attachment(
+        message, kind="pdf", content_type="application/pdf", status=AttachmentStatus.PROCESSING
+    )
+    infected = make_attachment(message, status=AttachmentStatus.PROCESSING)
+    failed = make_attachment(message, status=AttachmentStatus.PROCESSING)
+
+    # セッションも CSRF のトークンもない呼び出しを受ける
+    with django_capture_on_commit_callbacks() as callbacks:
+        response = post_results(
+            message,
+            [
+                result(image, status="ready", display_status="ready"),
+                result(pdf, status="ready"),
+                result(infected, status="infected"),
+                result(failed, status="failed"),
+            ],
+            client=Client(enforce_csrf_checks=True),
+        )
+        assert updates == []
+
+    assert response.status_code == 204
+    assert len(callbacks) == 1
+    callbacks[0]()
+    assert statuses(image, pdf, infected, failed) == ["ready", "ready", "infected", "failed"]
+    assert display_statuses(image, pdf) == ["ready", "none"]
+
+    client.force_login(alice)
+    listed = client.get(f"/api/rooms/{room.id}/messages/").json()
+    assert updates == [(room.id, listed[-1])]
+    delivered = {a["id"]: a for a in updates[0][1]["attachments"]}
+    assert url_key(delivered[str(image.id)]["display_url"]) == f"display/{room.id}/{image.id}.webp"
+    assert url_key(delivered[str(pdf.id)]["thumbnail_url"]) == f"thumbnails/{room.id}/{pdf.id}.webp"
+    for item in (infected, failed):
+        assert delivered[str(item.id)]["thumbnail_url"] is None
+        assert delivered[str(item.id)]["file_url"] is None
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize(
+    "token", [None, "", "wrong-token", INTERNAL_TOKEN + "x", INTERNAL_TOKEN.upper()]
+)
+def test_results_reject_missing_or_wrong_token(alice, room, internal_token, updates, token):
+    message = Message.objects.create(room=room, sender=alice, body="")
+    attachment = make_attachment(message, status=AttachmentStatus.PROCESSING)
+
+    response = post_results(message, [result(attachment, status="ready")], token=token)
+
+    assert response.status_code == 403
+    assert statuses(attachment) == ["processing"]
+    assert updates == []
+
+
+@pytest.mark.django_db
+def test_results_reject_logged_in_user_without_token(client, alice, room, internal_token):
+    message = Message.objects.create(room=room, sender=alice, body="")
+    attachment = make_attachment(message, status=AttachmentStatus.PROCESSING)
+    client.force_login(alice)
+
+    response = post_results(
+        message, [result(attachment, status="ready")], token=None, client=client
+    )
+
+    assert response.status_code == 403
+    assert statuses(attachment) == ["processing"]
+
+
+@pytest.mark.django_db
+def test_results_api_is_not_found_without_token_setting(alice, room, settings, updates):
+    settings.INTERNAL_API_TOKEN = ""
+    message = Message.objects.create(room=room, sender=alice, body="")
+    attachment = make_attachment(message, status=AttachmentStatus.PROCESSING)
+
+    for token in (None, "", INTERNAL_TOKEN):
+        response = post_results(message, [result(attachment, status="ready")], token=token)
+        assert response.status_code == 404
+
+    assert statuses(attachment) == ["processing"]
+    assert updates == []
+
+
+@pytest.mark.django_db
+def test_same_result_twice_changes_and_broadcasts_once(
+    alice, room, aws, internal_token, updates, django_capture_on_commit_callbacks
+):
+    message = Message.objects.create(room=room, sender=alice, body="")
+    attachment = make_attachment(message, status=AttachmentStatus.PROCESSING)
+    results = [result(attachment, status="ready", display_status="ready")]
+
+    with django_capture_on_commit_callbacks(execute=True) as first:
+        assert post_results(message, results).status_code == 204
+    with django_capture_on_commit_callbacks(execute=True) as second:
+        assert post_results(message, results).status_code == 204
+
+    assert len(first) == 1
+    assert second == []
+    assert len(updates) == 1
+    assert statuses(attachment) == ["ready"]
+    assert display_statuses(attachment) == ["ready"]
+
+
+@pytest.mark.django_db
+@pytest.mark.usefixtures("aws", "internal_token")
+def test_video_status_then_display_status_broadcasts_twice(
+    client, alice, room, updates, django_capture_on_commit_callbacks
+):
+    message = Message.objects.create(room=room, sender=alice, body="")
+    video = make_attachment(
+        message, kind="video", content_type="video/mp4", status=AttachmentStatus.PROCESSING
+    )
+    client.force_login(alice)
+
+    with django_capture_on_commit_callbacks(execute=True):
+        assert post_results(message, [result(video, status="ready")]).status_code == 204
+
+    assert statuses(video) == ["ready"]
+    assert display_statuses(video) == ["none"]
+    assert len(updates) == 1
+    thumbnail_ready = updates[0][1]["attachments"][0]
+    assert (thumbnail_ready["status"], thumbnail_ready["display_status"]) == ("ready", "none")
+    assert url_key(thumbnail_ready["display_url"]) == original(room, video)
+
+    with django_capture_on_commit_callbacks(execute=True):
+        assert post_results(message, [result(video, display_status="ready")]).status_code == 204
+
+    assert display_statuses(video) == ["ready"]
+    assert len(updates) == 2
+    compressed = updates[1][1]["attachments"][0]
+    assert compressed["display_status"] == "ready"
+    assert url_key(compressed["display_url"]) == f"display/{room.id}/{video.id}.mp4"
+    assert updates[1] == (room.id, client.get(f"/api/rooms/{room.id}/messages/").json()[-1])
+
+
+@pytest.mark.django_db
+def test_results_ignore_changes_out_of_rules(
+    alice, room, aws, internal_token, updates, django_capture_on_commit_callbacks
+):
+    message = Message.objects.create(room=room, sender=alice, body="")
+    ready = make_attachment(message, status=AttachmentStatus.READY)
+    uploading = make_attachment(message)
+    processing = make_attachment(
+        message, kind="video", content_type="video/mp4", status=AttachmentStatus.PROCESSING
+    )
+    display_failed = make_attachment(
+        message,
+        kind="video",
+        content_type="video/mp4",
+        status=AttachmentStatus.READY,
+        display_status=AttachmentDisplayStatus.FAILED,
+    )
+    infected = make_attachment(message, status=AttachmentStatus.INFECTED)
+    other_message = Message.objects.create(room=room, sender=alice, body="")
+    elsewhere = make_attachment(other_message, status=AttachmentStatus.PROCESSING)
+
+    with django_capture_on_commit_callbacks(execute=True) as callbacks:
+        first = post_results(
+            message,
+            [
+                result(ready, status="failed"),
+                result(uploading, status="ready"),
+                result(processing, display_status="ready"),
+            ],
+        )
+        second = post_results(
+            message,
+            [
+                result(display_failed, display_status="ready"),
+                result(infected, status="ready", display_status="ready"),
+                result(elsewhere, status="ready"),
+            ],
+        )
+
+    assert first.status_code == second.status_code == 204
+    assert callbacks == []
+    assert updates == []
+    assert statuses(ready, uploading, processing, display_failed, infected, elsewhere) == [
+        "ready",
+        "uploading",
+        "processing",
+        "ready",
+        "infected",
+        "processing",
+    ]
+    assert display_statuses(ready, processing, display_failed, infected) == [
+        "none",
+        "none",
+        "failed",
+        "none",
+    ]
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize(
+    "results",
+    [
+        pytest.param([], id="結果がない"),
+        pytest.param([{"id": "not-a-uuid", "status": "ready"}], id="idがUUIDでない"),
+        pytest.param([{"status": "ready"}], id="idがない"),
+    ],
+)
+def test_results_reject_invalid_body(alice, room, internal_token, results):
+    message = Message.objects.create(room=room, sender=alice, body="")
+
+    assert post_results(message, results).status_code == 400
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize(
+    "fields",
+    [
+        pytest.param({}, id="statusもdisplay_statusもない"),
+        pytest.param({"status": "processing"}, id="statusがprocessing"),
+        pytest.param({"display_status": "none"}, id="display_statusがnone"),
+    ],
+)
+def test_results_reject_invalid_values(alice, room, internal_token, updates, fields):
+    message = Message.objects.create(room=room, sender=alice, body="")
+    attachment = make_attachment(message, status=AttachmentStatus.PROCESSING)
+
+    response = post_results(message, [result(attachment, **fields)])
+
+    assert response.status_code == 400
+    assert statuses(attachment) == ["processing"]
+    assert updates == []
+
+
+@pytest.mark.django_db
+def test_results_for_missing_message_are_not_found(alice, room, internal_token, updates):
+    message = Message.objects.create(room=room, sender=alice, body="")
+    attachment = make_attachment(message, status=AttachmentStatus.PROCESSING)
+
+    response = post_results(
+        SimpleNamespace(id=message.id + 1), [result(attachment, status="ready")]
+    )
+
+    assert response.status_code == 404
+    assert statuses(attachment) == ["processing"]

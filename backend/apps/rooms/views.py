@@ -1,22 +1,26 @@
+import hmac
 from functools import partial
 
+from django.conf import settings
 from django.db import transaction
 from django.shortcuts import get_object_or_404
 from django.utils.functional import cached_property
 from drf_spectacular.utils import OpenApiResponse, extend_schema
 from rest_framework import generics, status
-from rest_framework.exceptions import PermissionDenied, ValidationError
+from rest_framework.exceptions import NotFound, PermissionDenied, ValidationError
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.request import Request
 from rest_framework.response import Response
+from rest_framework.views import APIView
 
 from apps.accounts.permissions import HasChosenUsername
 from apps.accounts.serializers import DetailSerializer
 from apps.rooms import attachments
 from apps.rooms.models import Membership, Message, Room
-from apps.rooms.realtime import broadcast_message
+from apps.rooms.realtime import broadcast_message, broadcast_message_updated
 from apps.rooms.serializers import (
     AttachmentCompleteSerializer,
+    AttachmentResultsSerializer,
     CreatedMessageSerializer,
     MemberSerializer,
     MessageCreateSerializer,
@@ -29,6 +33,18 @@ LATEST_MESSAGE_COUNT = 50
 
 def member_rooms(user):
     return Room.objects.filter(memberships__user=user).select_related("created_by")
+
+
+def _message_with_attachments(message_id: int) -> Message:
+    return (
+        Message.objects.select_related("sender").prefetch_related("attachments").get(pk=message_id)
+    )
+
+
+def _broadcast_updated_message(message_id: int) -> None:
+    """呼んだ時点の DB のメッセージを、message.updated として配る。コミットの後に呼ぶ。"""
+    message = _message_with_attachments(message_id)
+    broadcast_message_updated(message.room_id, MessageSerializer(message).data)
 
 
 class RoomListCreateView(generics.ListCreateAPIView):
@@ -153,16 +169,49 @@ class AttachmentCompleteView(generics.GenericAPIView):
             )
             if message.sender_id != request.user.id:
                 raise PermissionDenied("メッセージを送った本人だけが呼べます。")
-            processing = attachments.complete_uploads(
+            changed, processing = attachments.complete_uploads(
                 message,
                 uploaded=set(serializer.validated_data["uploaded"]),
                 failed=set(serializer.validated_data["failed"]),
             )
             if processing:
                 transaction.on_commit(partial(attachments.start_processing, message, processing))
-        message = (
-            Message.objects.select_related("sender")
-            .prefetch_related("attachments")
-            .get(pk=message.pk)
-        )
+            # 実行を始められずに failed にした添付も配るよう、実行を始めた後に配る
+            if changed:
+                transaction.on_commit(partial(_broadcast_updated_message, message.id))
+        message = _message_with_attachments(message.pk)
         return Response(MessageSerializer(message, context=self.get_serializer_context()).data)
+
+
+def _check_internal_token(request: Request) -> None:
+    expected = settings.INTERNAL_API_TOKEN
+    if not expected:
+        raise NotFound
+    given = request.headers.get("X-Internal-Token", "")
+    if not hmac.compare_digest(given.encode(), expected.encode()):
+        raise PermissionDenied("X-Internal-Token が違います。")
+
+
+class AttachmentResultsView(APIView):
+    """添付の処理の結果を受ける内部の API。
+
+    ヘッダー X-Internal-Token を settings.INTERNAL_API_TOKEN と比べる。設定がなければ 404。
+    セッションと CSRF は使わない。添付が変わったときだけ、コミットの後に message.updated を配る。
+    """
+
+    authentication_classes = ()
+    permission_classes = ()
+
+    @extend_schema(exclude=True)
+    def post(self, request: Request) -> Response:
+        _check_internal_token(request)
+        serializer = AttachmentResultsSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        with transaction.atomic():
+            # 同じメッセージの結果が同時に来ても、1つずつ反映して配る
+            message = get_object_or_404(
+                Message.objects.select_for_update(), pk=serializer.validated_data["message_id"]
+            )
+            if attachments.apply_results(message, serializer.validated_data["results"]):
+                transaction.on_commit(partial(_broadcast_updated_message, message.id))
+        return Response(status=status.HTTP_204_NO_CONTENT)

@@ -24,7 +24,13 @@ from botocore.exceptions import BotoCoreError, ClientError
 from django.conf import settings
 from django.utils import timezone
 
-from apps.rooms.models import Attachment, AttachmentKind, AttachmentStatus, Message
+from apps.rooms.models import (
+    Attachment,
+    AttachmentDisplayStatus,
+    AttachmentKind,
+    AttachmentStatus,
+    Message,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -54,6 +60,10 @@ RETENTION_PERIOD = timedelta(days=90)
 
 # この時間を過ぎても uploading の添付は、完了の API が呼ばれなかった（送信が途中で止まった）とみなす
 UPLOAD_TIMEOUT = timedelta(hours=1)
+
+# この時間を過ぎても processing の添付は、処理の結果が届かなかったとみなす。
+# API を止める夜間に処理が終わると、結果を送る Lambda が API に届かずに失敗する
+PROCESSING_TIMEOUT = timedelta(hours=1)
 
 EXPIRED_STATUS = "expired"
 
@@ -100,11 +110,13 @@ def display_key(attachment: Attachment) -> str:
 
 
 def public_status(attachment: Attachment, now: datetime | None = None) -> str:
-    """API が返す状態。DB の status に、保存期間と送信の途中で止まった場合を反映する。"""
+    """API が返す状態。DB の status に、保存期間と、送信か処理が途中で止まった場合を反映する。"""
     age = (now or timezone.now()) - attachment.created_at
     if age > RETENTION_PERIOD:
         return EXPIRED_STATUS
     if attachment.status == AttachmentStatus.UPLOADING and age > UPLOAD_TIMEOUT:
+        return AttachmentStatus.FAILED
+    if attachment.status == AttachmentStatus.PROCESSING and age > PROCESSING_TIMEOUT:
         return AttachmentStatus.FAILED
     return attachment.status
 
@@ -170,10 +182,11 @@ def _uploaded_object_matches(attachment: Attachment) -> bool:
     return True
 
 
-def complete_uploads(message: Message, uploaded: set, failed: set) -> list[Attachment]:
+def complete_uploads(message: Message, uploaded: set, failed: set) -> tuple[bool, list[Attachment]]:
     """uploading の添付を、アップロードの成否から processing か failed にする。
 
     uploading でない添付と、送信の途中で止まったとみなす添付は変えない。
+    返す値は、この呼び出しで変わった添付があったかと、処理を始める添付。
     Step Functions の実行はメッセージごとに1回なので、この呼び出しで変わった添付があり、
     uploading の添付が残っていないときだけ、メッセージの processing の添付をすべて返す。
     それ以外は空を返す。
@@ -199,8 +212,8 @@ def complete_uploads(message: Message, uploaded: set, failed: set) -> list[Attac
         attachment.save(update_fields=["status"])
         changed = True
     if not changed or any(a.status == AttachmentStatus.UPLOADING for a in pending):
-        return []
-    return list(message.attachments.filter(status=AttachmentStatus.PROCESSING))
+        return changed, []
+    return changed, list(message.attachments.filter(status=AttachmentStatus.PROCESSING))
 
 
 def start_processing(message: Message, attachments: list[Attachment]) -> None:
@@ -227,3 +240,47 @@ def start_processing(message: Message, attachments: list[Attachment]) -> None:
             id__in=[attachment.id for attachment in attachments],
             status=AttachmentStatus.PROCESSING,
         ).update(status=AttachmentStatus.FAILED)
+
+
+def apply_results(message: Message, results: list[dict[str, Any]]) -> bool:
+    """処理の結果を添付に反映し、変わった添付があったかを返す。
+
+    status は processing から ready、infected、failed にだけ、display_status は
+    status が ready の添付の none から ready か failed にだけ変える。
+    それ以外の変化と、すでに同じ値のものは何もしない。結果を送る Lambda の再試行で
+    同じ結果が2回届くことと、動画の2つの結果の順番が入れ替わることがある。
+    メッセージにない添付の結果は、ログに残して捨てる。
+    """
+    by_id = {
+        attachment.id: attachment
+        for attachment in message.attachments.select_for_update().filter(
+            id__in=[result["id"] for result in results]
+        )
+    }
+    changed = False
+    for result in results:
+        attachment = by_id.get(result["id"])
+        if attachment is None:
+            logger.warning(
+                "メッセージにない添付の結果を受けました: message_id=%s id=%s",
+                message.id,
+                result["id"],
+            )
+            continue
+        fields = []
+        new_status = result.get("status")
+        if new_status is not None and attachment.status == AttachmentStatus.PROCESSING:
+            attachment.status = new_status
+            fields.append("status")
+        new_display_status = result.get("display_status")
+        if (
+            new_display_status is not None
+            and attachment.status == AttachmentStatus.READY
+            and attachment.display_status == AttachmentDisplayStatus.NONE
+        ):
+            attachment.display_status = new_display_status
+            fields.append("display_status")
+        if fields:
+            attachment.save(update_fields=fields)
+            changed = True
+    return changed
