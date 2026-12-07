@@ -61,8 +61,9 @@ RETENTION_PERIOD = timedelta(days=90)
 # この時間を過ぎても uploading の添付は、完了の API が呼ばれなかった（送信が途中で止まった）とみなす
 UPLOAD_TIMEOUT = timedelta(hours=1)
 
-# この時間を過ぎても processing の添付は、処理の結果が届かなかったとみなす。
-# API を止める夜間に処理が終わると、結果を送る Lambda が API に届かずに失敗する
+# processing になってからこの時間を過ぎても processing の添付は、処理の結果が届かなかったとみなす。
+# API を止める夜間に処理が終わると、結果を送る Lambda が API に届かずに失敗する。
+# processing になった時刻は持たないので、送信から UPLOAD_TIMEOUT と合わせた長さで判定する
 PROCESSING_TIMEOUT = timedelta(hours=1)
 
 EXPIRED_STATUS = "expired"
@@ -116,7 +117,10 @@ def public_status(attachment: Attachment, now: datetime | None = None) -> str:
         return EXPIRED_STATUS
     if attachment.status == AttachmentStatus.UPLOADING and age > UPLOAD_TIMEOUT:
         return AttachmentStatus.FAILED
-    if attachment.status == AttachmentStatus.PROCESSING and age > PROCESSING_TIMEOUT:
+    if (
+        attachment.status == AttachmentStatus.PROCESSING
+        and age > UPLOAD_TIMEOUT + PROCESSING_TIMEOUT
+    ):
         return AttachmentStatus.FAILED
     return attachment.status
 

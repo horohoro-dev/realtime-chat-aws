@@ -558,12 +558,15 @@ def test_me_reports_attachments_enabled_with_settings(client, alice, aws):
 
 
 @pytest.mark.django_db
-def test_list_returns_processing_older_than_an_hour_as_failed(client, alice, room, aws):
+def test_list_returns_processing_past_upload_and_processing_timeouts_as_failed(
+    client, alice, room, aws
+):
+    # 送信から1時間かけてアップロードし、processing になってから1時間を過ぎた添付だけを failed にする
     message = Message.objects.create(room=room, sender=alice, body="")
     stale = make_attachment(message, status=AttachmentStatus.PROCESSING)
-    set_created_at(stale, timedelta(hours=1, minutes=1))
+    set_created_at(stale, timedelta(hours=2, minutes=1))
     processing = make_attachment(message, status=AttachmentStatus.PROCESSING)
-    set_created_at(processing, timedelta(minutes=59))
+    set_created_at(processing, timedelta(hours=1, minutes=59))
     client.force_login(alice)
 
     response = client.get(f"/api/rooms/{room.id}/messages/")
