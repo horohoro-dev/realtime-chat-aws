@@ -128,7 +128,7 @@ S3 のキー：
 
 - 本文：`{"uploaded": ["<uuid>", …], "failed": ["<uuid>", …]}`。画面が、S3 へのアップロードの成否を添付ごとに送る。
 - 送った本人だけ。添付が `uploading` でなければ、その添付は何もしない（2回呼ばれても同じ結果になる）。
-- `uploaded` の添付は、S3 の `HeadObject` で、オブジェクトがあり、大きさと Content-Type が送信のときと同じかを確かめる。合えば `processing`、合わなければ `failed`。`failed` の添付は `failed` にする。
+- `uploaded` の添付は、S3 の `ListObjectsV2` で、オブジェクトがあり、大きさが送信のときと同じかを確かめる（バケットのポリシーが、検査の前の `GetObject` と `HeadObject` を拒むため。Content-Type は署名付き POST の条件で同じに限る）。合えば `processing`、合わなければ `failed`。`failed` の添付は `failed` にする。
 - `processing` が1つでもあれば、コミットの後に Step Functions の実行を始める。実行の名前はメッセージの id にし、同じメッセージで2回始めることを防ぐ。始められなかったときは、それらを `failed` にしてログに残す。
 - 結果を WebSocket の `message.updated` で配る。
 

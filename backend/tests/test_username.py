@@ -34,7 +34,11 @@ def alice_room(client, django_user_model):
 def test_me_returns_null_username_until_chosen(client, newcomer):
     client.force_login(newcomer)
 
-    assert client.get("/api/me/").json() == {"id": newcomer.id, "username": None}
+    assert client.get("/api/me/").json() == {
+        "id": newcomer.id,
+        "username": None,
+        "attachments_enabled": False,
+    }
 
 
 def test_choose_username(client, newcomer):
@@ -43,7 +47,7 @@ def test_choose_username(client, newcomer):
     response = choose(client, "bob")
 
     assert response.status_code == 200
-    assert response.json() == {"id": newcomer.id, "username": "bob"}
+    assert response.json() == {"id": newcomer.id, "username": "bob", "attachments_enabled": False}
     newcomer.refresh_from_db()
     assert newcomer.username == "bob"
     assert newcomer.username_chosen is True

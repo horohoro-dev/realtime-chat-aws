@@ -216,10 +216,170 @@ paths:
           content:
             application/json:
               schema:
+                $ref: '#/components/schemas/CreatedMessage'
+          description: ''
+  /api/rooms/{room_id}/messages/{message_id}/attachments/complete/:
+    post:
+      operationId: rooms_messages_attachments_complete_create
+      description: |-
+        送った本人が、S3 へのアップロードの成否を知らせる。
+
+        uploading の添付だけを processing か failed にするので、何回呼ばれても同じ結果になる。
+      parameters:
+      - in: path
+        name: message_id
+        schema:
+          type: integer
+        required: true
+      - in: path
+        name: room_id
+        schema:
+          type: integer
+        required: true
+      tags:
+      - rooms
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AttachmentCompleteRequest'
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
                 $ref: '#/components/schemas/Message'
           description: ''
+        '400':
+          description: 本文が不正か、この環境では添付ファイルを使えない
+        '403':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Detail'
+          description: 送った本人でない
+        '404':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Detail'
+          description: ルームのメンバーでないか、メッセージがない
 components:
   schemas:
+    Attachment:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+          readOnly: true
+        kind:
+          allOf:
+          - $ref: '#/components/schemas/KindEnum'
+          readOnly: true
+        filename:
+          type: string
+          readOnly: true
+        size:
+          type: integer
+          readOnly: true
+        status:
+          allOf:
+          - $ref: '#/components/schemas/StatusEnum'
+          readOnly: true
+        display_status:
+          allOf:
+          - $ref: '#/components/schemas/DisplayStatusEnum'
+          readOnly: true
+        thumbnail_url:
+          type: string
+          nullable: true
+          readOnly: true
+        display_url:
+          type: string
+          nullable: true
+          description: ready の画像と動画だけ。表示用のファイルがまだないか作れなかったときは、元のファイル。
+          readOnly: true
+        file_url:
+          type: string
+          nullable: true
+          description: 元のファイルを、ブラウザで開かずに保存させる URL。
+          readOnly: true
+      required:
+      - display_status
+      - display_url
+      - file_url
+      - filename
+      - id
+      - kind
+      - size
+      - status
+      - thumbnail_url
+    AttachmentCompleteRequest:
+      type: object
+      description: S3 へのアップロードの成否。添付の id を並べる。
+      properties:
+        uploaded:
+          type: array
+          items:
+            type: string
+            format: uuid
+          maxItems: 4
+        failed:
+          type: array
+          items:
+            type: string
+            format: uuid
+          maxItems: 4
+    ContentTypeEnum:
+      enum:
+      - image/jpeg
+      - image/png
+      - image/gif
+      - image/webp
+      - video/mp4
+      - video/quicktime
+      - application/pdf
+      type: string
+      description: |-
+        * `image/jpeg` - image/jpeg
+        * `image/png` - image/png
+        * `image/gif` - image/gif
+        * `image/webp` - image/webp
+        * `video/mp4` - video/mp4
+        * `video/quicktime` - video/quicktime
+        * `application/pdf` - application/pdf
+    CreatedMessage:
+      type: object
+      description: 送った本人に返すメッセージ。添付ごとに、S3 へのアップロードの署名付き POST を付ける。
+      properties:
+        id:
+          type: integer
+          readOnly: true
+        sender:
+          allOf:
+          - $ref: '#/components/schemas/User'
+          readOnly: true
+        body:
+          type: string
+          maxLength: 2000
+        attachments:
+          type: array
+          items:
+            $ref: '#/components/schemas/UploadingAttachment'
+          readOnly: true
+        created_at:
+          type: string
+          format: date-time
+          readOnly: true
+      required:
+      - attachments
+      - body
+      - created_at
+      - id
+      - sender
     Detail:
       type: object
       properties:
@@ -228,6 +388,26 @@ components:
           readOnly: true
       required:
       - detail
+    DisplayStatusEnum:
+      enum:
+      - none
+      - ready
+      - failed
+      type: string
+      description: |-
+        * `none` - なし
+        * `ready` - 完了
+        * `failed` - 失敗
+    KindEnum:
+      enum:
+      - image
+      - video
+      - pdf
+      type: string
+      description: |-
+        * `image` - 画像
+        * `video` - 動画
+        * `pdf` - PDF
     Logout:
       type: object
       properties:
@@ -246,7 +426,11 @@ components:
           type: string
           nullable: true
           readOnly: true
+        attachments_enabled:
+          type: boolean
+          readOnly: true
       required:
+      - attachments_enabled
       - id
       - username
     Member:
@@ -285,11 +469,17 @@ components:
         body:
           type: string
           maxLength: 2000
+        attachments:
+          type: array
+          items:
+            $ref: '#/components/schemas/Attachment'
+          readOnly: true
         created_at:
           type: string
           format: date-time
           readOnly: true
       required:
+      - attachments
       - body
       - created_at
       - id
@@ -299,10 +489,30 @@ components:
       properties:
         body:
           type: string
-          minLength: 1
           maxLength: 2000
+        attachments:
+          type: array
+          items:
+            $ref: '#/components/schemas/NewAttachmentRequest'
       required:
       - body
+    NewAttachmentRequest:
+      type: object
+      properties:
+        filename:
+          type: string
+          minLength: 1
+          maxLength: 255
+        content_type:
+          $ref: '#/components/schemas/ContentTypeEnum'
+        size:
+          type: integer
+          minimum: 1
+          description: バイト数
+      required:
+      - content_type
+      - filename
+      - size
     Room:
       type: object
       properties:
@@ -334,6 +544,87 @@ components:
           maxLength: 50
       required:
       - name
+    StatusEnum:
+      enum:
+      - uploading
+      - processing
+      - ready
+      - infected
+      - failed
+      - expired
+      type: string
+      description: |-
+        * `uploading` - アップロード中
+        * `processing` - 処理中
+        * `ready` - 完了
+        * `infected` - 危険
+        * `failed` - 失敗
+        * `expired` - 保存期間を過ぎた
+    UploadingAttachment:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+          readOnly: true
+        kind:
+          allOf:
+          - $ref: '#/components/schemas/KindEnum'
+          readOnly: true
+        filename:
+          type: string
+          readOnly: true
+        size:
+          type: integer
+          readOnly: true
+        status:
+          allOf:
+          - $ref: '#/components/schemas/StatusEnum'
+          readOnly: true
+        display_status:
+          allOf:
+          - $ref: '#/components/schemas/DisplayStatusEnum'
+          readOnly: true
+        thumbnail_url:
+          type: string
+          nullable: true
+          readOnly: true
+        display_url:
+          type: string
+          nullable: true
+          description: ready の画像と動画だけ。表示用のファイルがまだないか作れなかったときは、元のファイル。
+          readOnly: true
+        file_url:
+          type: string
+          nullable: true
+          description: 元のファイルを、ブラウザで開かずに保存させる URL。
+          readOnly: true
+        upload:
+          type: object
+          description: S3 への署名付き POST。fields をフォームの項目にし、最後に file を足して url に送る
+          properties:
+            url:
+              type: string
+              format: uri
+            fields:
+              type: object
+              additionalProperties:
+                type: string
+          required:
+          - url
+          - fields
+          readOnly: true
+      required:
+      - display_status
+      - display_url
+      - file_url
+      - filename
+      - id
+      - kind
+      - size
+      - status
+      - thumbnail_url
+      - upload
     User:
       type: object
       properties:

@@ -15,4 +15,9 @@ urlpatterns = [
         views.MessageListCreateView.as_view(),
         name="message-list",
     ),
+    path(
+        "rooms/<int:room_id>/messages/<int:message_id>/attachments/complete/",
+        views.AttachmentCompleteView.as_view(),
+        name="attachment-complete",
+    ),
 ]
