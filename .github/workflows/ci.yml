@@ -300,7 +300,8 @@ jobs:
         if: matrix.function == 'compress-video'
         run: |
           docker run --rm "$IMAGE" python -c "import main"
-          docker run --rm "$IMAGE" ffmpeg -hide_banner -L | grep 'GNU Lesser General Public License'
+          # LGPL-2.1 のビルドの -L は、ライセンスの名前を行の途中で折り返す
+          docker run --rm "$IMAGE" ffmpeg -hide_banner -L | tr '\n' ' ' | grep 'GNU Lesser General Public License'
           docker run --rm "$IMAGE" ffmpeg -hide_banner -encoders | grep -E '^ V\S* +libopenh264 '
       - name: イメージの ffmpeg が LGPL のビルドで、HTTPS を読めることを確かめる
         if: matrix.function == 'thumbnail-video'
