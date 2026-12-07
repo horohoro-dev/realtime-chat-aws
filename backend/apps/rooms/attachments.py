@@ -60,8 +60,7 @@ EXPIRED_STATUS = "expired"
 _DISPLAY_EXTENSIONS = {AttachmentKind.IMAGE: "webp", AttachmentKind.VIDEO: "mp4"}
 
 # 署名付きの URL を SigV4 で、リージョンのエンドポイント
-# （<バケット>.s3.<リージョン>.amazonaws.com）に作る。
-# グローバルのエンドポイントへのブラウザからの POST は、リージョンによってはリダイレクトされる
+# （<バケット>.s3.<リージョン>.amazonaws.com）に作る。ブラウザは、この URL に直接 POST する
 _CLIENT_CONFIG = Config(signature_version="s3v4", s3={"addressing_style": "virtual"})
 
 
@@ -166,13 +165,17 @@ def complete_uploads(message: Message, uploaded: set, failed: set) -> list[Attac
     """uploading の添付を、アップロードの成否から processing か failed にする。
 
     uploading でない添付と、送信の途中で止まったとみなす添付は変えない。
-    processing にした添付を返す。
+    Step Functions の実行はメッセージごとに1回なので、この呼び出しで変わった添付があり、
+    uploading の添付が残っていないときだけ、メッセージの processing の添付をすべて返す。
+    それ以外は空を返す。
     """
-    pending = message.attachments.select_for_update().filter(
-        status=AttachmentStatus.UPLOADING,
-        created_at__gt=timezone.now() - UPLOAD_TIMEOUT,
+    pending = list(
+        message.attachments.select_for_update().filter(
+            status=AttachmentStatus.UPLOADING,
+            created_at__gt=timezone.now() - UPLOAD_TIMEOUT,
+        )
     )
-    processing = []
+    changed = False
     for attachment in pending:
         if attachment.id in failed:
             attachment.status = AttachmentStatus.FAILED
@@ -185,9 +188,10 @@ def complete_uploads(message: Message, uploaded: set, failed: set) -> list[Attac
         else:
             continue
         attachment.save(update_fields=["status"])
-        if attachment.status == AttachmentStatus.PROCESSING:
-            processing.append(attachment)
-    return processing
+        changed = True
+    if not changed or any(a.status == AttachmentStatus.UPLOADING for a in pending):
+        return []
+    return list(message.attachments.filter(status=AttachmentStatus.PROCESSING))
 
 
 def start_processing(message: Message, attachments: list[Attachment]) -> None:

@@ -260,6 +260,12 @@ paths:
               schema:
                 $ref: '#/components/schemas/Detail'
           description: 送った本人でない
+        '404':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Detail'
+          description: ルームのメンバーでないか、メッセージがない
 components:
   schemas:
     Attachment:

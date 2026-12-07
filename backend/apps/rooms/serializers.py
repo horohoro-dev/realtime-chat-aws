@@ -175,7 +175,7 @@ class NewAttachmentSerializer(serializers.Serializer):
         return attrs
 
 
-# OpenAPI の部品の名前を MessageRequest にする。画面はこの名前で送信の型を使う
+# OpenAPI の部品の名前を MessageRequest にする
 @extend_schema_serializer(component_name="Message")
 class MessageCreateSerializer(serializers.ModelSerializer):
     attachments = NewAttachmentSerializer(

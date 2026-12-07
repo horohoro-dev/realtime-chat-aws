@@ -135,6 +135,9 @@ class AttachmentCompleteView(generics.GenericAPIView):
             200: MessageSerializer,
             400: OpenApiResponse(description="本文が不正か、この環境では添付ファイルを使えない"),
             403: OpenApiResponse(response=DetailSerializer, description="送った本人でない"),
+            404: OpenApiResponse(
+                response=DetailSerializer, description="ルームのメンバーでないか、メッセージがない"
+            ),
         },
     )
     def post(self, request: Request, room_id: int, message_id: int) -> Response:

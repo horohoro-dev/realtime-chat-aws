@@ -306,6 +306,48 @@ def test_complete_checks_uploads_and_starts_execution_once(
 
 
 @pytest.mark.django_db
+def test_complete_split_across_calls_starts_one_execution_with_all_attachments(
+    client, alice, room, aws, django_capture_on_commit_callbacks
+):
+    message = Message.objects.create(room=room, sender=alice, body="")
+    first = make_attachment(message)
+    second = make_attachment(message)
+    aws.s3.add_response("head_object", {"ContentLength": 1234, "ContentType": "image/png"})
+    client.force_login(alice)
+
+    with django_capture_on_commit_callbacks(execute=True) as callbacks:
+        response = complete(client, message, uploaded=[first.id])
+
+    assert response.status_code == 200
+    assert callbacks == []
+    assert statuses(first, second) == ["processing", "uploading"]
+
+    aws.s3.add_response("head_object", {"ContentLength": 1234, "ContentType": "image/png"})
+    execution_input = {
+        "message_id": message.id,
+        "attachments": [
+            {"id": str(a.id), "kind": "image", "key": original(room, a)} for a in (first, second)
+        ],
+    }
+    aws.sfn.add_response(
+        "start_execution",
+        {"executionArn": f"{STATE_MACHINE_ARN}:{message.id}", "startDate": datetime.now(UTC)},
+        {
+            "stateMachineArn": STATE_MACHINE_ARN,
+            "name": str(message.id),
+            "input": json.dumps(execution_input),
+        },
+    )
+
+    with django_capture_on_commit_callbacks(execute=True) as callbacks:
+        response = complete(client, message, uploaded=[second.id])
+
+    assert response.status_code == 200
+    assert len(callbacks) == 1
+    assert statuses(first, second) == ["processing", "processing"]
+
+
+@pytest.mark.django_db
 def test_complete_without_uploaded_attachments_does_not_start_execution(
     client, alice, room, aws, django_capture_on_commit_callbacks
 ):
