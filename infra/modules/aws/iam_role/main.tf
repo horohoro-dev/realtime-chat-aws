@@ -4,13 +4,22 @@
 locals {
   hcp_sub_prefix = "organization:${var.hcp_organization}:project:${var.hcp_project}:workspace:${var.hcp_workspace}"
 
-  # var.ecs、var.github_deploy、var.github_image_source、var.scheduler が null のときは、それぞれのロールを作らない
+  # var.ecs、var.github_deploy、var.github_image_source、var.scheduler、var.malware_protection が null のときは、それぞれのロールを作らない
   ecs_enabled                 = var.ecs != null
   scheduler_enabled           = var.scheduler != null
   github_deploy_enabled       = var.github_deploy != null
   github_image_source_enabled = var.github_image_source != null
   github_oidc_enabled         = local.github_deploy_enabled || local.github_image_source_enabled
+  malware_protection_enabled  = var.malware_protection != null
   github_deploy_arn_prefix    = "arn:aws:%s:${data.aws_region.current.region}:${data.aws_caller_identity.current.account_id}"
+
+  malware_protection_rule_arn              = "arn:aws:events:${data.aws_region.current.region}:${data.aws_caller_identity.current.account_id}:rule/DO-NOT-DELETE-AmazonGuardDutyMalwareProtectionS3*"
+  malware_protection_validation_object_arn = local.malware_protection_enabled ? "${var.malware_protection.bucket_arn}/malware-protection-resource-validation-object" : null
+  # 検査とタグ付けは、検査する接頭辞の下のオブジェクトと、計画を作るときに GuardDuty が書き込む検証用のオブジェクトだけに許す
+  malware_protection_object_arns = local.malware_protection_enabled ? concat(
+    [for prefix in var.malware_protection.object_prefixes : "${var.malware_protection.bucket_arn}/${prefix}*"],
+    [local.malware_protection_validation_object_arn],
+  ) : []
 
   # GitHub の OIDC のトークンの sub は repo:<オーナー>@<オーナーの ID>/<リポジトリ>@<リポジトリの ID>:<文脈> の形。
   # 文脈は、ジョブに environment を付けると environment:<名前>、付けないと ref:refs/heads/<ブランチ> になる
@@ -778,6 +787,93 @@ resource "aws_iam_role_policy" "github_image_source" {
         Effect   = "Allow"
         Action   = "ssm:GetParameter"
         Resource = "${format(local.github_deploy_arn_prefix, "ssm")}:parameter${var.github_image_source.verified_image_tag_parameter_name}"
+      },
+    ]
+  })
+}
+
+/************************************************************
+GuardDuty の S3 のマルウェア検査が、オブジェクトを読んで検査の結果のタグを付けるためのIAMロール
+************************************************************/
+# 信頼ポリシーと権限は、AWS の資料（GuardDuty ユーザーガイドの「Create or update IAM role policy」）のひな形に合わせる。
+# バケットは SSE-S3 で暗号化するので、KMS の権限は要らない
+resource "aws_iam_role" "malware_protection" {
+  count       = local.malware_protection_enabled ? 1 : 0
+  name        = "rc-malware-protection-${var.env}"
+  description = "Allows GuardDuty Malware Protection for S3 to scan and tag objects."
+  assume_role_policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [
+      {
+        Action    = "sts:AssumeRole"
+        Effect    = "Allow"
+        Principal = { Service = "malware-protection-plan.guardduty.amazonaws.com" }
+      }
+    ]
+  })
+}
+
+# GuardDuty は、名前が DO-NOT-DELETE-AmazonGuardDutyMalwareProtectionS3 から始まる EventBridge の管理ルールを作り、
+# バケットの EventBridge への通知を有効にして、オブジェクトの作成を受け取る。
+# 計画を作るときに、バケットの直下に検証用のオブジェクトを書き込んで、権限を確かめる。
+# 管理ルールの名前の後半は GuardDuty が決め、検査するオブジェクトのキーは毎回変わるので、Resource にワイルドカードを使う
+#trivy:ignore:AWS-0057
+resource "aws_iam_role_policy" "malware_protection" {
+  count = local.malware_protection_enabled ? 1 : 0
+  name  = "scan-and-tag-objects"
+  role  = aws_iam_role.malware_protection[0].id
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [
+      {
+        Sid      = "AllowManagedRuleToSendS3EventsToGuardDuty"
+        Effect   = "Allow"
+        Action   = ["events:PutRule", "events:DeleteRule", "events:PutTargets", "events:RemoveTargets"]
+        Resource = local.malware_protection_rule_arn
+        Condition = {
+          StringLike = { "events:ManagedBy" = "malware-protection-plan.guardduty.amazonaws.com" }
+        }
+      },
+      {
+        Sid      = "AllowGuardDutyToMonitorEventBridgeManagedRule"
+        Effect   = "Allow"
+        Action   = ["events:DescribeRule", "events:ListTargetsByRule"]
+        Resource = local.malware_protection_rule_arn
+      },
+      {
+        Sid    = "AllowPostScanTag"
+        Effect = "Allow"
+        Action = [
+          "s3:PutObjectTagging",
+          "s3:GetObjectTagging",
+          "s3:PutObjectVersionTagging",
+          "s3:GetObjectVersionTagging",
+        ]
+        Resource = local.malware_protection_object_arns
+      },
+      {
+        Sid      = "AllowEnableS3EventBridgeEvents"
+        Effect   = "Allow"
+        Action   = ["s3:PutBucketNotification", "s3:GetBucketNotification"]
+        Resource = var.malware_protection.bucket_arn
+      },
+      {
+        Sid      = "AllowPutValidationObject"
+        Effect   = "Allow"
+        Action   = "s3:PutObject"
+        Resource = local.malware_protection_validation_object_arn
+      },
+      {
+        Sid      = "AllowCheckBucketOwnership"
+        Effect   = "Allow"
+        Action   = "s3:ListBucket"
+        Resource = var.malware_protection.bucket_arn
+      },
+      {
+        Sid      = "AllowMalwareScan"
+        Effect   = "Allow"
+        Action   = ["s3:GetObject", "s3:GetObjectVersion"]
+        Resource = local.malware_protection_object_arns
       },
     ]
   })

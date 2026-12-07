@@ -51,6 +51,10 @@ module "iam_role" {
     ecr_repository_arn                = module.ecr.arn_backend
     verified_image_tag_parameter_name = local.verified_image_tag_parameter_name_backend
   }
+  malware_protection = {
+    bucket_arn      = module.s3.arn_attachments
+    object_prefixes = local.attachments.scan_prefixes
+  }
   scheduler = {
     ecs_service_arns  = ["${replace(module.ecs.cluster_arn, ":cluster/", ":service/")}/${local.ecs.service_name_api}"]
     rds_instance_arns = [module.rds.arn]
@@ -82,6 +86,14 @@ module "route_table" {
     "1a" = module.ec2.primary_network_interface_id_nat_1a
     "1c" = module.ec2.primary_network_interface_id_nat_1a
   }
+}
+
+# プライベートサブネットから S3 への通信を、NAT インスタンスを通さずにゲートウェイエンドポイントに通す
+module "vpc_endpoint" {
+  source             = "../modules/aws/vpc_endpoint"
+  env                = local.env
+  vpc_id             = module.vpc.realtime_chat_id
+  s3_route_table_ids = values(module.route_table.ids_private)
 }
 
 module "route53" {
@@ -203,6 +215,10 @@ module "s3" {
   source                               = "../modules/aws/s3"
   env                                  = local.env
   frontend_cloudfront_distribution_arn = module.cloudfront.distribution_arn
+  attachments = {
+    allowed_origins = ["https://${local.app_host}"]
+    expiration_days = local.attachments.expiration_days
+  }
 }
 
 # 画面（S3）と /api/*、/ws/*（ALB）を、app_host の1つのドメインで配信する
@@ -217,6 +233,19 @@ module "cloudfront" {
   vpc_id                               = module.vpc.realtime_chat_id
   web_acl_arn                          = module.wafv2.web_acl_arn
   websocket_enabled                    = true
+}
+
+# 添付ファイルの元のファイルだけを検査する。サムネイルと表示用のファイルは検査しない
+module "guardduty" {
+  source   = "../modules/aws/guardduty"
+  env      = local.env
+  role_arn = module.iam_role.role_arn_malware_protection
+  s3_buckets = {
+    attachments = {
+      bucket_name     = module.s3.bucket_attachments
+      object_prefixes = local.attachments.scan_prefixes
+    }
+  }
 }
 
 module "wafv2" {

@@ -61,6 +61,13 @@ locals {
     app_username = "rc_app"
   }
 
+  attachments = {
+    # 元のファイル、サムネイル、表示用のファイルを、作ってから消すまでの日数
+    expiration_days = 90
+    # GuardDuty がマルウェアを検査するキーの接頭辞。元のファイルを置く場所
+    scan_prefixes = ["attachments/"]
+  }
+
   # WebSocket の配信に使う ElastiCache Serverless の使用量の上限。
   # 配信はデータを残さないので、データの量は最小の課金の単位（100 MB）に収まる
   elasticache = {
