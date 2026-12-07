@@ -8,8 +8,9 @@ DISPLAY_MAX_SIDE = 2048
 THUMBNAIL_MAX_SIDE = 400
 WEBP_QUALITY = 80
 
-# 添付で受ける Content-Type（image/jpeg、png、gif、webp）に当たる、Pillow の形式の名前
-ACCEPTED_FORMATS = frozenset({"JPEG", "PNG", "GIF", "WEBP"})
+# 添付で受ける Content-Type（image/jpeg、png、gif、webp）に当たる、Pillow の形式の名前。
+# Pillow は、MPF（複数の画像）を持つ JPEG（スマートフォンの写真に多い）を MPO として開く
+ACCEPTED_FORMATS = frozenset({"JPEG", "MPO", "PNG", "GIF", "WEBP"})
 
 # Pillow は、壊れたファイルや読めない形式で、OSError 以外の例外も出す
 _PILLOW_READ_ERRORS = (OSError, ValueError, SyntaxError, Image.DecompressionBombError)
@@ -27,7 +28,7 @@ def convert(data: bytes) -> tuple[bytes, bytes]:
     """画像のバイト列から、表示用とサムネイルの WebP のバイト列を作る。
 
     EXIF の向きを画素に反映し、EXIF、XMP、ICC プロファイルなどのメタデータは持ち越さない。
-    GIF とアニメーションの WebP は1コマ目を使う。
+    GIF、アニメーションの WebP、MPO は1コマ目を使う。
     """
     image = _open_upright(data)
     return to_webp(image, DISPLAY_MAX_SIDE), to_webp(image, THUMBNAIL_MAX_SIDE)

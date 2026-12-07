@@ -114,6 +114,26 @@ def test_animated_gif_uses_first_frame():
     assert_close(open_webp(display).convert("RGB").getpixel((50, 50)), RED)
 
 
+def test_mpo_uses_first_image_and_drops_metadata():
+    exif = exif_with_location()
+    exif[ORIENTATION] = ORIENTATION_ROTATE_90_CW
+    images_in_file = [Image.new("RGB", (200, 100), color) for color in (RED, BLUE)]
+    output = io.BytesIO()
+    images_in_file[0].save(
+        output, format="MPO", save_all=True, append_images=images_in_file[1:], exif=exif
+    )
+    source = output.getvalue()
+    assert Image.open(io.BytesIO(source)).format == "MPO"
+
+    display, thumbnail = images.convert(source)
+
+    result = open_webp(display)
+    assert result.size == (100, 200)
+    assert_close(result.convert("RGB").getpixel((50, 100)), RED)
+    assert_no_metadata(result)
+    assert_no_metadata(open_webp(thumbnail))
+
+
 def test_transparency_is_kept():
     source = encode(Image.new("RGBA", (100, 100), (255, 0, 0, 0)), "PNG")
 

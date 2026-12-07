@@ -3,7 +3,10 @@
 入力：{"id": "<添付の id>", "kind": "video", "key": "attachments/<room_id>/<添付の id>"}
 出力：{"id": "<添付の id>", "status": "ready"}
 
-環境変数 ATTACHMENTS_BUCKET に添付を置く S3 のバケットの名前を、FFMPEG_PATH に ffmpeg のパスを渡す。
+環境変数
+- ATTACHMENTS_BUCKET：添付を置く S3 のバケットの名前
+- FFMPEG_PATH：ffmpeg のパス
+- FFMPEG_CA_FILE：ffmpeg が S3 の証明書を確かめる CA の束。既定は frames.DEFAULT_CA_FILE
 """
 
 import functools
@@ -35,7 +38,11 @@ def handler(event: dict[str, Any], _context: object) -> dict[str, str]:
         Params={"Bucket": bucket, "Key": event["key"]},
         ExpiresIn=PRESIGNED_URL_EXPIRES_SECONDS,
     )
-    frame = frames.extract_frame(url, os.environ["FFMPEG_PATH"])
+    frame = frames.extract_frame(
+        url,
+        os.environ["FFMPEG_PATH"],
+        os.environ.get("FFMPEG_CA_FILE", frames.DEFAULT_CA_FILE),
+    )
 
     s3.put_object(
         Bucket=bucket,

@@ -41,7 +41,7 @@ module "iam_role" {
     frontend_bucket_arn         = module.s3.arn_frontend
     cloudfront_distribution_arn = module.cloudfront.distribution_arn
     frontend_parameter_prefix   = module.parameter_store.frontend_prefix
-    # Step Functions から呼ぶ関数のイメージの push（.github/workflows/deploy-step-functions-stg.yml）
+
     step_functions_ecr_repository_arns = values(module.ecr.arns_step_functions)
   }
   # prd には、stg で DB への接続を確かめたイメージを、同じダイジェストのまま写して使う

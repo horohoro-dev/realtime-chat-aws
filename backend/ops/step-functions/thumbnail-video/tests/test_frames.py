@@ -148,3 +148,60 @@ def test_video_without_video_stream_is_rejected(ffmpeg, tmp_path):
 
     with pytest.raises(frames.UnreadableFileError):
         frames.extract_frame(str(audio), ffmpeg)
+
+
+def test_unreachable_url_raises_retryable_error(ffmpeg):
+    # 待ち受けていないポート
+    server = http.server.HTTPServer(("127.0.0.1", 0), http.server.BaseHTTPRequestHandler)
+    port = server.server_address[1]
+    server.server_close()
+
+    with pytest.raises(frames.FfmpegFailedError):
+        frames.extract_frame(f"http://127.0.0.1:{port}/a.mp4", ffmpeg)
+
+
+def test_server_error_raises_retryable_error(ffmpeg, http_url):
+    # tmp_path にないファイルなので、サーバーは 404 を返す
+    with pytest.raises(frames.FfmpegFailedError):
+        frames.extract_frame(f"{http_url}/missing.mp4", ffmpeg)
+
+
+@pytest.mark.parametrize(
+    ("source", "expected"),
+    [
+        (
+            "https://bucket.s3.amazonaws.com/a?X-Amz-Signature=x",
+            ["-tls_verify", "1", "-ca_file", "/ca.crt"],
+        ),
+        ("http://127.0.0.1/a.mp4", []),
+        ("video/a.mp4", []),
+    ],
+)
+def test_tls_verification_is_enabled_only_for_https(monkeypatch, source, expected):
+    commands = []
+
+    def run(command, **_):
+        commands.append(command)
+        return subprocess.CompletedProcess(command, 0, stdout=png_bytes(), stderr=b"")
+
+    monkeypatch.setattr(frames.subprocess, "run", run)
+
+    frames.extract_frame(source, "ffmpeg", ca_file="/ca.crt")
+
+    [command] = commands
+    options = command[command.index("mov") + 1 : command.index("-i")]
+    assert options == expected
+    assert command[command.index("-i") + 1] == source
+
+
+def test_broken_frame_is_rejected(monkeypatch):
+    monkeypatch.setattr(
+        frames.subprocess,
+        "run",
+        lambda command, **_: subprocess.CompletedProcess(
+            command, 0, stdout=b"\x89PNG broken", stderr=b""
+        ),
+    )
+
+    with pytest.raises(frames.UnreadableFileError):
+        frames.extract_frame("video/a.mp4", "ffmpeg")
