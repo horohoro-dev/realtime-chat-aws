@@ -65,8 +65,15 @@ locals {
   }
 
   attachments = {
-    # 元のファイル、サムネイル、表示用のファイルを、作ってから消すまでの日数
-    expiration_days = 90
+    # キーの接頭辞ごとの、作ってから消すまでの日数。
+    # attachments/ は元のファイルの一時置き場で、処理の後に Step Functions が消す。消し損ねたもの、
+    # どのメッセージにも付かなかったもの、署名付き POST の期限の間に上げ直されたものを1日で消す。
+    # thumbnails/ と display/ の90日は、API の保存期間（backend/apps/rooms/attachments.py の RETENTION_PERIOD）と同じ
+    expiration_days = {
+      "attachments/" = 1
+      "thumbnails/"  = 90
+      "display/"     = 90
+    }
     # GuardDuty がマルウェアを検査するキーの接頭辞。元のファイルを置く場所
     scan_prefixes = ["attachments/"]
     # 添付ファイルを処理する Step Functions のステートマシン。ステートマシンは Terraform の外で作るので、ARN を名前から組み立てる
