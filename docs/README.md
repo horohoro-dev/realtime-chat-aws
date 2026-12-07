@@ -13,6 +13,7 @@
 | [roadmap.md](roadmap.md) | Step ごとの作業計画と、各 Step の完了条件 |
 | [design/architecture.md](design/architecture.md) | AWS 構成の全体像と、論点ごとの方針 |
 | [design/step1-app.md](design/step1-app.md) | Step 1 のアプリのモデル、API、画面、仮のログイン |
+| [design/step6-attachments.md](design/step6-attachments.md) | Step 6 の添付ファイルのアップロード、検査、サムネイル、失敗の通知 |
 | [adr/](adr/README.md) | 設計の判断の記録（ADR） |
 | [design/cicd/terraform.md](design/cicd/terraform.md) | Terraform の plan と apply の仕組み（HCP Terraform） |
 | [design/cicd/app-deploy.md](design/cicd/app-deploy.md) | バックエンドを ECS にデプロイする仕組み（ecspresso、GitHub Actions） |
