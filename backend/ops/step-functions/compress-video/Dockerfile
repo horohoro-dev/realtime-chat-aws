@@ -46,6 +46,7 @@ WORKDIR /build/src
 # 読む形式は mov（MP4、QuickTime）、書く形式は MP4 だけにし、エンコーダーは OpenH264 と ffmpeg の aac だけにする。
 # 利用者が上げた動画を読むので、デコーダーも、スマートフォンとカメラの MP4 と QuickTime で使うものだけにする。
 # lavfi の入力（テスト用の映像と音声）と、mov を書く機能は、テストで動画を作るために残す。
+# lavfi の映像は wrapped_avframe の形で渡るので、そのデコーダーも入れる。
 # OpenH264 は静的にリンクするので、実行するイメージには OpenH264 のライブラリを入れなくてよい
 RUN PKG_CONFIG_PATH=/opt/openh264/lib/pkgconfig ./configure \
         --prefix=/opt/ffmpeg \
@@ -74,6 +75,7 @@ RUN PKG_CONFIG_PATH=/opt/openh264/lib/pkgconfig ./configure \
         --enable-decoder=pcm_s16be \
         --enable-decoder=pcm_s24le \
         --enable-decoder=pcm_f32le \
+        --enable-decoder=wrapped_avframe \
         --disable-encoders \
         --enable-encoder=aac \
         --enable-libopenh264 \
