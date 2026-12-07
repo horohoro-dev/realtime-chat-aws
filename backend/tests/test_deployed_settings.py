@@ -62,6 +62,7 @@ def load_deployed(monkeypatch: pytest.MonkeyPatch) -> Callable[..., ModuleType]:
             "ATTACHMENTS_BUCKET",
             "ATTACHMENTS_STATE_MACHINE_ARN",
             "AWS_REGION",
+            "INTERNAL_API_TOKEN",
         ]:
             monkeypatch.delenv(name, raising=False)
         for name, value in env.items():
@@ -172,6 +173,18 @@ def test_attachments_settings_are_empty_without_env(load_deployed):
     assert settings.ATTACHMENTS_BUCKET == ""
     assert settings.ATTACHMENTS_STATE_MACHINE_ARN == ""
     assert settings.AWS_REGION is None
+
+
+def test_reads_internal_api_token_from_env(load_deployed):
+    settings = load_deployed(**REQUIRED_ENV, INTERNAL_API_TOKEN=" test-internal-token ")
+
+    assert settings.INTERNAL_API_TOKEN == "test-internal-token"
+
+
+def test_internal_api_token_is_empty_without_env(load_deployed):
+    settings = load_deployed(**REQUIRED_ENV)
+
+    assert settings.INTERNAL_API_TOKEN == ""
 
 
 def test_channel_layer_url_without_tls_fails(load_deployed):

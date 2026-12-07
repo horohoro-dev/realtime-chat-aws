@@ -10,7 +10,7 @@ from channels.testing import HttpCommunicator, WebsocketCommunicator
 from django.conf import settings
 from django.test import Client
 
-from apps.rooms import consumers
+from apps.rooms import consumers, realtime
 from apps.rooms.models import Membership, Room
 from config.asgi import application
 
@@ -197,6 +197,20 @@ def test_posted_message_is_delivered_only_to_same_room(alice, bob):
     assert received == {"type": "message", "message": listed[-1]}
     assert received["message"]["body"] == "こんにちは"
     assert received["message"]["sender"] == {"id": alice.id, "username": "alice"}
+
+
+def test_updated_message_is_delivered_as_message_updated(alice):
+    room = make_room("general", alice)
+    client = logged_in_client(alice)
+    message = {"id": 1, "body": "こんにちは", "attachments": []}
+
+    async def run():
+        async with websocket(f"/ws/rooms/{room.id}/", headers(client)) as (ws, connected):
+            assert connected
+            await sync_to_async(realtime.broadcast_message_updated)(room.id, message)
+            return await ws.receive_json_from()
+
+    assert async_to_sync(run)() == {"type": "message.updated", "message": message}
 
 
 def test_removing_member_closes_their_connection_to_that_room(alice, bob):

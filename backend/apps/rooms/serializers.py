@@ -224,3 +224,33 @@ class AttachmentCompleteSerializer(serializers.Serializer):
         required=False,
         default=list,
     )
+
+
+class AttachmentResultSerializer(serializers.Serializer):
+    """1つの添付の処理の結果。status と display_status の片方か両方を入れる。"""
+
+    id = serializers.UUIDField()
+    status = serializers.ChoiceField(
+        choices=[
+            AttachmentStatus.READY,
+            AttachmentStatus.INFECTED,
+            AttachmentStatus.FAILED,
+        ],
+        required=False,
+    )
+    display_status = serializers.ChoiceField(
+        choices=[AttachmentDisplayStatus.READY, AttachmentDisplayStatus.FAILED],
+        required=False,
+    )
+
+    def validate(self, attrs):
+        if "status" not in attrs and "display_status" not in attrs:
+            raise serializers.ValidationError("status か display_status のどちらかが要ります。")
+        return attrs
+
+
+class AttachmentResultsSerializer(serializers.Serializer):
+    message_id = serializers.IntegerField()
+    results = AttachmentResultSerializer(
+        many=True, allow_empty=False, max_length=attachments.MAX_ATTACHMENTS_PER_MESSAGE
+    )

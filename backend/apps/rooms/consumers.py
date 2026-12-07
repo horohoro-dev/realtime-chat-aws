@@ -22,7 +22,8 @@ def _can_join(user, room_id: int) -> bool:
 
 
 class RoomConsumer(AsyncWebsocketConsumer):
-    """ルームの新しいメッセージを送る。画面からは ping だけを受ける。
+    """ルームの新しいメッセージと、添付の状態が変わったメッセージを送る。
+    画面からは ping だけを受ける。
 
     認証と所属は、つなぐときに確かめる。つないだ後は、次のときに接続を閉じる。
     - ログアウトしたとき、ルームのメンバーから外されたとき（apps/rooms/signals.py が知らせる）
@@ -87,6 +88,13 @@ class RoomConsumer(AsyncWebsocketConsumer):
         await self.send(
             text_data=json.dumps(
                 {"type": "message", "message": event["message"]}, ensure_ascii=False
+            )
+        )
+
+    async def chat_message_updated(self, event: dict[str, Any]) -> None:
+        await self.send(
+            text_data=json.dumps(
+                {"type": "message.updated", "message": event["message"]}, ensure_ascii=False
             )
         )
 
