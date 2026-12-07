@@ -129,6 +129,46 @@ resource "aws_wafv2_web_acl" "main" {
     }
   }
 
+  # パスを URL デコードし、// や /./ を詰めてから接頭辞と比べる。%2F や // を混ぜたパスも止める
+  dynamic "rule" {
+    for_each = var.blocked_path_prefixes
+    content {
+      name     = "blocked-path-${rule.key}"
+      priority = 10 + rule.key
+
+      action {
+        block {}
+      }
+
+      statement {
+        byte_match_statement {
+          search_string         = rule.value
+          positional_constraint = "STARTS_WITH"
+
+          field_to_match {
+            uri_path {}
+          }
+
+          text_transformation {
+            priority = 0
+            type     = "URL_DECODE"
+          }
+
+          text_transformation {
+            priority = 1
+            type     = "NORMALIZE_PATH"
+          }
+        }
+      }
+
+      visibility_config {
+        cloudwatch_metrics_enabled = true
+        metric_name                = "${local.name}-blocked-path-${rule.key}"
+        sampled_requests_enabled   = true
+      }
+    }
+  }
+
   visibility_config {
     cloudwatch_metrics_enabled = true
     metric_name                = local.name

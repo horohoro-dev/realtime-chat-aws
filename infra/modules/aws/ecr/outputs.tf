@@ -14,3 +14,7 @@ output "arns_step_functions" {
 output "repository_urls_step_functions" {
   value = { for name, repository in module.step_functions : name => repository.repository_url }
 }
+
+output "names_step_functions" {
+  value = { for name, repository in module.step_functions : name => repository.name }
+}

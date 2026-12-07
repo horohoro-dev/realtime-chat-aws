@@ -40,6 +40,8 @@ variable "github_deploy" {
     ecr_repository_arn = string
     # イメージを push できる、Step Functions から呼ぶ関数の ECR のリポジトリ
     step_functions_ecr_repository_arns = optional(list(string), [])
+    # イメージを更新できる、Step Functions から呼ぶ Lambda の関数の名前
+    step_functions_lambda_function_names = optional(list(string), [])
     # デプロイで使うイメージのタグを書き込む Parameter Store の名前（/ から始まる）
     image_tag_parameter_name = string
     # デプロイの後に DB への接続を確かめ終えたイメージのタグを書き込む Parameter Store の名前（/ から始まる）
@@ -129,6 +131,13 @@ variable "ecs" {
       resource_id = string
       username    = string
     }))
+    # null のときは、API のタスクロールに添付ファイルの権限を付けない
+    api_attachments = optional(object({
+      # 添付ファイルを置く S3 のバケット
+      bucket_arn = string
+      # API が実行を始める Step Functions のステートマシン。ステートマシンがまだなくても ARN を渡せる
+      state_machine_arn = string
+    }))
   })
   default = null
 }
@@ -140,6 +149,19 @@ variable "malware_protection" {
     bucket_arn = string
     # 検査するオブジェクトのキーの接頭辞（例：attachments/）。保護の計画の object_prefixes と同じ値を渡す
     object_prefixes = list(string)
+  })
+  default = null
+}
+
+# null のときは、Step Functions から呼ぶ添付の処理の Lambda の実行ロールを作らない
+variable "attachments_lambda" {
+  type = object({
+    # 添付ファイルを置く S3 のバケット
+    bucket_arn = string
+    # サムネイルと表示用のファイルを作る関数がログを書くロググループ
+    processing_log_group_arns = list(string)
+    # 結果を知らせる関数が読む、API の内部向けの入口のトークンの Secrets Manager のシークレット
+    internal_token_secret_arn = string
   })
   default = null
 }

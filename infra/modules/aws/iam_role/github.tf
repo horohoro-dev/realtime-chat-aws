@@ -259,11 +259,23 @@ resource "aws_iam_role_policy" "github_deploy" {
           "ecr:BatchGetImage",
           "ecr:CompleteLayerUpload",
           "ecr:DescribeImages",
+          "ecr:GetDownloadUrlForLayer",
           "ecr:InitiateLayerUpload",
           "ecr:PutImage",
           "ecr:UploadLayerPart",
         ]
         Resource = var.github_deploy.step_functions_ecr_repository_arns
+      },
+      ], length(var.github_deploy.step_functions_lambda_function_names) == 0 ? [] : [
+      # update-function-code でイメージを替え、aws lambda wait function-updated-v2 で更新の終わりを待つ
+      {
+        Sid    = "UpdateStepFunctionsLambdaCode"
+        Effect = "Allow"
+        Action = ["lambda:UpdateFunctionCode", "lambda:GetFunction"]
+        Resource = [
+          for name in var.github_deploy.step_functions_lambda_function_names :
+          "${format(local.github_deploy_arn_prefix, "lambda")}:function:${name}"
+        ]
       },
     ])
   })

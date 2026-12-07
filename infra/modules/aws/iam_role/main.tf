@@ -4,13 +4,15 @@
 locals {
   hcp_sub_prefix = "organization:${var.hcp_organization}:project:${var.hcp_project}:workspace:${var.hcp_workspace}"
 
-  # var.ecs、var.github_deploy、var.github_image_source、var.scheduler、var.malware_protection が null のときは、それぞれのロールを作らない
+  # var.ecs、var.github_deploy、var.github_image_source、var.scheduler、var.malware_protection、var.attachments_lambda が null のときは、それぞれのロールを作らない
   ecs_enabled                 = var.ecs != null
   scheduler_enabled           = var.scheduler != null
   github_deploy_enabled       = var.github_deploy != null
   github_image_source_enabled = var.github_image_source != null
   github_oidc_enabled         = local.github_deploy_enabled || local.github_image_source_enabled
   malware_protection_enabled  = var.malware_protection != null
+  attachments_lambda_enabled  = var.attachments_lambda != null
+  api_attachments_enabled     = local.ecs_enabled && try(var.ecs.api_attachments, null) != null
 
   malware_protection_rule_arn              = "arn:aws:events:${data.aws_region.current.region}:${data.aws_caller_identity.current.account_id}:rule/DO-NOT-DELETE-AmazonGuardDutyMalwareProtectionS3*"
   malware_protection_validation_object_arn = local.malware_protection_enabled ? "${var.malware_protection.bucket_arn}/malware-protection-resource-validation-object" : null
@@ -467,6 +469,153 @@ resource "aws_iam_role_policy" "ecs_task_api_db_connect" {
           for user in var.ecs.api_db_users :
           "arn:aws:rds-db:${data.aws_region.current.region}:${data.aws_caller_identity.current.account_id}:dbuser:${user.resource_id}/${user.username}"
         ]
+      }
+    ]
+  })
+}
+
+# API は、ブラウザに渡す署名付き POST と GET の URL を、このロールの権限で署名する。
+# アップロードされた元のファイルの有無と大きさは、attachments/ の接頭辞の ListObjectsV2 で確かめる
+resource "aws_iam_role_policy" "ecs_task_api_attachments" {
+  count = local.api_attachments_enabled ? 1 : 0
+  name  = "attachments"
+  role  = aws_iam_role.ecs_task_api[0].id
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [
+      {
+        Sid      = "UploadOriginals"
+        Effect   = "Allow"
+        Action   = "s3:PutObject"
+        Resource = "${var.ecs.api_attachments.bucket_arn}/attachments/*"
+      },
+      {
+        Sid    = "DownloadAttachments"
+        Effect = "Allow"
+        Action = "s3:GetObject"
+        Resource = [
+          "${var.ecs.api_attachments.bucket_arn}/attachments/*",
+          "${var.ecs.api_attachments.bucket_arn}/thumbnails/*",
+          "${var.ecs.api_attachments.bucket_arn}/display/*",
+        ]
+      },
+      {
+        Sid      = "ListOriginals"
+        Effect   = "Allow"
+        Action   = "s3:ListBucket"
+        Resource = var.ecs.api_attachments.bucket_arn
+        Condition = {
+          StringLike = { "s3:prefix" = "attachments/*" }
+        }
+      },
+      {
+        Sid      = "StartProcessing"
+        Effect   = "Allow"
+        Action   = "states:StartExecution"
+        Resource = var.ecs.api_attachments.state_machine_arn
+      },
+    ]
+  })
+}
+
+/************************************************************
+Step Functions から呼ぶ、添付ファイルのサムネイルと表示用のファイルを作る Lambda の実行ロール
+************************************************************/
+resource "aws_iam_role" "attachments_processing" {
+  count       = local.attachments_lambda_enabled ? 1 : 0
+  name        = "rc-attachments-processing-${var.env}"
+  description = "Execution role for the Lambda functions that create thumbnails and display files of attachments."
+  assume_role_policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [
+      {
+        Action    = "sts:AssumeRole"
+        Effect    = "Allow"
+        Principal = { Service = "lambda.amazonaws.com" }
+        Condition = {
+          StringEquals = { "aws:SourceAccount" = data.aws_caller_identity.current.account_id }
+        }
+      }
+    ]
+  })
+}
+
+resource "aws_iam_role_policy" "attachments_processing" {
+  count = local.attachments_lambda_enabled ? 1 : 0
+  name  = "process-attachments"
+  role  = aws_iam_role.attachments_processing[0].id
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [
+      {
+        Sid      = "ReadOriginals"
+        Effect   = "Allow"
+        Action   = "s3:GetObject"
+        Resource = "${var.attachments_lambda.bucket_arn}/attachments/*"
+      },
+      {
+        Sid    = "WriteThumbnailsAndDisplayFiles"
+        Effect = "Allow"
+        Action = "s3:PutObject"
+        Resource = [
+          "${var.attachments_lambda.bucket_arn}/thumbnails/*",
+          "${var.attachments_lambda.bucket_arn}/display/*",
+        ]
+      },
+      {
+        Sid      = "WriteLogs"
+        Effect   = "Allow"
+        Action   = ["logs:CreateLogStream", "logs:PutLogEvents"]
+        Resource = [for arn in var.attachments_lambda.processing_log_group_arns : "${trimsuffix(arn, ":*")}:*"]
+      },
+    ]
+  })
+}
+
+/************************************************************
+Step Functions から呼ぶ、添付ファイルの処理の結果を API に知らせる Lambda の実行ロール
+************************************************************/
+resource "aws_iam_role" "attachments_notify_result" {
+  count       = local.attachments_lambda_enabled ? 1 : 0
+  name        = "rc-notify-result-${var.env}"
+  description = "Execution role for the Lambda function that notifies attachment results to the API."
+  assume_role_policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [
+      {
+        Action    = "sts:AssumeRole"
+        Effect    = "Allow"
+        Principal = { Service = "lambda.amazonaws.com" }
+        Condition = {
+          StringEquals = { "aws:SourceAccount" = data.aws_caller_identity.current.account_id }
+        }
+      }
+    ]
+  })
+}
+
+# VPC の中の Lambda は、ネットワークインターフェースの作成と削除に、リソースを指定できない EC2 の操作を使う。
+# このマネージドポリシーは、その操作と、CloudWatch Logs へのログの書き込みを許す
+resource "aws_iam_role_policy_attachment" "attachments_notify_result" {
+  for_each = local.attachments_lambda_enabled ? {
+    vpc_access_execution = "arn:aws:iam::aws:policy/service-role/AWSLambdaVPCAccessExecutionRole"
+  } : {}
+
+  role       = aws_iam_role.attachments_notify_result[0].name
+  policy_arn = each.value
+}
+
+resource "aws_iam_role_policy" "attachments_notify_result" {
+  count = local.attachments_lambda_enabled ? 1 : 0
+  name  = "read-internal-token"
+  role  = aws_iam_role.attachments_notify_result[0].id
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [
+      {
+        Effect   = "Allow"
+        Action   = "secretsmanager:GetSecretValue"
+        Resource = var.attachments_lambda.internal_token_secret_arn
       }
     ]
   })
