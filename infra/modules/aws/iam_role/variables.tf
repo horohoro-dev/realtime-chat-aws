@@ -165,3 +165,15 @@ variable "attachments_lambda" {
   })
   default = null
 }
+
+# null のときは、添付の動画を圧縮する ECS のタスクの実行ロールとタスクロールを作らない
+variable "compress_video" {
+  type = object({
+    # 実行ロールがイメージを取得できる ECR のリポジトリと、ログを書けるロググループ
+    ecr_repository_arn = string
+    log_group_arn      = string
+    # 添付ファイルを置く S3 のバケット。タスクロールは attachments/ を読み、display/ に書く
+    bucket_arn = string
+  })
+  default = null
+}

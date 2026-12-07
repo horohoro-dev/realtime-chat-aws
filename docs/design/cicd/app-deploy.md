@@ -63,8 +63,9 @@ ecspresso の定義は、デプロイするイメージを作るアプリのフ�
 | `backend/ecspresso/db-migrator/stg/` | `ecspresso run` | タスク定義 `rc-db-migrator-stg`。`python manage.py migrate` と `python manage.py grant_app_db_user` を1回だけのタスクとして動かす。中断されないよう FARGATE で動かす |
 | `backend/ecspresso/api/prd/` | `ecspresso deploy` | API のサービス `rc-api-prd`。stg との違いは、FARGATE（Spot を使わない）、タスク数 2、ホスト名（`horohoro-dev-rc.com`）、Parameter Store のパス（`/realtime-chat/prd/`）。Fargate のサービスは、タスクを AZ に散らして置くので、2つのタスクは 1a と 1c のプライベートサブネットに分かれる |
 | `backend/ecspresso/db-migrator/prd/` | `ecspresso run` | タスク定義 `rc-db-migrator-prd`。stg と同じ形で、値を `/realtime-chat/prd/` から読む |
+| `backend/ecspresso/compress-video/stg/` | `ecspresso register` | タスク定義 `rc-compress-video-stg`。添付の動画を圧縮するタスクで、Step Functions が動かす（[Step 6 の添付ファイルの設計](../step6-attachments.md)の 6.4）。イメージは `backend/ops/step-functions/compress-video/` から作り、`rc-compress-video-stg` に置く。タスク定義の登録は `.github/workflows/deploy-step-functions-stg.yml` が行う |
 
-どちらも同じイメージを使います。Django の `SECRET_KEY` は、Terraform が作った Secrets Manager のシークレットから入れます。
+API とマイグレーションのタスクは、同じイメージを使います。Django の `SECRET_KEY` は、Terraform が作った Secrets Manager のシークレットから入れます。
 
 API のタスクには、Cognito のログインの設定も入れます（マイグレーションのタスクには入れません）。
 
@@ -109,9 +110,10 @@ deploy-stg と deploy-prd に共通の手順は、composite action とスクリ�
 | `.github/actions/backend-deploy` | 手順2〜6 |
 | `.github/actions/frontend-plan` | 画面を配置するかを決める（同じフォルダの `plan.sh`、「7. フロントエンドのデプロイ」の手順1） |
 | `.github/actions/frontend-publish` | 画面を S3 に置き、CloudFront のキャッシュを消す（「7. フロントエンドのデプロイ」の手順3〜10） |
+| `.github/actions/setup-ecspresso` | 版とチェックサムを固定した ecspresso を入れる |
 | `.github/scripts/get-optional-parameter.sh` | Parameter Store の値を読む。パラメーターがないときは空にする |
 
-環境ごとの値（クラスター、サービス、Parameter Store の名前、ecspresso の設定のファイル）は、ワークフローが action の inputs で渡します。ecspresso の版とチェックサムは `backend-deploy` にあります。
+環境ごとの値（クラスター、サービス、Parameter Store の名前、ecspresso の設定のファイル）は、ワークフローが action の inputs で渡します。ecspresso の版とチェックサムは `setup-ecspresso` にあります。
 
 `backend`（下の1〜6）と、画面の `frontend`、`frontend-build`、`frontend-publish`（「7. フロントエンドのデプロイ」）のジョブが、毎回この順に動きます。画面のジョブは `backend` が成功したときだけ動くので、新しい画面が、まだ配置されていない API を呼ぶことはありません。`backend` が失敗したときは、画面も前の版のままです。どちらのジョブも、前に配置し終えた commit と今の commit の差分を見て、変わっていなければ配置を省きます。
 

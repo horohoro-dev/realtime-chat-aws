@@ -1,0 +1,8 @@
+# サービスを持たない。タスク定義は ecspresso register で登録し、Step Functions が ecs:runTask.sync で動かす。
+# イメージのタグは環境変数 IMAGE_TAG から読む（.github/workflows/deploy-step-functions-stg.yml が渡す）
+region: ap-northeast-1
+cluster: rc-stg
+service: ""
+service_definition: ecs-service-def.json
+task_definition: ecs-task-def.json
+timeout: "10m0s"

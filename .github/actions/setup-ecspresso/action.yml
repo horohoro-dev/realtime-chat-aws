@@ -1,0 +1,20 @@
+# ecspresso のリリースのバイナリを取ってきて、チェックサムを確かめてから PATH に置く
+name: setup-ecspresso
+description: 版とチェックサムを固定した ecspresso を入れる
+
+runs:
+  using: composite
+  steps:
+    - name: ecspresso を入れる
+      shell: bash
+      env:
+        ECSPRESSO_VERSION: 2.8.2
+        ECSPRESSO_SHA256: 62d82c0cd9929c6896c5d507ec79fae6f51524448a6e48a06eb85a864dee4adc
+      run: |
+        archive="ecspresso_${ECSPRESSO_VERSION}_linux_amd64.tar.gz"
+        curl -fsSL -o "$RUNNER_TEMP/$archive" \
+          "https://github.com/kayac/ecspresso/releases/download/v${ECSPRESSO_VERSION}/${archive}"
+        echo "$ECSPRESSO_SHA256  $RUNNER_TEMP/$archive" | sha256sum --check --strict
+        mkdir -p "$RUNNER_TEMP/bin"
+        tar -xzf "$RUNNER_TEMP/$archive" -C "$RUNNER_TEMP/bin" ecspresso
+        echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"

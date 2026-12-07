@@ -91,3 +91,14 @@ output "role_arn_attachments_notify_result" {
   value      = try(aws_iam_role.attachments_notify_result[0].arn, null)
   depends_on = [aws_iam_role_policy_attachment.attachments_notify_result, aws_iam_role_policy.attachments_notify_result]
 }
+
+/************************************************************
+添付の動画を圧縮する ECS のタスク
+************************************************************/
+output "role_arn_compress_video_task_execution" {
+  value = try(aws_iam_role.compress_video_task_execution[0].arn, null)
+}
+
+output "role_arn_compress_video_task" {
+  value = try(aws_iam_role.compress_video_task[0].arn, null)
+}

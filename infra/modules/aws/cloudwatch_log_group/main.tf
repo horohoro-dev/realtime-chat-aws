@@ -12,6 +12,12 @@ resource "aws_cloudwatch_log_group" "ecs_db_migrator" {
   retention_in_days = var.ecs_retention_in_days
 }
 
+resource "aws_cloudwatch_log_group" "ecs_compress_video" {
+  count             = var.ecs_compress_video_enabled ? 1 : 0
+  name              = "/ecs/rc-compress-video-${var.env}"
+  retention_in_days = var.ecs_retention_in_days
+}
+
 /************************************************************
 Lambdaの関数のログ
 ************************************************************/

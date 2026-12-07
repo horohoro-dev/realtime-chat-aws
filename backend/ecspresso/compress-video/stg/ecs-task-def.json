@@ -1,0 +1,44 @@
+{
+  "containerDefinitions": [
+    {
+      "cpu": 0,
+      "environment": [
+        {
+          "name": "ATTACHMENTS_BUCKET",
+          "value": "{{ ssm `/realtime-chat/stg/ecspresso/attachments-bucket` }}"
+        }
+      ],
+      "essential": true,
+      "image": "{{ ssm `/realtime-chat/stg/ecspresso/ecr-repository-url-compress-video` }}:deployed-{{ must_env `IMAGE_TAG` }}",
+      "logConfiguration": {
+        "logDriver": "awslogs",
+        "options": {
+          "awslogs-group": "/ecs/rc-compress-video-stg",
+          "awslogs-region": "ap-northeast-1",
+          "awslogs-stream-prefix": "ecs"
+        }
+      },
+      "name": "app",
+      "readonlyRootFilesystem": false
+    }
+  ],
+  "cpu": "2048",
+  "executionRoleArn": "{{ ssm `/realtime-chat/stg/ecspresso/task-execution-role-arn-compress-video` }}",
+  "family": "rc-compress-video-stg",
+  "memory": "4096",
+  "networkMode": "awsvpc",
+  "requiresCompatibilities": [
+    "FARGATE"
+  ],
+  "runtimePlatform": {
+    "cpuArchitecture": "X86_64",
+    "operatingSystemFamily": "LINUX"
+  },
+  "tags": [
+    {
+      "key": "Env",
+      "value": "stg"
+    }
+  ],
+  "taskRoleArn": "{{ ssm `/realtime-chat/stg/ecspresso/task-role-arn-compress-video` }}"
+}
