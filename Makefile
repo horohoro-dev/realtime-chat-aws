@@ -1,11 +1,13 @@
-# リポジトリ全体の入口。中身は各サービスの Makefile（backend/、frontend/）に任せる。
+# リポジトリ全体の入口。中身は各サービスの Makefile（backend/、frontend/、backend/ops/step-functions/*/）に任せる。
 # 各サービスの Makefile は mk/ の .mk を include し、同じ名前の入口（setup、lint、fix、test）を持つ。
 # CI（.github/workflows/ci.yml）と同じコマンドを手元で動かす。
 
 ROOT_DIR := ./
 include $(ROOT_DIR)mk/common.mk
 
-SERVICES := backend frontend
+SERVICES := backend frontend step-functions
+# Step Functions から呼ぶ関数とタスク。フォルダごとに依存と Makefile を持つ
+STEP_FUNCTIONS := $(patsubst %/Makefile,%,$(wildcard backend/ops/step-functions/*/Makefile))
 
 setup: $(addprefix setup-,$(SERVICES)) ## すべての依存を入れる
 check: lint test ## lint とテストをすべて動かす
@@ -29,6 +31,14 @@ test-backend: ## バックエンドのテスト（pytest）
 	$(MAKE) -C backend test
 test-frontend: ## フロントエンドのテスト（vitest）
 	$(MAKE) -C frontend test
+setup-step-functions: ## backend/ops/step-functions/ のフォルダごとの依存を入れる（uv）
+	for d in $(STEP_FUNCTIONS); do $(MAKE) -C $$d setup || exit 1; done
+fix-step-functions: ## backend/ops/step-functions/ の整形と自動修正（ruff）
+	for d in $(STEP_FUNCTIONS); do $(MAKE) -C $$d fix || exit 1; done
+lint-step-functions: ## backend/ops/step-functions/ のフォルダごとの lint（ruff）
+	for d in $(STEP_FUNCTIONS); do $(MAKE) -C $$d lint || exit 1; done
+test-step-functions: ## backend/ops/step-functions/ のフォルダごとのテスト（pytest）。動画のテストは ffmpeg が要る
+	for d in $(STEP_FUNCTIONS); do $(MAKE) -C $$d test || exit 1; done
 
 # tflint は環境のルートを既定のルールで、モジュールを infra/modules/.tflint.hcl のルールで検査する。
 # --recursive は各フォルダの .tflint.hcl を読まないので、モジュールの設定は --config に絶対パスで渡す
@@ -66,4 +76,5 @@ labels: ## issue ループのラベルを GitHub に作る。人が gh にログ
 
 .PHONY: setup check fix lint test lint-infra e2e api db-up aws-up aws-down labels \
 	setup-backend setup-frontend fix-backend fix-frontend \
-	lint-backend lint-frontend test-backend test-frontend
+	lint-backend lint-frontend test-backend test-frontend \
+	setup-step-functions fix-step-functions lint-step-functions test-step-functions

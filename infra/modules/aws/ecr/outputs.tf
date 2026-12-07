@@ -5,3 +5,12 @@ output "arn_backend" {
 output "repository_url_backend" {
   value = module.backend.repository_url
 }
+
+# キーは backend/ops/step-functions/ のフォルダの名前
+output "arns_step_functions" {
+  value = { for name, repository in module.step_functions : name => repository.arn }
+}
+
+output "repository_urls_step_functions" {
+  value = { for name, repository in module.step_functions : name => repository.repository_url }
+}

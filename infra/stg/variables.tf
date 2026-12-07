@@ -27,6 +27,9 @@ locals {
     keep_image_count = 5
     # デプロイが成功したイメージ（deployed- のタグ）を残す数
     keep_deployed_image_count = 5
+    # Step Functions から呼ぶ関数の、backend/ops/step-functions/ のフォルダの名前。
+    # リポジトリは rc-<フォルダの名前>-stg。.github/workflows/deploy-step-functions-stg.yml の matrix と合わせる
+    step_functions = ["compress-image", "thumbnail-video", "thumbnail-pdf", "notify-result"]
   }
 
   ecs = {

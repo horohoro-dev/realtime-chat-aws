@@ -41,6 +41,8 @@ module "iam_role" {
     frontend_bucket_arn         = module.s3.arn_frontend
     cloudfront_distribution_arn = module.cloudfront.distribution_arn
     frontend_parameter_prefix   = module.parameter_store.frontend_prefix
+    # Step Functions から呼ぶ関数のイメージの push（.github/workflows/deploy-step-functions-stg.yml）
+    step_functions_ecr_repository_arns = values(module.ecr.arns_step_functions)
   }
   # prd には、stg で DB への接続を確かめたイメージを、同じダイジェストのまま写して使う
   github_image_source = {
@@ -188,6 +190,7 @@ module "ecr" {
   env                       = local.env
   keep_image_count          = local.ecr.keep_image_count
   keep_deployed_image_count = local.ecr.keep_deployed_image_count
+  step_functions            = local.ecr.step_functions
 }
 
 module "alb" {

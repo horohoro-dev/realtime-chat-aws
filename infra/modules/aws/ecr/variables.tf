@@ -11,3 +11,9 @@ variable "keep_deployed_image_count" {
   type        = number
   description = "リポジトリごとに、デプロイしたイメージ（deployed- のタグ）を新しいほうから残す数"
 }
+
+variable "step_functions" {
+  type        = list(string)
+  description = "Step Functions から呼ぶ関数とタスクのイメージのリポジトリを作る、backend/ops/step-functions/ のフォルダの名前"
+  default     = []
+}

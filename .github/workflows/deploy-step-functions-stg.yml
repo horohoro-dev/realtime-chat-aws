@@ -1,0 +1,95 @@
+# develop への push で、Step Functions から呼ぶ関数（backend/ops/step-functions/ のフォルダ）のイメージをビルドし、
+# stg の ECR の rc-<フォルダ名>-stg に、commit の SHA の先頭12文字をタグにして push する。
+# 変わっていないフォルダのイメージも、同じ commit のタグで push する。レイヤーはキャッシュと ECR にあるものを使うので、
+# ビルドと push はすぐに終わる
+#
+# レイヤーのキャッシュは、GitHub Actions のキャッシュに、フォルダごとの scope で置く（ci.yml の step-functions と同じ scope）。
+# Dockerfile の ffmpeg の層は、コードの層より前にあるので、ffmpeg の版を変えないかぎりキャッシュから使う
+#
+# AWS には GitHub Actions の OIDC で、ロール github-deploy-stg を引き受けて入る。
+# ロールの ARN は、リポジトリの Secrets の AWS_DEPLOY_ROLE_ARN_STG に置く（値は infra/stg の output role_arn_github_deploy）。
+# ロールは develop ブランチのジョブだけが引き受けられる。ジョブに environment を付けると引き受けられなくなる。
+name: deploy-step-functions-stg
+
+on:
+  push:
+    branches: [develop]
+    paths:
+      - "backend/ops/step-functions/**"
+      - ".github/workflows/deploy-step-functions-stg.yml"
+  workflow_dispatch:
+
+concurrency:
+  group: deploy-step-functions-stg
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+env:
+  AWS_REGION: ap-northeast-1
+
+jobs:
+  image:
+    if: github.ref == 'refs/heads/develop'
+    name: image (${{ matrix.function }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      id-token: write
+    strategy:
+      fail-fast: false
+      matrix:
+        # infra/stg/variables.tf の ecr.step_functions と合わせる
+        function: [compress-image, thumbnail-video, thumbnail-pdf, notify-result]
+    env:
+      ECR_REPOSITORY: rc-${{ matrix.function }}-stg
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
+        with:
+          role-to-assume: ${{ secrets.AWS_DEPLOY_ROLE_ARN_STG }}
+          aws-region: ${{ env.AWS_REGION }}
+          # 公開リポジトリの Actions のログに、AWS のアカウント ID を出さない
+          mask-aws-account-id: true
+
+      - name: イメージのタグとレジストリを決める
+        run: |
+          echo "IMAGE_TAG=${GITHUB_SHA::12}" >> "$GITHUB_ENV"
+          account=$(aws sts get-caller-identity --query Account --output text)
+          echo "::add-mask::${account}"
+          echo "ECR_REGISTRY=${account}.dkr.ecr.${AWS_REGION}.amazonaws.com" >> "$GITHUB_ENV"
+
+      - name: ECR にログインする
+        run: aws ecr get-login-password | docker login --username AWS --password-stdin "$ECR_REGISTRY"
+
+      # タグは書き換えられない（immutable）ので、同じ commit でやり直したときは push しない
+      - name: 同じタグのイメージが ECR にあるかを確かめる
+        id: image
+        run: |
+          if aws ecr describe-images --repository-name "$ECR_REPOSITORY" \
+              --image-ids "imageTag=$IMAGE_TAG" > /dev/null 2>&1; then
+            echo "タグ $IMAGE_TAG のイメージは ECR にあるので、ビルドしません"
+            echo "exists=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "exists=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - if: steps.image.outputs.exists != 'true'
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      - name: イメージをビルドして push する
+        if: steps.image.outputs.exists != 'true'
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: backend/ops/step-functions/${{ matrix.function }}
+          platforms: linux/amd64
+          push: true
+          provenance: false
+          tags: ${{ env.ECR_REGISTRY }}/${{ env.ECR_REPOSITORY }}:${{ env.IMAGE_TAG }}
+          cache-from: type=gha,scope=step-functions-${{ matrix.function }}
+          cache-to: type=gha,scope=step-functions-${{ matrix.function }},mode=max

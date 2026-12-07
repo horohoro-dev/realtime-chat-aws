@@ -38,6 +38,8 @@ variable "github_deploy" {
     environment = optional(string)
     # イメージを push できる ECR のリポジトリ
     ecr_repository_arn = string
+    # イメージを push できる、Step Functions から呼ぶ関数の ECR のリポジトリ
+    step_functions_ecr_repository_arns = optional(list(string), [])
     # デプロイで使うイメージのタグを書き込む Parameter Store の名前（/ から始まる）
     image_tag_parameter_name = string
     # デプロイの後に DB への接続を確かめ終えたイメージのタグを書き込む Parameter Store の名前（/ から始まる）
