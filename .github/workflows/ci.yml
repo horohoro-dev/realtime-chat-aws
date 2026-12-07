@@ -229,7 +229,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        function: [compress-image, thumbnail-video, thumbnail-pdf, notify-result]
+        function: [compress-image, thumbnail-video, thumbnail-pdf, notify-result, compress-video]
     env:
       IMAGE: rc-${{ matrix.function }}:ci
     defaults:
@@ -252,7 +252,29 @@ jobs:
       - run: uv sync --frozen
       - run: uv run ruff check .
       - run: uv run ruff format --check .
-      - run: uv run pytest --junitxml=test-results/pytest-junit.xml
+      - if: matrix.function != 'compress-video'
+        run: uv run pytest --junitxml=test-results/pytest-junit.xml
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      # 動画の圧縮のテストは、OpenH264 のエンコーダーを持つ ffmpeg が要る。ubuntu の ffmpeg は OpenH264 を持たないので、
+      # イメージの ffmpeg でテストする（Dockerfile の test の段）
+      - name: テストのイメージをビルドする
+        if: matrix.function == 'compress-video'
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: backend/ops/step-functions/${{ matrix.function }}
+          target: test
+          platforms: linux/amd64
+          load: true
+          push: false
+          provenance: false
+          tags: rc-compress-video:test
+          cache-from: type=gha,scope=step-functions-${{ matrix.function }}
+      - name: イメージの中でテストを動かす
+        if: matrix.function == 'compress-video'
+        run: |
+          mkdir -p test-results
+          docker run --rm --user "$(id -u):$(id -g)" -v "$PWD/test-results:/app/test-results" \
+            rc-compress-video:test pytest -p no:cacheprovider --junitxml=test-results/pytest-junit.xml
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
@@ -260,7 +282,6 @@ jobs:
           path: backend/ops/step-functions/${{ matrix.function }}/test-results/
           if-no-files-found: ignore
           retention-days: 14
-      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
       - name: イメージをビルドする
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
@@ -273,7 +294,15 @@ jobs:
           cache-from: type=gha,scope=step-functions-${{ matrix.function }}
           cache-to: type=gha,scope=step-functions-${{ matrix.function }},mode=max
       - name: イメージの中で関数のコードと依存を読み込めることを確かめる
+        if: matrix.function != 'compress-video'
         run: docker run --rm --entrypoint python "$IMAGE" -c "import handler"
+      - name: イメージの中でタスクのコードと依存を読み込め、ffmpeg が LGPL のビルドで OpenH264 を持つことを確かめる
+        if: matrix.function == 'compress-video'
+        run: |
+          docker run --rm "$IMAGE" python -c "import main"
+          # LGPL-2.1 のビルドの -L は、ライセンスの名前を行の途中で折り返す
+          docker run --rm "$IMAGE" ffmpeg -hide_banner -L | tr '\n' ' ' | grep 'GNU Lesser General Public License'
+          docker run --rm "$IMAGE" ffmpeg -hide_banner -encoders | grep -E '^ V\S* +libopenh264 '
       - name: イメージの ffmpeg が LGPL のビルドで、HTTPS を読めることを確かめる
         if: matrix.function == 'thumbnail-video'
         run: |

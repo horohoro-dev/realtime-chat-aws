@@ -37,7 +37,7 @@ fix-step-functions: ## backend/ops/step-functions/ の整形と自動修正（ru
 	for d in $(STEP_FUNCTIONS); do $(MAKE) -C $$d fix || exit 1; done
 lint-step-functions: ## backend/ops/step-functions/ のフォルダごとの lint（ruff）
 	for d in $(STEP_FUNCTIONS); do $(MAKE) -C $$d lint || exit 1; done
-test-step-functions: ## backend/ops/step-functions/ のフォルダごとのテスト（pytest）。動画のテストは ffmpeg が要る
+test-step-functions: ## backend/ops/step-functions/ のフォルダごとのテスト（pytest）。動画のテストは ffmpeg が要り、compress-video は OpenH264 を持つ ffmpeg（FFMPEG_PATH）が要る
 	for d in $(STEP_FUNCTIONS); do $(MAKE) -C $$d test || exit 1; done
 
 # tflint は環境のルートを既定のルールで、モジュールを infra/modules/.tflint.hcl のルールで検査する。
