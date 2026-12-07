@@ -150,9 +150,9 @@ resource "aws_s3_bucket_lifecycle_configuration" "attachments" {
 # NO_THREATS_FOUND でない元のファイルは、署名付き GET を含めてだれにも読ませない。
 # タグがないときも StringNotEquals に当たり、拒まれる。
 # GuardDuty の検査のロールは、タグを付ける前に読むので外す。
-# 文と操作（GetObject、GetObjectVersion）は、GuardDuty ユーザーガイドの
-# 「Using tag-based access control (TBAC) with Malware Protection for S3」の例に合わせる。
-# HeadObject の権限は s3:GetObject なので、HeadObject も拒まれる
+# HeadObject の権限は s3:GetObject なので、HeadObject も拒まれる。
+# タグ GuardDutyMalwareScanStatus は GuardDuty の検査のロールだけが付けられる。
+# ほかの主体が付けると、検査していないファイルを読めるようになるため
 resource "aws_s3_bucket_policy" "attachments" {
   count  = local.attachments_enabled ? 1 : 0
   bucket = aws_s3_bucket.attachments[0].id
@@ -168,6 +168,17 @@ resource "aws_s3_bucket_policy" "attachments" {
         Condition = {
           StringNotEquals = { "s3:ExistingObjectTag/GuardDutyMalwareScanStatus" = "NO_THREATS_FOUND" }
           ArnNotEquals    = { "aws:PrincipalArn" = var.attachments_malware_protection_role_arn }
+        }
+      },
+      {
+        Sid       = "OnlyGuardDutyCanTagScanStatus"
+        Effect    = "Deny"
+        Principal = "*"
+        Action    = ["s3:PutObject", "s3:PutObjectTagging", "s3:PutObjectVersionTagging"]
+        Resource  = [for prefix in var.attachments.scan_prefixes : "${aws_s3_bucket.attachments[0].arn}/${prefix}*"]
+        Condition = {
+          "ForAnyValue:StringEquals" = { "s3:RequestObjectTagKeys" = "GuardDutyMalwareScanStatus" }
+          ArnNotEquals               = { "aws:PrincipalArn" = var.attachments_malware_protection_role_arn }
         }
       },
       {
