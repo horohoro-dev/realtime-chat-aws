@@ -7,7 +7,7 @@ from channels.db import database_sync_to_async
 from channels.generic.websocket import AsyncWebsocketConsumer
 from django.conf import settings
 
-from apps.rooms.realtime import room_group_name, user_group_name
+from apps.rooms.realtime import message_for_viewer, room_group_name, user_group_name
 from apps.rooms.views import member_rooms
 
 logger = logging.getLogger(__name__)
@@ -84,19 +84,20 @@ class RoomConsumer(AsyncWebsocketConsumer):
         if isinstance(content, dict) and content.get("type") == "ping":
             await self.send(text_data=json.dumps({"type": "pong"}))
 
-    async def chat_message(self, event: dict[str, Any]) -> None:
+    async def _send_message(self, message_type: str, event: dict[str, Any]) -> None:
+        """つないでいる人に返す形に絞って送る。返すものがなければ送らない。"""
+        message = message_for_viewer(event, self.scope["user"].id)
+        if message is None:
+            return
         await self.send(
-            text_data=json.dumps(
-                {"type": "message", "message": event["message"]}, ensure_ascii=False
-            )
+            text_data=json.dumps({"type": message_type, "message": message}, ensure_ascii=False)
         )
 
+    async def chat_message(self, event: dict[str, Any]) -> None:
+        await self._send_message("message", event)
+
     async def chat_message_updated(self, event: dict[str, Any]) -> None:
-        await self.send(
-            text_data=json.dumps(
-                {"type": "message.updated", "message": event["message"]}, ensure_ascii=False
-            )
-        )
+        await self._send_message("message.updated", event)
 
     async def connections_close(self, event: dict[str, Any]) -> None:
         room_id = event.get("room_id")

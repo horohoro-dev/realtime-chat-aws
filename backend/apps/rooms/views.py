@@ -3,6 +3,7 @@ from functools import partial
 
 from django.conf import settings
 from django.db import transaction
+from django.db.models import Exists, OuterRef, Prefetch, Q
 from django.shortcuts import get_object_or_404
 from django.utils.functional import cached_property
 from drf_spectacular.utils import OpenApiResponse, extend_schema
@@ -16,7 +17,7 @@ from rest_framework.views import APIView
 from apps.accounts.permissions import HasChosenUsername
 from apps.accounts.serializers import DetailSerializer
 from apps.rooms import attachments
-from apps.rooms.models import Membership, Message, Room
+from apps.rooms.models import Attachment, Membership, Message, Room
 from apps.rooms.realtime import broadcast_message, broadcast_message_updated
 from apps.rooms.serializers import (
     AttachmentCompleteSerializer,
@@ -41,10 +42,40 @@ def _message_with_attachments(message_id: int) -> Message:
     )
 
 
+def _visible_attachment_ids(message: Message) -> list[str]:
+    return [str(a.id) for a in message.attachments.all() if attachments.is_visible(a)]
+
+
 def _broadcast_updated_message(message_id: int) -> None:
     """呼んだ時点の DB のメッセージを、message.updated として配る。コミットの後に呼ぶ。"""
     message = _message_with_attachments(message_id)
-    broadcast_message_updated(message.room_id, MessageSerializer(message).data)
+    broadcast_message_updated(
+        message.room_id, MessageSerializer(message).data, _visible_attachment_ids(message)
+    )
+
+
+def messages_visible_to(user, room: Room):
+    """user が見るルームのメッセージと、添付を絞った prefetch。
+
+    送った本人には、すべての添付を返す。ほかの人には、出せる添付と出せる添付だった expired だけを
+    返し、本文が空でそれが1つもないメッセージは返さない。
+    """
+    own = Q(sender=user)
+    visible_attachments = Attachment.objects.filter(attachments.VISIBLE_ATTACHMENT)
+    has_visible = Exists(visible_attachments.filter(message=OuterRef("pk")))
+    return (
+        Message.objects.filter(room=room)
+        .filter(own | ~Q(body="") | has_visible)
+        .select_related("sender")
+        .prefetch_related(
+            Prefetch(
+                "attachments",
+                queryset=Attachment.objects.filter(
+                    Q(message__sender=user) | attachments.VISIBLE_ATTACHMENT
+                ),
+            )
+        )
+    )
 
 
 class RoomListCreateView(generics.ListCreateAPIView):
@@ -106,17 +137,9 @@ class MessageListCreateView(generics.ListCreateAPIView):
         return context
 
     def get_queryset(self):
-        latest_ids = (
-            Message.objects.filter(room=self.room)
-            .order_by("-id")
-            .values("id")[:LATEST_MESSAGE_COUNT]
-        )
-        return (
-            Message.objects.filter(id__in=latest_ids)
-            .select_related("sender")
-            .prefetch_related("attachments")
-            .order_by("id")
-        )
+        messages = messages_visible_to(self.request.user, self.room)
+        latest_ids = messages.order_by("-id").values("id")[:LATEST_MESSAGE_COUNT]
+        return messages.filter(id__in=latest_ids).order_by("id")
 
     @extend_schema(request=MessageCreateSerializer, responses={201: CreatedMessageSerializer})
     def post(self, request, *args, **kwargs):
@@ -130,7 +153,8 @@ class MessageListCreateView(generics.ListCreateAPIView):
             message = serializer.save(room=self.room, sender=request.user)
             # ほかの人に配る形には、アップロードの署名付き POST を含めない
             data = MessageSerializer(message, context=context).data
-            transaction.on_commit(partial(broadcast_message, self.room.id, data))
+            visible_ids = _visible_attachment_ids(message)
+            transaction.on_commit(partial(broadcast_message, self.room.id, data, visible_ids))
         return Response(
             CreatedMessageSerializer(message, context=context).data,
             status=status.HTTP_201_CREATED,

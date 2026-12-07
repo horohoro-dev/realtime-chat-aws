@@ -156,9 +156,9 @@ export interface components {
             readonly status: components["schemas"]["StatusEnum"];
             readonly display_status: components["schemas"]["DisplayStatusEnum"];
             readonly thumbnail_url: string | null;
-            /** @description ready の画像と動画だけ。表示用のファイルがまだないか作れなかったときは、元のファイル。 */
+            /** @description 画像と動画の表示用のファイル。PDF には付けない。 */
             readonly display_url: string | null;
-            /** @description 元のファイルを、ブラウザで開かずに保存させる URL。 */
+            /** @description 表示用のファイル（PDF は表示用の置き場所の写し）を、ブラウザで開かずに保存させる URL。 */
             readonly file_url: string | null;
         };
         /** @description S3 へのアップロードの成否。添付の id を並べる。 */
@@ -266,9 +266,9 @@ export interface components {
             readonly status: components["schemas"]["StatusEnum"];
             readonly display_status: components["schemas"]["DisplayStatusEnum"];
             readonly thumbnail_url: string | null;
-            /** @description ready の画像と動画だけ。表示用のファイルがまだないか作れなかったときは、元のファイル。 */
+            /** @description 画像と動画の表示用のファイル。PDF には付けない。 */
             readonly display_url: string | null;
-            /** @description 元のファイルを、ブラウザで開かずに保存させる URL。 */
+            /** @description 表示用のファイル（PDF は表示用の置き場所の写し）を、ブラウザで開かずに保存させる URL。 */
             readonly file_url: string | null;
             /** @description S3 への署名付き POST。fields をフォームの項目にし、最後に file を足して url に送る */
             readonly upload: {

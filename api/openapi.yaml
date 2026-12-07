@@ -300,12 +300,12 @@ components:
         display_url:
           type: string
           nullable: true
-          description: ready の画像と動画だけ。表示用のファイルがまだないか作れなかったときは、元のファイル。
+          description: 画像と動画の表示用のファイル。PDF には付けない。
           readOnly: true
         file_url:
           type: string
           nullable: true
-          description: 元のファイルを、ブラウザで開かずに保存させる URL。
+          description: 表示用のファイル（PDF は表示用の置き場所の写し）を、ブラウザで開かずに保存させる URL。
           readOnly: true
       required:
       - display_status
@@ -592,12 +592,12 @@ components:
         display_url:
           type: string
           nullable: true
-          description: ready の画像と動画だけ。表示用のファイルがまだないか作れなかったときは、元のファイル。
+          description: 画像と動画の表示用のファイル。PDF には付けない。
           readOnly: true
         file_url:
           type: string
           nullable: true
-          description: 元のファイルを、ブラウザで開かずに保存させる URL。
+          description: 表示用のファイル（PDF は表示用の置き場所の写し）を、ブラウザで開かずに保存させる URL。
           readOnly: true
         upload:
           type: object

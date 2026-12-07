@@ -7,7 +7,9 @@ S3 のキー：
 - 元のファイル：attachments/<room_id>/<attachment_id>
 - サムネイル：thumbnails/<room_id>/<attachment_id>.webp
 - 表示用：display/<room_id>/<attachment_id>.webp（画像）、
-  display/<room_id>/<attachment_id>.mp4（動画）
+  display/<room_id>/<attachment_id>.mp4（動画）、display/<room_id>/<attachment_id>.pdf（PDF の写し）
+
+元のファイルは利用者に渡さないので、元のファイルの署名付き GET の URL は作らない。
 """
 
 import json
@@ -22,6 +24,7 @@ from botocore.client import BaseClient
 from botocore.config import Config
 from botocore.exceptions import BotoCoreError, ClientError
 from django.conf import settings
+from django.db.models import Q
 from django.utils import timezone
 
 from apps.rooms.models import (
@@ -68,7 +71,15 @@ PROCESSING_TIMEOUT = timedelta(hours=1)
 
 EXPIRED_STATUS = "expired"
 
-_DISPLAY_EXTENSIONS = {AttachmentKind.IMAGE: "webp", AttachmentKind.VIDEO: "mp4"}
+_DISPLAY_EXTENSIONS = {
+    AttachmentKind.IMAGE: "webp",
+    AttachmentKind.VIDEO: "mp4",
+    AttachmentKind.PDF: "pdf",
+}
+
+# 出せる添付（status と display_status がどちらも ready）を選ぶ、Attachment の問い合わせの条件。
+# 保存期間を過ぎた添付も DB の値は変えないので、出せる添付だった expired もこの条件に入る
+VISIBLE_ATTACHMENT = Q(status=AttachmentStatus.READY, display_status=AttachmentDisplayStatus.READY)
 
 # 署名付きの URL を SigV4 で、リージョンのエンドポイント
 # （<バケット>.s3.<リージョン>.amazonaws.com）に作る。ブラウザは、この URL に直接 POST する
@@ -110,6 +121,23 @@ def display_key(attachment: Attachment) -> str:
     return f"display/{attachment.message.room_id}/{attachment.id}.{extension}"
 
 
+def download_filename(attachment: Attachment) -> str:
+    """保存するときのファイル名。画像と動画は、拡張子を表示用のファイルの形式に付け替える。"""
+    if attachment.kind == AttachmentKind.PDF:
+        return attachment.filename
+    stem, dot, _ = attachment.filename.rpartition(".")
+    base = stem if dot and stem else attachment.filename
+    return f"{base}.{_DISPLAY_EXTENSIONS[attachment.kind]}"
+
+
+def is_visible(attachment: Attachment) -> bool:
+    """出せる添付か、出せる添付だった expired か。"""
+    return (
+        attachment.status == AttachmentStatus.READY
+        and attachment.display_status == AttachmentDisplayStatus.READY
+    )
+
+
 def public_status(attachment: Attachment, now: datetime | None = None) -> str:
     """API が返す状態。DB の status に、保存期間と、送信か処理が途中で止まった場合を反映する。"""
     age = (now or timezone.now()) - attachment.created_at
@@ -123,6 +151,22 @@ def public_status(attachment: Attachment, now: datetime | None = None) -> str:
     ):
         return AttachmentStatus.FAILED
     return attachment.status
+
+
+def public_display_status(attachment: Attachment, now: datetime | None = None) -> str:
+    """API が返す表示用のファイルの状態。
+
+    動画の圧縮の結果は、API を止める夜間には届かない。送信から UPLOAD_TIMEOUT と
+    PROCESSING_TIMEOUT を足した時間を過ぎても none の動画は、圧縮できなかったとみなす。
+    """
+    if (
+        attachment.kind == AttachmentKind.VIDEO
+        and attachment.status == AttachmentStatus.READY
+        and attachment.display_status == AttachmentDisplayStatus.NONE
+        and (now or timezone.now()) - attachment.created_at > UPLOAD_TIMEOUT + PROCESSING_TIMEOUT
+    ):
+        return AttachmentDisplayStatus.FAILED
+    return attachment.display_status
 
 
 def presigned_post(attachment: Attachment) -> dict[str, Any]:

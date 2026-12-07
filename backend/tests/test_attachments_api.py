@@ -72,11 +72,23 @@ def aws(settings, monkeypatch):
     attachments.stepfunctions_client.cache_clear()
 
 
+class Delivered(list):
+    """配ったもの。（ルームの id, メッセージ）を並べ、出せる添付の id を visible に並べる。"""
+
+    def __init__(self):
+        super().__init__()
+        self.visible = []
+
+    def record(self, room_id, message, visible_attachment_ids):
+        self.append((room_id, message))
+        self.visible.append(visible_attachment_ids)
+
+
 @pytest.fixture
 def updates(monkeypatch):
-    """message.updated として配ったもの。（ルームの id, メッセージ）を並べる。"""
-    delivered = []
-    monkeypatch.setattr(views, "broadcast_message_updated", lambda *args: delivered.append(args))
+    """message.updated として配ったもの。"""
+    delivered = Delivered()
+    monkeypatch.setattr(views, "broadcast_message_updated", delivered.record)
     return delivered
 
 
@@ -228,8 +240,8 @@ def test_send_creates_uploading_attachments_with_presigned_post(client, alice, r
 def test_send_broadcasts_message_without_upload(
     client, alice, room, aws, monkeypatch, django_capture_on_commit_callbacks
 ):
-    delivered = []
-    monkeypatch.setattr(views, "broadcast_message", lambda *args: delivered.append(args))
+    delivered = Delivered()
+    monkeypatch.setattr(views, "broadcast_message", delivered.record)
     client.force_login(alice)
 
     with django_capture_on_commit_callbacks(execute=True):
@@ -238,6 +250,7 @@ def test_send_broadcasts_message_without_upload(
     assert response.status_code == 201
     listed = client.get(f"/api/rooms/{room.id}/messages/").json()
     assert delivered == [(room.id, listed[-1])]
+    assert delivered.visible == [[]]
     assert "upload" not in delivered[0][1]["attachments"][0]
 
 
@@ -430,16 +443,63 @@ def test_complete_rejects_other_than_sender(client, alice, bob, carol, room, aws
     assert statuses(attachment) == ["uploading"]
 
 
-@pytest.mark.django_db
-def test_list_display_url_follows_display_status(client, alice, room, aws):
-    message = Message.objects.create(room=room, sender=alice, body="")
-    image = make_attachment(
+def ready(message, **fields):
+    return make_attachment(
         message,
         status=AttachmentStatus.READY,
         display_status=AttachmentDisplayStatus.READY,
-        filename="写真 1.png",
+        **fields,
     )
-    video = make_attachment(
+
+
+def disposition(url):
+    return parse_qs(urlparse(url).query).get("response-content-disposition")
+
+
+@pytest.mark.django_db
+def test_list_urls_point_to_display_files_and_never_to_originals(client, alice, room, aws):
+    message = Message.objects.create(room=room, sender=alice, body="")
+    image = ready(message, filename="写真 1.png")
+    video = ready(message, kind="video", content_type="video/mp4", filename="clip.mov")
+    pdf = ready(message, kind="pdf", content_type="application/pdf", filename="資料.pdf")
+    client.force_login(alice)
+
+    response = client.get(f"/api/rooms/{room.id}/messages/")
+
+    assert response.status_code == 200
+    listed = {a["id"]: a for a in response.json()[0]["attachments"]}
+    image_entry, video_entry, pdf_entry = (listed[str(a.id)] for a in (image, video, pdf))
+    assert url_key(image_entry["display_url"]) == f"display/{room.id}/{image.id}.webp"
+    assert url_key(image_entry["file_url"]) == f"display/{room.id}/{image.id}.webp"
+    assert url_key(video_entry["display_url"]) == f"display/{room.id}/{video.id}.mp4"
+    assert url_key(video_entry["file_url"]) == f"display/{room.id}/{video.id}.mp4"
+    assert pdf_entry["display_url"] is None
+    assert url_key(pdf_entry["file_url"]) == f"display/{room.id}/{pdf.id}.pdf"
+
+    for item, entry in ((image, image_entry), (video, video_entry), (pdf, pdf_entry)):
+        assert url_key(entry["thumbnail_url"]) == f"thumbnails/{room.id}/{item.id}.webp"
+        for name in ("thumbnail_url", "display_url", "file_url"):
+            if entry[name] is not None:
+                assert not url_key(entry[name]).startswith("attachments/")
+        query = parse_qs(urlparse(entry["file_url"]).query)
+        assert query["X-Amz-Expires"] == ["3600"]
+        assert urlparse(entry["thumbnail_url"]).hostname == f"{BUCKET}.s3.{REGION}.amazonaws.com"
+
+    assert disposition(image_entry["file_url"]) == [
+        "attachment; filename*=UTF-8''%E5%86%99%E7%9C%9F%201.webp"
+    ]
+    assert disposition(video_entry["file_url"]) == ["attachment; filename*=UTF-8''clip.mp4"]
+    assert disposition(pdf_entry["file_url"]) == [
+        "attachment; filename*=UTF-8''%E8%B3%87%E6%96%99.pdf"
+    ]
+    assert disposition(image_entry["display_url"]) is None
+    assert disposition(video_entry["display_url"]) is None
+
+
+@pytest.mark.django_db
+def test_list_gives_no_urls_to_attachments_that_cannot_be_shown(client, alice, room, aws):
+    message = Message.objects.create(room=room, sender=alice, body="")
+    video_compressing = make_attachment(
         message, kind="video", content_type="video/mp4", status=AttachmentStatus.READY
     )
     video_failed = make_attachment(
@@ -449,38 +509,19 @@ def test_list_display_url_follows_display_status(client, alice, room, aws):
         status=AttachmentStatus.READY,
         display_status=AttachmentDisplayStatus.FAILED,
     )
-    pdf = make_attachment(
-        message, kind="pdf", content_type="application/pdf", status=AttachmentStatus.READY
-    )
     processing = make_attachment(message, status=AttachmentStatus.PROCESSING)
     client.force_login(alice)
 
     response = client.get(f"/api/rooms/{room.id}/messages/")
 
-    assert response.status_code == 200
     listed = {a["id"]: a for a in response.json()[0]["attachments"]}
-    assert url_key(listed[str(image.id)]["display_url"]) == f"display/{room.id}/{image.id}.webp"
-    assert url_key(listed[str(video.id)]["display_url"]) == original(room, video)
-    assert url_key(listed[str(video_failed.id)]["display_url"]) == original(room, video_failed)
-    assert listed[str(pdf.id)]["display_url"] is None
-
-    for item in (image, video, video_failed, pdf):
+    for item in (video_compressing, video_failed, processing):
         entry = listed[str(item.id)]
-        assert url_key(entry["thumbnail_url"]) == f"thumbnails/{room.id}/{item.id}.webp"
-        file_url = urlparse(entry["file_url"])
-        assert file_url.path.lstrip("/") == original(room, item)
-        query = parse_qs(file_url.query)
-        assert query["response-content-disposition"][0].startswith("attachment;")
-        assert query["X-Amz-Expires"] == ["3600"]
-        assert urlparse(entry["thumbnail_url"]).hostname == f"{BUCKET}.s3.{REGION}.amazonaws.com"
-
-    image_disposition = parse_qs(urlparse(listed[str(image.id)]["file_url"]).query)
-    assert image_disposition["response-content-disposition"] == [
-        "attachment; filename*=UTF-8''%E5%86%99%E7%9C%9F%201.png"
-    ]
-    display_query = parse_qs(urlparse(listed[str(image.id)]["display_url"]).query)
-    assert "response-content-disposition" not in display_query
-
+        assert (entry["thumbnail_url"], entry["display_url"], entry["file_url"]) == (
+            None,
+            None,
+            None,
+        )
     assert listed[str(processing.id)] == {
         "id": str(processing.id),
         "kind": "image",
@@ -492,6 +533,24 @@ def test_list_display_url_follows_display_status(client, alice, room, aws):
         "display_url": None,
         "file_url": None,
     }
+
+
+@pytest.mark.parametrize(
+    ("kind", "filename", "expected"),
+    [
+        pytest.param("image", "写真.png", "写真.webp", id="画像"),
+        pytest.param("image", "a.b.jpeg", "a.b.webp", id="点が2つ"),
+        pytest.param("image", "noext", "noext.webp", id="拡張子なし"),
+        pytest.param("image", ".png", ".png.webp", id="点で始まる"),
+        pytest.param("video", "clip.MOV", "clip.mp4", id="動画"),
+        pytest.param("video", "clip.mp4", "clip.mp4", id="動画のmp4"),
+        pytest.param("pdf", "資料.v2.pdf", "資料.v2.pdf", id="PDFはそのまま"),
+    ],
+)
+def test_download_filename_replaces_extension_for_images_and_videos(kind, filename, expected):
+    attachment = Attachment(kind=kind, filename=filename)
+
+    assert attachments.download_filename(attachment) == expected
 
 
 @pytest.mark.django_db
@@ -579,6 +638,124 @@ def test_list_returns_processing_past_upload_and_processing_timeouts_as_failed(
     assert statuses(stale, processing) == ["processing", "processing"]
 
 
+@pytest.mark.django_db
+def test_list_returns_all_attachments_to_sender_and_only_visible_ones_to_others(
+    client, alice, bob, room, aws
+):
+    message = Message.objects.create(room=room, sender=alice, body="")
+    uploading = make_attachment(message)
+    processing = make_attachment(message, status=AttachmentStatus.PROCESSING)
+    compressing = make_attachment(
+        message, kind="video", content_type="video/mp4", status=AttachmentStatus.READY
+    )
+    failed = make_attachment(message, status=AttachmentStatus.FAILED)
+    infected = make_attachment(message, status=AttachmentStatus.INFECTED)
+    display_failed = make_attachment(
+        message,
+        kind="video",
+        content_type="video/mp4",
+        status=AttachmentStatus.READY,
+        display_status=AttachmentDisplayStatus.FAILED,
+    )
+    visible = ready(message)
+    expired_visible = ready(message)
+    set_created_at(expired_visible, timedelta(days=90, minutes=1))
+    expired_hidden = make_attachment(message, status=AttachmentStatus.PROCESSING)
+    set_created_at(expired_hidden, timedelta(days=90, minutes=1))
+    everything = [
+        uploading,
+        processing,
+        compressing,
+        failed,
+        infected,
+        display_failed,
+        visible,
+        expired_visible,
+        expired_hidden,
+    ]
+
+    client.force_login(alice)
+    own = client.get(f"/api/rooms/{room.id}/messages/").json()
+    client.force_login(bob)
+    others = client.get(f"/api/rooms/{room.id}/messages/").json()
+
+    assert {a["id"] for a in own[0]["attachments"]} == {str(a.id) for a in everything}
+    shown = {a["id"]: a for a in others[0]["attachments"]}
+    assert {i: a["status"] for i, a in shown.items()} == {
+        str(visible.id): "ready",
+        str(expired_visible.id): "expired",
+    }
+    assert url_key(shown[str(visible.id)]["file_url"]) == f"display/{room.id}/{visible.id}.webp"
+    assert shown[str(expired_visible.id)]["file_url"] is None
+
+
+@pytest.mark.django_db
+def test_list_keeps_message_with_body_and_drops_its_hidden_attachments_for_others(
+    client, alice, bob, room, aws
+):
+    message = Message.objects.create(room=room, sender=alice, body="見て")
+    make_attachment(message, status=AttachmentStatus.FAILED)
+    client.force_login(bob)
+
+    listed = client.get(f"/api/rooms/{room.id}/messages/").json()
+
+    assert [(m["id"], m["body"], m["attachments"]) for m in listed] == [(message.id, "見て", [])]
+
+
+@pytest.mark.django_db
+def test_list_leaves_out_empty_messages_without_visible_attachments_without_shortening_page(
+    client, alice, bob, room, aws
+):
+    texts = [
+        Message.objects.create(room=room, sender=alice, body=f"m{i}")
+        for i in range(views.LATEST_MESSAGE_COUNT)
+    ]
+    hidden = []
+    for status in (AttachmentStatus.PROCESSING, AttachmentStatus.FAILED, AttachmentStatus.READY):
+        message = Message.objects.create(room=room, sender=alice, body="")
+        make_attachment(message, kind="video", content_type="video/mp4", status=status)
+        hidden.append(message)
+    shown = Message.objects.create(room=room, sender=alice, body="")
+    ready(shown)
+
+    client.force_login(bob)
+    others = client.get(f"/api/rooms/{room.id}/messages/").json()
+    client.force_login(alice)
+    own = client.get(f"/api/rooms/{room.id}/messages/").json()
+
+    assert len(others) == views.LATEST_MESSAGE_COUNT
+    assert [m["id"] for m in others] == [m.id for m in [*texts[1:], shown]]
+    assert len(own) == views.LATEST_MESSAGE_COUNT
+    assert [m["id"] for m in own[-4:]] == [m.id for m in [*hidden, shown]]
+
+
+@pytest.mark.django_db
+def test_list_returns_video_display_status_none_past_timeouts_as_failed(client, alice, room, aws):
+    message = Message.objects.create(room=room, sender=alice, body="")
+    video = {"kind": "video", "content_type": "video/mp4", "status": AttachmentStatus.READY}
+    stale = make_attachment(message, **video)
+    set_created_at(stale, timedelta(hours=2, minutes=1))
+    compressing = make_attachment(message, **video)
+    set_created_at(compressing, timedelta(hours=1, minutes=59))
+    image = make_attachment(message, status=AttachmentStatus.READY)
+    set_created_at(image, timedelta(hours=2, minutes=1))
+    infected = make_attachment(message, **{**video, "status": AttachmentStatus.INFECTED})
+    set_created_at(infected, timedelta(hours=2, minutes=1))
+    client.force_login(alice)
+
+    response = client.get(f"/api/rooms/{room.id}/messages/")
+
+    listed = {a["id"]: a for a in response.json()[0]["attachments"]}
+    assert listed[str(infected.id)]["display_status"] == "none"
+    assert (listed[str(stale.id)]["status"], listed[str(stale.id)]["display_status"]) == (
+        "ready",
+        "failed",
+    )
+    assert listed[str(compressing.id)]["display_status"] == "none"
+    assert listed[str(image.id)]["display_status"] == "none"
+    assert display_statuses(stale, compressing) == ["none", "none"]
+
+
 INTERNAL_TOKEN = "test-internal-token"
 RESULTS_PATH = "/api/internal/attachments/results/"
 
@@ -626,7 +803,7 @@ def test_results_update_attachments_and_broadcast_after_commit(
             message,
             [
                 result(image, status="ready", display_status="ready"),
-                result(pdf, status="ready"),
+                result(pdf, status="ready", display_status="ready"),
                 result(infected, status="infected"),
                 result(failed, status="failed"),
             ],
@@ -638,11 +815,12 @@ def test_results_update_attachments_and_broadcast_after_commit(
     assert len(callbacks) == 1
     callbacks[0]()
     assert statuses(image, pdf, infected, failed) == ["ready", "ready", "infected", "failed"]
-    assert display_statuses(image, pdf) == ["ready", "none"]
+    assert display_statuses(image, pdf) == ["ready", "ready"]
 
     client.force_login(alice)
     listed = client.get(f"/api/rooms/{room.id}/messages/").json()
     assert updates == [(room.id, listed[-1])]
+    assert updates.visible == [[str(image.id), str(pdf.id)]]
     delivered = {a["id"]: a for a in updates[0][1]["attachments"]}
     assert url_key(delivered[str(image.id)]["display_url"]) == f"display/{room.id}/{image.id}.webp"
     assert url_key(delivered[str(pdf.id)]["thumbnail_url"]) == f"thumbnails/{room.id}/{pdf.id}.webp"
@@ -733,7 +911,9 @@ def test_video_status_then_display_status_broadcasts_twice(
     assert len(updates) == 1
     thumbnail_ready = updates[0][1]["attachments"][0]
     assert (thumbnail_ready["status"], thumbnail_ready["display_status"]) == ("ready", "none")
-    assert url_key(thumbnail_ready["display_url"]) == original(room, video)
+    assert thumbnail_ready["thumbnail_url"] is None
+    assert thumbnail_ready["display_url"] is None
+    assert updates.visible[0] == []
 
     with django_capture_on_commit_callbacks(execute=True):
         assert post_results(message, [result(video, display_status="ready")]).status_code == 204
@@ -743,6 +923,7 @@ def test_video_status_then_display_status_broadcasts_twice(
     compressed = updates[1][1]["attachments"][0]
     assert compressed["display_status"] == "ready"
     assert url_key(compressed["display_url"]) == f"display/{room.id}/{video.id}.mp4"
+    assert updates.visible[1] == [str(video.id)]
     assert updates[1] == (room.id, client.get(f"/api/rooms/{room.id}/messages/").json()[-1])
 
 

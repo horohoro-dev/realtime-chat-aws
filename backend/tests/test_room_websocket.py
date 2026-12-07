@@ -10,8 +10,16 @@ from channels.testing import HttpCommunicator, WebsocketCommunicator
 from django.conf import settings
 from django.test import Client
 
-from apps.rooms import consumers, realtime
-from apps.rooms.models import Membership, Room
+from apps.rooms import attachments, consumers, realtime
+from apps.rooms.models import (
+    Attachment,
+    AttachmentDisplayStatus,
+    AttachmentKind,
+    AttachmentStatus,
+    Membership,
+    Message,
+    Room,
+)
 from config.asgi import application
 
 ALLOWED_ORIGIN = "https://app.example.test"
@@ -202,15 +210,138 @@ def test_posted_message_is_delivered_only_to_same_room(alice, bob):
 def test_updated_message_is_delivered_as_message_updated(alice):
     room = make_room("general", alice)
     client = logged_in_client(alice)
-    message = {"id": 1, "body": "こんにちは", "attachments": []}
+    message = {"id": 1, "sender": {"id": alice.id}, "body": "こんにちは", "attachments": []}
 
     async def run():
         async with websocket(f"/ws/rooms/{room.id}/", headers(client)) as (ws, connected):
             assert connected
-            await sync_to_async(realtime.broadcast_message_updated)(room.id, message)
+            await sync_to_async(realtime.broadcast_message_updated)(room.id, message, [])
             return await ws.receive_json_from()
 
     assert async_to_sync(run)() == {"type": "message.updated", "message": message}
+
+
+def attachment_entry(attachment_id, status="ready"):
+    return {"id": attachment_id, "status": status}
+
+
+@pytest.mark.parametrize(
+    "broadcast",
+    [
+        pytest.param(realtime.broadcast_message, id="送信"),
+        pytest.param(realtime.broadcast_message_updated, id="message.updated"),
+    ],
+)
+def test_others_receive_only_visible_attachments(alice, bob, broadcast):
+    room = make_room("general", alice, members=[bob])
+    alice_client = logged_in_client(alice)
+    bob_client = logged_in_client(bob)
+    with_body = {
+        "id": 1,
+        "sender": {"id": alice.id},
+        "body": "見て",
+        "attachments": [attachment_entry("a"), attachment_entry("b", "failed")],
+    }
+    without_body = {
+        "id": 2,
+        "sender": {"id": alice.id},
+        "body": "",
+        "attachments": [attachment_entry("c", "processing")],
+    }
+
+    async def run():
+        async with (
+            websocket(f"/ws/rooms/{room.id}/", headers(alice_client)) as (mine, mine_ok),
+            websocket(f"/ws/rooms/{room.id}/", headers(bob_client)) as (others, others_ok),
+        ):
+            assert mine_ok
+            assert others_ok
+            await sync_to_async(broadcast)(room.id, with_body, ["a"])
+            await sync_to_async(broadcast)(room.id, without_body, [])
+            own = [await mine.receive_json_from(), await mine.receive_json_from()]
+            received = await others.receive_json_from()
+            return own, received, await others.receive_nothing()
+
+    own, received, nothing_more = async_to_sync(run)()
+
+    assert [m["message"] for m in own] == [with_body, without_body]
+    assert received["message"] == {**with_body, "attachments": [attachment_entry("a")]}
+    assert nothing_more is True
+
+
+@pytest.fixture
+def attachment_settings(settings, monkeypatch):
+    settings.ATTACHMENTS_BUCKET = "rc-attachments-test"
+    settings.ATTACHMENTS_STATE_MACHINE_ARN = (
+        "arn:aws:states:ap-northeast-1:123456789012:stateMachine:rc-attachments-test"
+    )
+    settings.AWS_REGION = "ap-northeast-1"
+    settings.INTERNAL_API_TOKEN = "test-internal-token"
+    monkeypatch.setenv("AWS_ACCESS_KEY_ID", "testing")
+    monkeypatch.setenv("AWS_SECRET_ACCESS_KEY", "testing")
+    monkeypatch.delenv("AWS_SESSION_TOKEN", raising=False)
+    monkeypatch.delenv("AWS_PROFILE", raising=False)
+    attachments.s3_client.cache_clear()
+    yield
+    attachments.s3_client.cache_clear()
+
+
+@pytest.mark.usefixtures("attachment_settings")
+def test_empty_message_reaches_others_when_video_becomes_visible(alice, bob):
+    room = make_room("general", alice, members=[bob])
+    alice_client = logged_in_client(alice)
+    bob_client = logged_in_client(bob)
+    message = Message.objects.create(room=room, sender=alice, body="")
+    video = Attachment.objects.create(
+        message=message,
+        kind=AttachmentKind.VIDEO,
+        content_type="video/mp4",
+        size=1234,
+        filename="clip.mov",
+        status=AttachmentStatus.PROCESSING,
+    )
+
+    def post_result(**fields):
+        response = Client().post(
+            "/api/internal/attachments/results/",
+            {"message_id": message.id, "results": [{"id": str(video.id), **fields}]},
+            content_type="application/json",
+            headers={"X-Internal-Token": "test-internal-token"},
+        )
+        assert response.status_code == 204
+
+    async def run():
+        async with (
+            websocket(f"/ws/rooms/{room.id}/", headers(alice_client)) as (mine, mine_ok),
+            websocket(f"/ws/rooms/{room.id}/", headers(bob_client)) as (others, others_ok),
+        ):
+            assert mine_ok
+            assert others_ok
+            await sync_to_async(post_result)(status="ready")
+            thumbnail_ready = await mine.receive_json_from()
+            not_yet = await others.receive_nothing()
+            await sync_to_async(post_result)(display_status="ready")
+            return (
+                thumbnail_ready,
+                not_yet,
+                await mine.receive_json_from(),
+                await others.receive_json_from(),
+            )
+
+    thumbnail_ready, not_yet, own, received = async_to_sync(run)()
+
+    assert thumbnail_ready["type"] == "message.updated"
+    assert thumbnail_ready["message"]["attachments"][0]["display_status"] == "none"
+    assert not_yet is True
+    assert received == own
+    assert received["type"] == "message.updated"
+    [shown] = received["message"]["attachments"]
+    assert (shown["id"], shown["status"], shown["display_status"]) == (
+        str(video.id),
+        "ready",
+        AttachmentDisplayStatus.READY,
+    )
+    assert shown["file_url"] is not None
 
 
 def test_removing_member_closes_their_connection_to_that_room(alice, bob):
@@ -328,3 +459,16 @@ def test_health_check_through_asgi():
 
     assert response["status"] == 200
     assert json.loads(response["body"]) == {"status": "ok"}
+
+
+def test_message_for_viewer_without_visible_ids_shows_no_attachments_to_others():
+    message = {"sender": {"id": 1}, "body": "", "attachments": [{"id": "a"}]}
+    event = {"type": realtime.MESSAGE_EVENT_TYPE, "message": message}
+
+    assert realtime.message_for_viewer(event, 1) == message
+    assert realtime.message_for_viewer(event, 2) is None
+    assert realtime.message_for_viewer({**event, "message": {**message, "body": "x"}}, 2) == {
+        **message,
+        "body": "x",
+        "attachments": [],
+    }

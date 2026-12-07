@@ -81,7 +81,8 @@ UPLOAD_SCHEMA = {
 
 class AttachmentSerializer(serializers.ModelSerializer):
     status = serializers.SerializerMethodField()
-    # 3つの URL は S3 の署名付き GET で、1時間で切れる
+    display_status = serializers.SerializerMethodField()
+    # 3つの URL は S3 の署名付き GET で、1時間で切れる。出せる添付にだけ付ける
     thumbnail_url = serializers.SerializerMethodField()
     display_url = serializers.SerializerMethodField()
     file_url = serializers.SerializerMethodField()
@@ -105,31 +106,33 @@ class AttachmentSerializer(serializers.ModelSerializer):
     def get_status(self, attachment: Attachment) -> str:
         return attachments.public_status(attachment)
 
-    def _is_ready(self, attachment: Attachment) -> bool:
-        return attachments.public_status(attachment) == AttachmentStatus.READY
+    @extend_schema_field(serializers.ChoiceField(choices=AttachmentDisplayStatus.choices))
+    def get_display_status(self, attachment: Attachment) -> str:
+        return attachments.public_display_status(attachment)
+
+    def _has_urls(self, attachment: Attachment) -> bool:
+        return attachments.is_visible(attachment) and (
+            attachments.public_status(attachment) == AttachmentStatus.READY
+        )
 
     def get_thumbnail_url(self, attachment: Attachment) -> str | None:
-        if not self._is_ready(attachment):
+        if not self._has_urls(attachment):
             return None
         return attachments.presigned_get(attachments.thumbnail_key(attachment))
 
     def get_display_url(self, attachment: Attachment) -> str | None:
-        """ready の画像と動画だけ。表示用のファイルがまだないか作れなかったときは、元のファイル。"""
-        if attachment.kind == AttachmentKind.PDF or not self._is_ready(attachment):
+        """画像と動画の表示用のファイル。PDF には付けない。"""
+        if attachment.kind == AttachmentKind.PDF or not self._has_urls(attachment):
             return None
-        key = (
-            attachments.display_key(attachment)
-            if attachment.display_status == AttachmentDisplayStatus.READY
-            else attachments.original_key(attachment)
-        )
-        return attachments.presigned_get(key)
+        return attachments.presigned_get(attachments.display_key(attachment))
 
     def get_file_url(self, attachment: Attachment) -> str | None:
-        """元のファイルを、ブラウザで開かずに保存させる URL。"""
-        if not self._is_ready(attachment):
+        """表示用のファイル（PDF は表示用の置き場所の写し）を、ブラウザで開かずに保存させる URL。"""
+        if not self._has_urls(attachment):
             return None
         return attachments.presigned_get(
-            attachments.original_key(attachment), download_filename=attachment.filename
+            attachments.display_key(attachment),
+            download_filename=attachments.download_filename(attachment),
         )
 
 
