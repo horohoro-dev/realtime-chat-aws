@@ -221,7 +221,9 @@ module "s3" {
   attachments = {
     allowed_origins = ["https://${local.app_host}"]
     expiration_days = local.attachments.expiration_days
+    scan_prefixes   = local.attachments.scan_prefixes
   }
+  attachments_malware_protection_role_arn = module.iam_role.role_arn_malware_protection
 }
 
 # 画面（S3）と /api/*、/ws/*（ALB）を、app_host の1つのドメインで配信する

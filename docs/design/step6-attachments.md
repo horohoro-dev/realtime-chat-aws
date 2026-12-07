@@ -176,6 +176,12 @@ S3 のキー：
 - バージョニングはしない。添付の削除の機能がなく、上書きもしない（キーは毎回新しい UUID）ため。
 - バックアップ（[構成の全体像](architecture.md)の 3.6 で Step 6 に回したもの）：取らない。添付を消す機能がなく、誤って消すのは Terraform の操作だけなので、バケットに `prevent_destroy` を付けて防ぐ。
 - ライフサイクル：バケットのすべてのオブジェクト（元のファイル、サムネイル、表示用）を、作ってから90日で消す。送信の途中で止まって、どのメッセージにも表示されないファイルも、これで消える。
+- バケットのポリシー：
+  - HTTPS 以外の通信を拒む。
+  - `attachments/` の下（GuardDuty が検査する接頭辞）の `s3:GetObject` と `s3:GetObjectVersion` を、タグ `GuardDutyMalwareScanStatus` が `NO_THREATS_FOUND` でなければ拒む（`s3:ExistingObjectTag/GuardDutyMalwareScanStatus` の `StringNotEquals`。タグがないときも拒む）。`HeadObject` の権限も `s3:GetObject` なので、同じく拒まれる。文と操作は、GuardDuty ユーザーガイドの「Using tag-based access control (TBAC) with Malware Protection for S3」の例に合わせる。
+  - 理由：署名付き POST は期限の15分の間なら何回でも使えるので、送った本人は検査や処理が終わった後でも、同じキーの元のファイルを差し替えられる。`file_url` と `display_url` は同じキーを指すので、ポリシーがなければ検査していない内容が配られうる。差し替えたファイルは GuardDuty が検査し直してタグを付け直すので、検査の前と、マルウェアと判定された後のファイルは、署名付き GET でも 403 になる。
+  - GuardDuty の検査のロールは、タグを付ける前に読むので、`aws:PrincipalArn` の条件でこの文から外す。処理の Lambda と ECS のタスクは、Step Functions が `NO_THREATS_FOUND` を確かめた後にだけ元のファイルを読むので、外さない。
+  - サムネイル（`thumbnails/`）と表示用のファイル（`display/`）は検査しないので、この文の対象にしない。
 - VPC に S3 のゲートウェイエンドポイントを足し、プライベートサブネットのルートテーブルに付ける。動画の圧縮のタスクが S3 を読み書きする通信を、NAT インスタンスに通さないため。ゲートウェイエンドポイントは料金がかからない。
 
 ### 6.2 GuardDuty の S3 のマルウェア検査
