@@ -109,6 +109,9 @@ COPY pyproject.toml ./
 COPY *.py ./
 COPY tests/ tests/
 
+# OpenH264 を持つ ffmpeg がないときに、テストを飛ばさずに失敗させる（tests/conftest.py）
+ENV COMPRESS_VIDEO_REQUIRE_FFMPEG=1
+
 USER 65534:65534
 
 CMD ["pytest", "-p", "no:cacheprovider"]

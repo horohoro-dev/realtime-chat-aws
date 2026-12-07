@@ -14,19 +14,24 @@ def ffmpeg() -> str:
     """OpenH264 のエンコーダーを持つ ffmpeg のパス。
 
     環境変数 FFMPEG_PATH があればそれを、なければ PATH にある ffmpeg を使う。
-    OpenH264 を持たない ffmpeg では、圧縮のテストができないので失敗させる。
+    OpenH264 を持つ ffmpeg がなければ、圧縮のテストはできない。
+    手元では飛ばし、環境変数 COMPRESS_VIDEO_REQUIRE_FFMPEG が 1 のとき（Dockerfile の test の段。
+    CI はこのイメージでテストを動かす）は失敗させる。
     """
     path = os.environ.get("FFMPEG_PATH") or shutil.which("ffmpeg")
-    if path is None:
-        pytest.fail("ffmpeg がない。make test-image でイメージの中でテストを動かす")
-    encoders = subprocess.run(  # noqa: S603  引数はリストで渡す
-        [path, "-hide_banner", "-encoders"], capture_output=True, text=True, check=True
-    ).stdout
+    encoders = ""
+    if path is not None:
+        encoders = subprocess.run(  # noqa: S603  引数はリストで渡す
+            [path, "-hide_banner", "-encoders"], capture_output=True, text=True, check=True
+        ).stdout
     if " libopenh264 " not in encoders:
-        pytest.fail(
-            f"{path} は libopenh264 のエンコーダーを持たない。"
+        reason = (
+            f"OpenH264 のエンコーダーを持つ ffmpeg がない（{path}）。"
             "make test-image でイメージの中でテストを動かすか、FFMPEG_PATH で ffmpeg を指定する"
         )
+        if os.environ.get("COMPRESS_VIDEO_REQUIRE_FFMPEG") == "1":
+            pytest.fail(reason)
+        pytest.skip(reason)
     return path
 
 
