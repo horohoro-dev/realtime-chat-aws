@@ -253,3 +253,31 @@ resource "aws_vpc_security_group_egress_rule" "notify_result_https" {
   from_port         = 443
   to_port           = 443
 }
+
+/************************************************************
+添付の動画を圧縮する ECS のタスクの SG。受信は受けない
+************************************************************/
+resource "aws_security_group" "compress_video" {
+  count       = var.compress_video_enabled ? 1 : 0
+  name        = "rc-compress-video-${var.env}"
+  description = "ECS tasks that compress attached videos"
+  vpc_id      = var.vpc_id
+
+  tags = {
+    Name = "rc-compress-video-${var.env}"
+  }
+}
+
+# ECR からのイメージの取得と CloudWatch Logs への書き込みは NAT インスタンスを、
+# S3 の読み書きはゲートウェイエンドポイントを通る。どちらも HTTPS で、
+# NAT インスタンスの先の AWS の API のアドレスは決まらないので、送信先のアドレスを限れない
+#trivy:ignore:AWS-0104
+resource "aws_vpc_security_group_egress_rule" "compress_video_https" {
+  count             = var.compress_video_enabled ? 1 : 0
+  security_group_id = aws_security_group.compress_video[0].id
+  description       = "HTTPS to AWS APIs through the NAT instance and the S3 gateway endpoint"
+  cidr_ipv4         = "0.0.0.0/0"
+  ip_protocol       = "tcp"
+  from_port         = 443
+  to_port           = 443
+}

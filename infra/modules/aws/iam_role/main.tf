@@ -4,7 +4,7 @@
 locals {
   hcp_sub_prefix = "organization:${var.hcp_organization}:project:${var.hcp_project}:workspace:${var.hcp_workspace}"
 
-  # var.ecs、var.github_deploy、var.github_image_source、var.scheduler、var.malware_protection、var.attachments_lambda が null のときは、それぞれのロールを作らない
+  # var.ecs、var.github_deploy、var.github_image_source、var.scheduler、var.malware_protection、var.attachments_lambda、var.compress_video が null のときは、それぞれのロールを作らない
   ecs_enabled                 = var.ecs != null
   scheduler_enabled           = var.scheduler != null
   github_deploy_enabled       = var.github_deploy != null
@@ -12,6 +12,7 @@ locals {
   github_oidc_enabled         = local.github_deploy_enabled || local.github_image_source_enabled
   malware_protection_enabled  = var.malware_protection != null
   attachments_lambda_enabled  = var.attachments_lambda != null
+  compress_video_enabled      = var.compress_video != null
   api_attachments_enabled     = local.ecs_enabled && try(var.ecs.api_attachments, null) != null
 
   malware_protection_rule_arn              = "arn:aws:events:${data.aws_region.current.region}:${data.aws_caller_identity.current.account_id}:rule/DO-NOT-DELETE-AmazonGuardDutyMalwareProtectionS3*"
@@ -617,6 +618,98 @@ resource "aws_iam_role_policy" "attachments_notify_result" {
         Action   = "secretsmanager:GetSecretValue"
         Resource = var.attachments_lambda.internal_token_secret_arn
       }
+    ]
+  })
+}
+
+/************************************************************
+添付の動画を圧縮する ECS のタスクの実行ロール（ECS がイメージの取得とログの書き込みに使う）
+************************************************************/
+resource "aws_iam_role" "compress_video_task_execution" {
+  count       = local.compress_video_enabled ? 1 : 0
+  name        = "rc-compress-video-task-execution-${var.env}"
+  description = "Execution role for the video compression task. Allows ECS to pull images and write logs."
+  assume_role_policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [
+      {
+        Action    = "sts:AssumeRole"
+        Effect    = "Allow"
+        Principal = { Service = "ecs-tasks.amazonaws.com" }
+      }
+    ]
+  })
+}
+
+# ecr:GetAuthorizationToken は、リソースを指定できない
+#trivy:ignore:AWS-0057
+resource "aws_iam_role_policy" "compress_video_task_execution" {
+  count = local.compress_video_enabled ? 1 : 0
+  name  = "pull-images-and-write-logs"
+  role  = aws_iam_role.compress_video_task_execution[0].id
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [
+      {
+        Sid      = "EcrLogin"
+        Effect   = "Allow"
+        Action   = "ecr:GetAuthorizationToken"
+        Resource = "*"
+      },
+      {
+        Sid      = "PullImages"
+        Effect   = "Allow"
+        Action   = ["ecr:BatchCheckLayerAvailability", "ecr:BatchGetImage", "ecr:GetDownloadUrlForLayer"]
+        Resource = var.compress_video.ecr_repository_arn
+      },
+      {
+        Sid      = "WriteLogs"
+        Effect   = "Allow"
+        Action   = ["logs:CreateLogStream", "logs:PutLogEvents"]
+        Resource = "${trimsuffix(var.compress_video.log_group_arn, ":*")}:*"
+      },
+    ]
+  })
+}
+
+/************************************************************
+添付の動画を圧縮する ECS のタスクロール（コンテナが S3 を読み書きするときの権限）
+************************************************************/
+resource "aws_iam_role" "compress_video_task" {
+  count       = local.compress_video_enabled ? 1 : 0
+  name        = "rc-compress-video-task-${var.env}"
+  description = "Task role for the video compression task. Allows reading original videos and writing display videos."
+  assume_role_policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [
+      {
+        Action    = "sts:AssumeRole"
+        Effect    = "Allow"
+        Principal = { Service = "ecs-tasks.amazonaws.com" }
+      }
+    ]
+  })
+}
+
+resource "aws_iam_role_policy" "compress_video_task" {
+  count = local.compress_video_enabled ? 1 : 0
+  name  = "compress-videos"
+  role  = aws_iam_role.compress_video_task[0].id
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [
+      {
+        Sid      = "ReadOriginals"
+        Effect   = "Allow"
+        Action   = "s3:GetObject"
+        Resource = "${var.compress_video.bucket_arn}/attachments/*"
+      },
+      {
+        Sid      = "WriteDisplayFiles"
+        Effect   = "Allow"
+        Action   = "s3:PutObject"
+        Resource = "${var.compress_video.bucket_arn}/display/*"
+      },
     ]
   })
 }

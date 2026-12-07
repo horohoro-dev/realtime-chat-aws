@@ -76,6 +76,11 @@ module "iam_role" {
     ]
     internal_token_secret_arn = module.secrets_manager.arn_internal_token
   }
+  compress_video = {
+    ecr_repository_arn = module.ecr.arns_step_functions[local.compress_video]
+    log_group_arn      = module.cloudwatch_log_group.arn_ecs_compress_video
+    bucket_arn         = module.s3.arn_attachments
+  }
   scheduler = {
     ecs_service_arns  = ["${replace(module.ecs.cluster_arn, ":cluster/", ":service/")}/${local.ecs.service_name_api}"]
     rds_instance_arns = [module.rds.arn]
@@ -176,6 +181,7 @@ module "security_group" {
   app_enabled                             = true
   elasticache_enabled                     = true
   notify_result_enabled                   = true
+  compress_video_enabled                  = true
   cloudfront_vpc_origin_security_group_id = module.cloudfront.vpc_origin_security_group_id
 }
 
@@ -305,11 +311,12 @@ module "eventbridge_scheduler" {
 }
 
 module "cloudwatch_log_group" {
-  source                   = "../modules/aws/cloudwatch_log_group"
-  env                      = local.env
-  ecs_retention_in_days    = local.ecs.log_retention_in_days
-  lambda_function_names    = values(local.step_functions_lambda_function_names)
-  lambda_retention_in_days = local.attachments.lambda_log_retention_in_days
+  source                     = "../modules/aws/cloudwatch_log_group"
+  env                        = local.env
+  ecs_retention_in_days      = local.ecs.log_retention_in_days
+  ecs_compress_video_enabled = true
+  lambda_function_names      = values(local.step_functions_lambda_function_names)
+  lambda_retention_in_days   = local.attachments.lambda_log_retention_in_days
 }
 
 # マネージドログインのカスタムドメインは、親のドメイン（app_host）の A レコードができてから作る
@@ -377,6 +384,12 @@ module "parameter_store" {
     "attachments-bucket"                  = module.s3.bucket_attachments
     "attachments-state-machine-arn"       = local.attachments.state_machine_arn
     "internal-token-secret-arn"           = module.secrets_manager.arn_internal_token
+
+    # 添付の動画を圧縮するタスク（backend/ecspresso/compress-video/）
+    "ecr-repository-url-compress-video"      = module.ecr.repository_urls_step_functions[local.compress_video]
+    "sg-id-compress-video"                   = module.security_group.compress_video_id
+    "task-execution-role-arn-compress-video" = module.iam_role.role_arn_compress_video_task_execution
+    "task-role-arn-compress-video"           = module.iam_role.role_arn_compress_video_task
   }
   frontend = {
     "bucket-name"                = module.s3.bucket_frontend

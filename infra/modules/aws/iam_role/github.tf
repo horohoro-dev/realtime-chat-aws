@@ -203,11 +203,15 @@ resource "aws_iam_role_policy" "github_deploy" {
         Sid    = "PassTaskRoles"
         Effect = "Allow"
         Action = "iam:PassRole"
-        Resource = [
-          aws_iam_role.ecs_task_execution[0].arn,
-          aws_iam_role.ecs_task_execution_db_migrator[0].arn,
-          aws_iam_role.ecs_task_api[0].arn,
-        ]
+        Resource = concat(
+          [
+            aws_iam_role.ecs_task_execution[0].arn,
+            aws_iam_role.ecs_task_execution_db_migrator[0].arn,
+            aws_iam_role.ecs_task_api[0].arn,
+          ],
+          aws_iam_role.compress_video_task_execution[*].arn,
+          aws_iam_role.compress_video_task[*].arn,
+        )
         Condition = {
           StringEquals = { "iam:PassedToService" = "ecs-tasks.amazonaws.com" }
         }
