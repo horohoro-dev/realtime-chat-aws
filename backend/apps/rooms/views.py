@@ -3,13 +3,26 @@ from functools import partial
 from django.db import transaction
 from django.shortcuts import get_object_or_404
 from django.utils.functional import cached_property
-from rest_framework import generics
+from drf_spectacular.utils import OpenApiResponse, extend_schema
+from rest_framework import generics, status
+from rest_framework.exceptions import PermissionDenied, ValidationError
 from rest_framework.permissions import IsAuthenticated
+from rest_framework.request import Request
+from rest_framework.response import Response
 
 from apps.accounts.permissions import HasChosenUsername
+from apps.accounts.serializers import DetailSerializer
+from apps.rooms import attachments
 from apps.rooms.models import Membership, Message, Room
 from apps.rooms.realtime import broadcast_message
-from apps.rooms.serializers import MemberSerializer, MessageSerializer, RoomSerializer
+from apps.rooms.serializers import (
+    AttachmentCompleteSerializer,
+    CreatedMessageSerializer,
+    MemberSerializer,
+    MessageCreateSerializer,
+    MessageSerializer,
+    RoomSerializer,
+)
 
 LATEST_MESSAGE_COUNT = 50
 
@@ -82,8 +95,71 @@ class MessageListCreateView(generics.ListCreateAPIView):
             .order_by("-id")
             .values("id")[:LATEST_MESSAGE_COUNT]
         )
-        return Message.objects.filter(id__in=latest_ids).select_related("sender").order_by("id")
+        return (
+            Message.objects.filter(id__in=latest_ids)
+            .select_related("sender")
+            .prefetch_related("attachments")
+            .order_by("id")
+        )
 
-    def perform_create(self, serializer):
-        serializer.save(room=self.room, sender=self.request.user)
-        transaction.on_commit(partial(broadcast_message, self.room.id, serializer.data))
+    @extend_schema(request=MessageCreateSerializer, responses={201: CreatedMessageSerializer})
+    def post(self, request, *args, **kwargs):
+        return super().post(request, *args, **kwargs)
+
+    def create(self, request, *_args, **_kwargs):
+        context = self.get_serializer_context()
+        serializer = MessageCreateSerializer(data=request.data, context=context)
+        serializer.is_valid(raise_exception=True)
+        with transaction.atomic():
+            message = serializer.save(room=self.room, sender=request.user)
+            # ほかの人に配る形には、アップロードの署名付き POST を含めない
+            data = MessageSerializer(message, context=context).data
+            transaction.on_commit(partial(broadcast_message, self.room.id, data))
+        return Response(
+            CreatedMessageSerializer(message, context=context).data,
+            status=status.HTTP_201_CREATED,
+        )
+
+
+class AttachmentCompleteView(generics.GenericAPIView):
+    """送った本人が、S3 へのアップロードの成否を知らせる。
+
+    uploading の添付だけを processing か failed にするので、何回呼ばれても同じ結果になる。
+    """
+
+    permission_classes = (IsAuthenticated, HasChosenUsername)
+    serializer_class = AttachmentCompleteSerializer
+
+    @extend_schema(
+        responses={
+            200: MessageSerializer,
+            400: OpenApiResponse(description="本文が不正か、この環境では添付ファイルを使えない"),
+            403: OpenApiResponse(response=DetailSerializer, description="送った本人でない"),
+        },
+    )
+    def post(self, request: Request, room_id: int, message_id: int) -> Response:
+        room = get_object_or_404(member_rooms(request.user), pk=room_id)
+        serializer = self.get_serializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        if not attachments.attachments_enabled():
+            raise ValidationError({"detail": "この環境では添付ファイルを使えません。"})
+        with transaction.atomic():
+            # 同じメッセージの完了が同時に来ても、実行を1回だけ始めるよう、行をロックする
+            message = get_object_or_404(
+                Message.objects.select_for_update(), room=room, pk=message_id
+            )
+            if message.sender_id != request.user.id:
+                raise PermissionDenied("メッセージを送った本人だけが呼べます。")
+            processing = attachments.complete_uploads(
+                message,
+                uploaded=set(serializer.validated_data["uploaded"]),
+                failed=set(serializer.validated_data["failed"]),
+            )
+            if processing:
+                transaction.on_commit(partial(attachments.start_processing, message, processing))
+        message = (
+            Message.objects.select_related("sender")
+            .prefetch_related("attachments")
+            .get(pk=message.pk)
+        )
+        return Response(MessageSerializer(message, context=self.get_serializer_context()).data)

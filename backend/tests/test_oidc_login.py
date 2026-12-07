@@ -96,7 +96,11 @@ def test_callback_creates_user_without_username(client, cognito):
     assert user.email == "alice@example.com"
     assert user.username_chosen is False
     assert user.has_usable_password() is False
-    assert client.get("/api/me/").json() == {"id": user.id, "username": None}
+    assert client.get("/api/me/").json() == {
+        "id": user.id,
+        "username": None,
+        "attachments_enabled": False,
+    }
 
 
 @pytest.mark.django_db

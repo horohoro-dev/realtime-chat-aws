@@ -1,9 +1,22 @@
+from typing import Any, ClassVar
+
 from django.db import IntegrityError, transaction
+from drf_spectacular.utils import extend_schema_field, extend_schema_serializer
 from rest_framework import serializers
 
 from apps.accounts.models import User
 from apps.accounts.serializers import UserSerializer
-from apps.rooms.models import Membership, Message, Room
+from apps.rooms import attachments
+from apps.rooms.models import (
+    ATTACHMENT_FILENAME_MAX_LENGTH,
+    Attachment,
+    AttachmentDisplayStatus,
+    AttachmentKind,
+    AttachmentStatus,
+    Membership,
+    Message,
+    Room,
+)
 
 
 class RoomSerializer(serializers.ModelSerializer):
@@ -48,10 +61,166 @@ class MemberSerializer(serializers.ModelSerializer):
             ) from error
 
 
+PUBLIC_ATTACHMENT_STATUS_CHOICES = (
+    *AttachmentStatus.choices,
+    (attachments.EXPIRED_STATUS, "保存期間を過ぎた"),
+)
+
+UPLOAD_SCHEMA = {
+    "type": "object",
+    "description": (
+        "S3 への署名付き POST。fields をフォームの項目にし、最後に file を足して url に送る"
+    ),
+    "properties": {
+        "url": {"type": "string", "format": "uri"},
+        "fields": {"type": "object", "additionalProperties": {"type": "string"}},
+    },
+    "required": ["url", "fields"],
+}
+
+
+class AttachmentSerializer(serializers.ModelSerializer):
+    status = serializers.SerializerMethodField()
+    # 3つの URL は S3 の署名付き GET で、1時間で切れる
+    thumbnail_url = serializers.SerializerMethodField()
+    display_url = serializers.SerializerMethodField()
+    file_url = serializers.SerializerMethodField()
+
+    class Meta:
+        model = Attachment
+        fields = (
+            "id",
+            "kind",
+            "filename",
+            "size",
+            "status",
+            "display_status",
+            "thumbnail_url",
+            "display_url",
+            "file_url",
+        )
+        read_only_fields = fields
+
+    @extend_schema_field(serializers.ChoiceField(choices=PUBLIC_ATTACHMENT_STATUS_CHOICES))
+    def get_status(self, attachment: Attachment) -> str:
+        return attachments.public_status(attachment)
+
+    def _is_ready(self, attachment: Attachment) -> bool:
+        return attachments.public_status(attachment) == AttachmentStatus.READY
+
+    def get_thumbnail_url(self, attachment: Attachment) -> str | None:
+        if not self._is_ready(attachment):
+            return None
+        return attachments.presigned_get(attachments.thumbnail_key(attachment))
+
+    def get_display_url(self, attachment: Attachment) -> str | None:
+        """ready の画像と動画だけ。表示用のファイルがまだないか作れなかったときは、元のファイル。"""
+        if attachment.kind == AttachmentKind.PDF or not self._is_ready(attachment):
+            return None
+        key = (
+            attachments.display_key(attachment)
+            if attachment.display_status == AttachmentDisplayStatus.READY
+            else attachments.original_key(attachment)
+        )
+        return attachments.presigned_get(key)
+
+    def get_file_url(self, attachment: Attachment) -> str | None:
+        """元のファイルを、ブラウザで開かずに保存させる URL。"""
+        if not self._is_ready(attachment):
+            return None
+        return attachments.presigned_get(
+            attachments.original_key(attachment), download_filename=attachment.filename
+        )
+
+
+class UploadingAttachmentSerializer(AttachmentSerializer):
+    upload = serializers.SerializerMethodField()
+
+    class Meta(AttachmentSerializer.Meta):
+        fields = (*AttachmentSerializer.Meta.fields, "upload")
+        read_only_fields = fields
+
+    @extend_schema_field(UPLOAD_SCHEMA)
+    def get_upload(self, attachment: Attachment) -> dict[str, Any]:
+        return attachments.presigned_post(attachment)
+
+
 class MessageSerializer(serializers.ModelSerializer):
     sender = UserSerializer(read_only=True)
+    attachments = AttachmentSerializer(many=True, read_only=True)
 
     class Meta:
         model = Message
-        fields = ("id", "sender", "body", "created_at")
-        read_only_fields = ("id", "sender", "created_at")
+        fields = ("id", "sender", "body", "attachments", "created_at")
+        read_only_fields = ("id", "sender", "attachments", "created_at")
+
+
+class CreatedMessageSerializer(MessageSerializer):
+    """送った本人に返すメッセージ。添付ごとに、S3 へのアップロードの署名付き POST を付ける。"""
+
+    attachments = UploadingAttachmentSerializer(many=True, read_only=True)
+
+
+class NewAttachmentSerializer(serializers.Serializer):
+    filename = serializers.CharField(max_length=ATTACHMENT_FILENAME_MAX_LENGTH)
+    content_type = serializers.ChoiceField(choices=list(attachments.CONTENT_TYPE_RULES))
+    size = serializers.IntegerField(min_value=1, help_text="バイト数")
+
+    def validate(self, attrs):
+        max_size = attachments.max_size_for(attrs["content_type"])
+        if attrs["size"] > max_size:
+            raise serializers.ValidationError(
+                {"size": [f"{attrs['content_type']} は {max_size // attachments.MB} MB までです。"]}
+            )
+        return attrs
+
+
+# OpenAPI の部品の名前を MessageRequest にする。画面はこの名前で送信の型を使う
+@extend_schema_serializer(component_name="Message")
+class MessageCreateSerializer(serializers.ModelSerializer):
+    attachments = NewAttachmentSerializer(
+        many=True, required=False, max_length=attachments.MAX_ATTACHMENTS_PER_MESSAGE
+    )
+
+    class Meta:
+        model = Message
+        fields = ("body", "attachments")
+        # 添付があれば本文は空でよい。添付も本文もないときは validate で拒む
+        extra_kwargs: ClassVar = {"body": {"allow_blank": True}}
+
+    def validate_attachments(self, value):
+        if value and not attachments.attachments_enabled():
+            raise serializers.ValidationError("この環境では添付ファイルを使えません。")
+        return value
+
+    def validate(self, attrs):
+        if not attrs["body"] and not attrs.get("attachments"):
+            blank_message = self.fields["body"].error_messages["blank"]
+            raise serializers.ValidationError({"body": [blank_message]})
+        return attrs
+
+    def create(self, validated_data):
+        new_attachments = validated_data.pop("attachments", [])
+        message = Message.objects.create(**validated_data)
+        for item in new_attachments:
+            Attachment.objects.create(
+                message=message, kind=attachments.kind_for(item["content_type"]), **item
+            )
+        return message
+
+
+class AttachmentCompleteSerializer(serializers.Serializer):
+    """S3 へのアップロードの成否。添付の id を並べる。"""
+
+    uploaded = serializers.ListField(
+        child=serializers.UUIDField(),
+        max_length=attachments.MAX_ATTACHMENTS_PER_MESSAGE,
+        required=False,
+        default=list,
+    )
+    failed = serializers.ListField(
+        child=serializers.UUIDField(),
+        max_length=attachments.MAX_ATTACHMENTS_PER_MESSAGE,
+        required=False,
+        default=list,
+    )

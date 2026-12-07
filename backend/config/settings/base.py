@@ -96,6 +96,14 @@ def redis_channel_layers(url: str, prefix: str = "asgi") -> dict[str, dict]:
     }
 
 
+# 添付ファイルを置く S3 のバケットの名前と、添付ファイルを処理する Step Functions の
+# ステートマシンの ARN。どちらかが空のとき、添付ファイルを受け付けない
+ATTACHMENTS_BUCKET = ""
+ATTACHMENTS_STATE_MACHINE_ARN = ""
+
+# S3 と Step Functions を呼ぶリージョン。None のときは boto3 の既定（AWS_DEFAULT_REGION など）に従う
+AWS_REGION: str | None = None
+
 # apps の INFO 以上のログを標準エラーに出す。ECS では CloudWatch Logs に送られる
 LOGGING = {
     "version": 1,

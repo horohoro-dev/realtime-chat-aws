@@ -21,6 +21,10 @@
   - COGNITO_CLIENT_ID、COGNITO_CLIENT_SECRET：アプリのクライアントの ID とシークレット
 - CHANNEL_LAYER_URL：WebSocket の配信に使う Valkey の URL（rediss://ホスト:ポート）。
   ないか空のときは、WebSocket の接続を拒み、メッセージの配信をしない。HTTP の API は動く
+- ATTACHMENTS_BUCKET、ATTACHMENTS_STATE_MACHINE_ARN：添付ファイルを置く S3 のバケットの名前と、
+  添付ファイルを処理する Step Functions のステートマシンの ARN。どちらかがないか空のときは、
+  添付ファイルを受け付けない
+- AWS_REGION：S3 と Step Functions を呼ぶリージョン（例：ap-northeast-1）
 
 DB への接続は、どちらの渡し方でも TLS を必須にする（sslmode は require 以上）。
 Valkey への接続も TLS を必須にする（rediss://）。
@@ -103,6 +107,10 @@ def _channel_layers() -> dict[str, dict]:
 
 
 CHANNEL_LAYERS = _channel_layers()
+
+ATTACHMENTS_BUCKET = os.environ.get("ATTACHMENTS_BUCKET", "").strip()
+ATTACHMENTS_STATE_MACHINE_ARN = os.environ.get("ATTACHMENTS_STATE_MACHINE_ARN", "").strip()
+AWS_REGION = os.environ.get("AWS_REGION", "").strip() or None
 
 _TLS_SSLMODES = {"require", "verify-ca", "verify-full"}
 
