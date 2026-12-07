@@ -18,3 +18,5 @@
   - `reference/ios.md` と `reference/android.md` は、impeccable の上流が platform-design-skills をもとに書き直したものです。ライセンスの全文は `reference/platform-design-skills.LICENSE` にあります。
 - [kayac/ecspresso](https://github.com/kayac/ecspresso)（MIT、KAYAC Inc.）は CI とデプロイでコマンドとして使い、ファイルはこのリポジトリに含めていません。
 - [suzuki-shunsuke/pinact](https://github.com/suzuki-shunsuke/pinact)（MIT、Shunsuke Suzuki）は CI でコマンドとして使い、ファイルはこのリポジトリに含めていません。
+- [FFmpeg](https://ffmpeg.org/)（LGPL-3.0-or-later、the FFmpeg developers）は、動画のサムネイルの Lambda（`backend/ops/step-functions/thumbnail-video/`）でコマンドとして使い、ファイルはこのリポジトリに含めていません。コンテナイメージのビルドのときに公式のソースの tar を取ってきて（版とチェックサムは `Dockerfile` に固定）、GPL と nonfree の機能を付けずにビルドします。
+- [pypdfium2](https://github.com/pypdfium2-team/pypdfium2)（Apache-2.0 か BSD-3-Clause。中の PDFium は BSD-3-Clause と Apache-2.0）は、PDF のサムネイルの Lambda（`backend/ops/step-functions/thumbnail-pdf/`）の Python の依存として、イメージのビルドのときに PyPI から入れます。ファイルはこのリポジトリに含めていません。

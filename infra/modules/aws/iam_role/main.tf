@@ -537,7 +537,7 @@ resource "aws_iam_role_policy" "github_deploy" {
   role  = aws_iam_role.github_deploy[0].id
   policy = jsonencode({
     Version = "2012-10-17"
-    Statement = [
+    Statement = concat([
       {
         Sid      = "EcrLogin"
         Effect   = "Allow"
@@ -721,7 +721,22 @@ resource "aws_iam_role_policy" "github_deploy" {
         Action   = ["cloudfront:CreateInvalidation", "cloudfront:GetInvalidation"]
         Resource = var.github_deploy.cloudfront_distribution_arn
       },
-    ]
+      ], length(var.github_deploy.step_functions_ecr_repository_arns) == 0 ? [] : [
+      {
+        Sid    = "EcrPushStepFunctions"
+        Effect = "Allow"
+        Action = [
+          "ecr:BatchCheckLayerAvailability",
+          "ecr:BatchGetImage",
+          "ecr:CompleteLayerUpload",
+          "ecr:DescribeImages",
+          "ecr:InitiateLayerUpload",
+          "ecr:PutImage",
+          "ecr:UploadLayerPart",
+        ]
+        Resource = var.github_deploy.step_functions_ecr_repository_arns
+      },
+    ])
   })
 }
 
