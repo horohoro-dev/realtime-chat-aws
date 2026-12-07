@@ -13,11 +13,13 @@ locals {
   malware_protection_enabled  = var.malware_protection != null
   github_deploy_arn_prefix    = "arn:aws:%s:${data.aws_region.current.region}:${data.aws_caller_identity.current.account_id}"
 
-  malware_protection_rule_arn = "arn:aws:events:${data.aws_region.current.region}:${data.aws_caller_identity.current.account_id}:rule/DO-NOT-DELETE-AmazonGuardDutyMalwareProtectionS3*"
-  # 検査とタグ付けは、検査する接頭辞の下のオブジェクトだけに許す
-  malware_protection_object_arns = local.malware_protection_enabled ? [
-    for prefix in var.malware_protection.object_prefixes : "${var.malware_protection.bucket_arn}/${prefix}*"
-  ] : []
+  malware_protection_rule_arn              = "arn:aws:events:${data.aws_region.current.region}:${data.aws_caller_identity.current.account_id}:rule/DO-NOT-DELETE-AmazonGuardDutyMalwareProtectionS3*"
+  malware_protection_validation_object_arn = local.malware_protection_enabled ? "${var.malware_protection.bucket_arn}/malware-protection-resource-validation-object" : null
+  # 検査とタグ付けは、検査する接頭辞の下のオブジェクトと、計画を作るときに GuardDuty が書き込む検証用のオブジェクトだけに許す
+  malware_protection_object_arns = local.malware_protection_enabled ? concat(
+    [for prefix in var.malware_protection.object_prefixes : "${var.malware_protection.bucket_arn}/${prefix}*"],
+    [local.malware_protection_validation_object_arn],
+  ) : []
 
   # GitHub の OIDC のトークンの sub は repo:<オーナー>@<オーナーの ID>/<リポジトリ>@<リポジトリの ID>:<文脈> の形。
   # 文脈は、ジョブに environment を付けると environment:<名前>、付けないと ref:refs/heads/<ブランチ> になる
@@ -859,7 +861,7 @@ resource "aws_iam_role_policy" "malware_protection" {
         Sid      = "AllowPutValidationObject"
         Effect   = "Allow"
         Action   = "s3:PutObject"
-        Resource = "${var.malware_protection.bucket_arn}/malware-protection-resource-validation-object"
+        Resource = local.malware_protection_validation_object_arn
       },
       {
         Sid      = "AllowCheckBucketOwnership"
