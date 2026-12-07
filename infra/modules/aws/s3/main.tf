@@ -131,23 +131,31 @@ resource "aws_s3_bucket_cors_configuration" "attachments" {
   }
 }
 
-# 元のファイル、サムネイル、表示用のファイルのすべてを、作ってから決まった日数で消す
+# 接頭辞ごとに、オブジェクトを作ってから決まった日数で消す
 resource "aws_s3_bucket_lifecycle_configuration" "attachments" {
   count  = local.attachments_enabled ? 1 : 0
   bucket = aws_s3_bucket.attachments[0].id
-  rule {
-    id     = "expire-all-objects"
-    status = "Enabled"
-    filter {}
-    expiration {
-      days = var.attachments.expiration_days
+
+  dynamic "rule" {
+    for_each = var.attachments.expiration_days
+    content {
+      id     = "expire-${trimsuffix(rule.key, "/")}"
+      status = "Enabled"
+      filter {
+        prefix = rule.key
+      }
+      expiration {
+        days = rule.value
+      }
     }
   }
 }
 
+# 元のファイルは利用者に渡さず、Step Functions が検査の結果を確かめた後に、処理の Lambda、
+# 動画の圧縮の ECS のタスク、PDF の写しだけが読む。
 # 送った本人は、署名付き POST の期限の間なら、検査の後でも同じキーのファイルを差し替えられる。
 # 差し替えたファイルは GuardDuty が検査し直してタグを付け直すので、タグ GuardDutyMalwareScanStatus が
-# NO_THREATS_FOUND でない元のファイルは、署名付き GET を含めてだれにも読ませない。
+# NO_THREATS_FOUND でない元のファイルは、だれにも読ませない。
 # タグがないときも StringNotEquals に当たり、拒まれる。
 # GuardDuty の検査のロールは、タグを付ける前に読むので外す。
 # HeadObject の権限は s3:GetObject なので、HeadObject も拒まれる。
