@@ -77,7 +77,7 @@ resource "aws_s3_bucket_policy" "frontend" {
 添付ファイルのバケット
 ************************************************************/
 # 添付を消す機能はなく、オブジェクトはライフサイクルで消える。
-# 誤って消しうるのは Terraform の操作だけなので、バックアップを取らずに prevent_destroy で防ぐ
+# Terraform の操作でバケットごと消さないよう、prevent_destroy を付ける
 resource "aws_s3_bucket" "attachments" {
   count  = local.attachments_enabled ? 1 : 0
   bucket = "rc-attachments-${var.env}"

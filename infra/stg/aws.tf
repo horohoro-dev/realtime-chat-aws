@@ -88,7 +88,7 @@ module "route_table" {
   }
 }
 
-# 動画の圧縮のタスクなど、プライベートサブネットからの S3 の読み書きを NAT インスタンスに通さない
+# プライベートサブネットから S3 への通信を、NAT インスタンスを通さずにゲートウェイエンドポイントに通す
 module "vpc_endpoint" {
   source             = "../modules/aws/vpc_endpoint"
   env                = local.env

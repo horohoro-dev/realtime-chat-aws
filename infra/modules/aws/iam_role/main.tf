@@ -796,7 +796,7 @@ resource "aws_iam_role_policy" "github_image_source" {
 GuardDuty の S3 のマルウェア検査が、オブジェクトを読んで検査の結果のタグを付けるためのIAMロール
 ************************************************************/
 # 信頼ポリシーと権限は、AWS の資料（GuardDuty ユーザーガイドの「Create or update IAM role policy」）のひな形に合わせる。
-# ひな形の KMS の権限は、バケットを SSE-S3 で暗号化するので付けない
+# バケットは SSE-S3 で暗号化するので、KMS の権限は要らない
 resource "aws_iam_role" "malware_protection" {
   count       = local.malware_protection_enabled ? 1 : 0
   name        = "rc-malware-protection-${var.env}"
