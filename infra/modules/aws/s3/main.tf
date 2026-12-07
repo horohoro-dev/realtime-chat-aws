@@ -145,12 +145,42 @@ resource "aws_s3_bucket_lifecycle_configuration" "attachments" {
   }
 }
 
+# 送った本人は、署名付き POST の期限の間なら、検査の後でも同じキーのファイルを差し替えられる。
+# 差し替えたファイルは GuardDuty が検査し直してタグを付け直すので、タグ GuardDutyMalwareScanStatus が
+# NO_THREATS_FOUND でない元のファイルは、署名付き GET を含めてだれにも読ませない。
+# タグがないときも StringNotEquals に当たり、拒まれる。
+# GuardDuty の検査のロールは、タグを付ける前に読むので外す。
+# HeadObject の権限は s3:GetObject なので、HeadObject も拒まれる。
+# タグ GuardDutyMalwareScanStatus は GuardDuty の検査のロールだけが付けられる。
+# ほかの主体が付けると、検査していないファイルを読めるようになるため
 resource "aws_s3_bucket_policy" "attachments" {
   count  = local.attachments_enabled ? 1 : 0
   bucket = aws_s3_bucket.attachments[0].id
   policy = jsonencode({
     Version = "2012-10-17"
     Statement = [
+      {
+        Sid       = "DenyReadUnlessScanClean"
+        Effect    = "Deny"
+        Principal = "*"
+        Action    = ["s3:GetObject", "s3:GetObjectVersion"]
+        Resource  = [for prefix in var.attachments.scan_prefixes : "${aws_s3_bucket.attachments[0].arn}/${prefix}*"]
+        Condition = {
+          StringNotEquals = { "s3:ExistingObjectTag/GuardDutyMalwareScanStatus" = "NO_THREATS_FOUND" }
+          ArnNotEquals    = { "aws:PrincipalArn" = var.attachments_malware_protection_role_arn }
+        }
+      },
+      {
+        Sid       = "OnlyGuardDutyCanTagScanStatus"
+        Effect    = "Deny"
+        Principal = "*"
+        Action    = ["s3:PutObject", "s3:PutObjectTagging", "s3:PutObjectVersionTagging"]
+        Resource  = [for prefix in var.attachments.scan_prefixes : "${aws_s3_bucket.attachments[0].arn}/${prefix}*"]
+        Condition = {
+          "ForAnyValue:StringEquals" = { "s3:RequestObjectTagKeys" = "GuardDutyMalwareScanStatus" }
+          ArnNotEquals               = { "aws:PrincipalArn" = var.attachments_malware_protection_role_arn }
+        }
+      },
       {
         Sid       = "DenyInsecureTransport"
         Effect    = "Deny"
@@ -163,6 +193,13 @@ resource "aws_s3_bucket_policy" "attachments" {
       },
     ]
   })
+
+  lifecycle {
+    precondition {
+      condition     = var.attachments_malware_protection_role_arn != null
+      error_message = "添付ファイルのバケットを作るときは、attachments_malware_protection_role_arn を渡す。"
+    }
+  }
 
   depends_on = [aws_s3_bucket_public_access_block.attachments]
 }
