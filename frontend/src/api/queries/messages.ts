@@ -3,7 +3,7 @@ import { useEffect } from "react";
 import type { SelectedFile } from "../attachmentRules.ts";
 import { client } from "../client.ts";
 import { createApiError, isApiError } from "../errors.ts";
-import { fieldErrorMessages } from "../fieldErrors.ts";
+import { fieldErrorMessages, nestedFieldErrorMessages } from "../fieldErrors.ts";
 import { openRoomSocket } from "../roomSocket.ts";
 import { uploadToS3 } from "../s3Upload.ts";
 import type { components } from "../schema.d.ts";
@@ -155,7 +155,8 @@ function pairUploads(
       const selected = files.find(
         (item) =>
           !used.has(item.id) &&
-          item.file.name === attachment.filename &&
+          // バックエンドはファイル名の前後の空白を取って残す
+          item.file.name.trim() === attachment.filename &&
           item.file.size === attachment.size,
       );
       return {
@@ -181,8 +182,24 @@ async function uploadOne({ attachment, file }: UploadPair): Promise<boolean> {
   }
 }
 
+// 完了の API の応答で一覧のメッセージを置き換える。WebSocket の message.updated が先に届き、
+// 一覧の添付がすでに uploading より進んでいれば、古い応答で戻さない
+function applyCompletedMessage(queryClient: QueryClient, roomId: number, message: Message) {
+  const cached = queryClient
+    .getQueryData<Message[]>(messageKeys.list(roomId))
+    ?.find((item) => item.id === message.id);
+  if (
+    cached !== undefined &&
+    !cached.attachments.every((attachment) => attachment.status === "uploading")
+  ) {
+    return;
+  }
+  updateMessage(queryClient, roomId, message);
+}
+
 // 添付を S3 に並列に送り、終わったら（失敗したものも含めて）完了の API で成否を知らせる。
-// 完了の API を呼べなかった添付は、一覧の API が1時間後に failed として返す
+// 完了の API を呼べなかったときは一覧を取り直す。完了を知らせられなかった添付は、
+// 一覧の API が1時間後に failed として返す
 async function uploadAttachments(
   queryClient: QueryClient,
   roomId: number,
@@ -208,11 +225,13 @@ async function uploadAttachments(
     );
     if (data === undefined) {
       console.error(`添付ファイルの完了を知らせられませんでした（${response.status}）`);
+      await refetchMessages(queryClient, roomId);
       return;
     }
-    updateMessage(queryClient, roomId, data);
+    applyCompletedMessage(queryClient, roomId, data);
   } catch (error) {
     console.error("添付ファイルの完了を知らせられませんでした", error);
+    await refetchMessages(queryClient, roomId);
   } finally {
     clearUploadProgress(ids);
   }
@@ -232,7 +251,7 @@ function toMessageRequest({ body, files }: SendMessageInput): MessageRequest {
   };
 }
 
-// 400 の body の誤りは、項目ごとの誤りとして返す。
+// 400 の body と attachments の誤りは、項目ごとの誤りとして返す。
 // 添付があれば、送信の応答を一覧に足したあと、画面を待たせずに S3 へのアップロードと完了の API を進める
 export function useSendMessage(roomId: number) {
   const queryClient = useQueryClient();
@@ -243,9 +262,18 @@ export function useSendMessage(roomId: number) {
         params: { path: { room_id: roomId } },
         body: toMessageRequest(input),
       });
-      const messages = response.status === 400 ? fieldErrorMessages(error, "body") : undefined;
-      if (messages !== undefined) {
-        return { status: "invalid", errors: { body: messages } };
+      if (response.status === 400) {
+        const errors: MessageFieldErrors = {
+          body: fieldErrorMessages(error, "body"),
+          attachments: nestedFieldErrorMessages(
+            error,
+            "attachments",
+            (index) => input.files[index]?.file.name,
+          ),
+        };
+        if (errors.body !== undefined || errors.attachments !== undefined) {
+          return { status: "invalid", errors };
+        }
       }
       if (data === undefined) {
         throw createApiError(

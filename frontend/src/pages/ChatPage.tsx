@@ -98,16 +98,22 @@ function SelectedFiles({
   );
 }
 
-function FileErrors({ errors }: { errors: readonly string[] }) {
+type FileError = { id: string; message: string };
+
+function toFileErrors(messages: readonly string[]): FileError[] {
+  return messages.map((message) => ({ id: crypto.randomUUID(), message }));
+}
+
+function FileErrors({ title, errors }: { title: string; errors: readonly FileError[] }) {
   if (errors.length === 0) {
     return null;
   }
   return (
     <Alert tone="error">
-      <p>次のファイルは添付できません。</p>
+      <p>{title}</p>
       <ul className="mt-1 list-disc space-y-0.5 pl-5">
         {errors.map((error) => (
-          <li key={error}>{error}</li>
+          <li key={error.id}>{error.message}</li>
         ))}
       </ul>
     </Alert>
@@ -118,16 +124,20 @@ function MessageForm({ roomId, roomName }: { roomId: number; roomName: string })
   // edits は入力が変わるたびに増える。同じ本文を打ち直した場合も含めて、送信の途中に入力が変わったかをこの回数で見分ける
   const [draft, setDraft] = useState({ body: "", edits: 0 });
   const [files, setFiles] = useState<readonly SelectedFile[]>([]);
-  const [fileErrors, setFileErrors] = useState<readonly string[]>([]);
+  const [fileErrors, setFileErrors] = useState<readonly FileError[]>([]);
+  // 送信の 400 で返った、添付の項目の誤り
+  const [attachmentErrors, setAttachmentErrors] = useState<readonly FileError[]>([]);
   // API の設定に添付の置き場所がない環境では、添付のボタンを出さない
   const attachmentsEnabled = useSignedInUser().attachments_enabled;
   const sendMessage = useSendMessage(roomId);
   const submitLock = useSubmitLock();
   // 送った値から入力が変わったら、その値への誤りは出さない
-  const validationErrors =
+  const bodyErrors =
     sendMessage.data?.status === "invalid" && sendMessage.variables?.body === draft.body
-      ? sendMessage.data.errors
-      : {};
+      ? sendMessage.data.errors.body
+      : undefined;
+  const validationErrors: Record<string, string[]> =
+    bodyErrors === undefined ? {} : { body: bodyErrors };
 
   function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -148,7 +158,10 @@ function MessageForm({ roomId, roomName }: { roomId: number; roomName: string })
             );
             setFiles((current) => current.filter((selected) => !sentFiles.includes(selected)));
             setFileErrors([]);
+            setAttachmentErrors([]);
+            return;
           }
+          setAttachmentErrors(toFileErrors(result.errors.attachments ?? []));
         },
         onSettled: submitLock.release,
       },
@@ -162,12 +175,14 @@ function MessageForm({ roomId, roomName }: { roomId: number; roomName: string })
   function handleSelectFiles(selectedFiles: File[]) {
     const selection = selectFiles(files, selectedFiles);
     setFiles([...files, ...selection.added]);
-    setFileErrors(selection.errors);
+    setFileErrors(toFileErrors(selection.errors));
+    setAttachmentErrors([]);
   }
 
   function handleRemoveFile(id: string) {
     setFiles(files.filter((selected) => selected.id !== id));
     setFileErrors([]);
+    setAttachmentErrors([]);
   }
 
   return (
@@ -178,7 +193,8 @@ function MessageForm({ roomId, roomName }: { roomId: number; roomName: string })
             メッセージを送信できませんでした。入力した内容は残っています。もう一度送信してください。
           </Alert>
         ) : null}
-        <FileErrors errors={fileErrors} />
+        <FileErrors title="次のファイルは添付できません。" errors={fileErrors} />
+        <FileErrors title="添付ファイルを送信できませんでした。" errors={attachmentErrors} />
         <SelectedFiles files={files} onRemove={handleRemoveFile} />
         <Form onSubmit={handleSubmit} validationErrors={validationErrors}>
           {/* 本文の文字数の上限はバックエンドだけが検査し、超えたら 400 の body の誤りで返る。

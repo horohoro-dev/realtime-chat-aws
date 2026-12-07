@@ -76,6 +76,19 @@ describe("selectFiles", () => {
   });
 });
 
+describe("selectFiles のファイル名の長さ", () => {
+  it("ファイル名の長さを code point で数える", () => {
+    // 絵文字は UTF-16 では2つ、code point では1つに数える
+    const accepted = fakeFile(`${"😀".repeat(251)}.png`, "image/png", 1);
+    const rejected = fakeFile(`${"😀".repeat(252)}.png`, "image/png", 1);
+
+    const selection = selectFiles([], [accepted, rejected], ids());
+
+    expect(selection.added.map(({ file }) => file)).toEqual([accepted]);
+    expect(selection.errors).toEqual([`${"😀".repeat(40)}…：ファイル名は 255 文字までです。`]);
+  });
+});
+
 describe("formatFileSize", () => {
   it("1 MB からは MB で、それより小さいものは KB で出す", () => {
     expect(formatFileSize(1.5 * MB)).toBe("1.5 MB");

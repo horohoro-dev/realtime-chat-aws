@@ -78,10 +78,12 @@ function checkFile(file: File): FileCheck {
       reason: `${file.name}：${rule.limit}です（このファイルは ${formatFileSize(file.size)}）。`,
     };
   }
-  if (file.name.length > FILENAME_MAX_LENGTH) {
+  // バックエンドはファイル名の長さを code point で数える
+  const nameCodePoints = [...file.name];
+  if (nameCodePoints.length > FILENAME_MAX_LENGTH) {
     return {
       ok: false,
-      reason: `${file.name.slice(0, 40)}…：ファイル名は ${FILENAME_MAX_LENGTH} 文字までです。`,
+      reason: `${nameCodePoints.slice(0, 40).join("")}…：ファイル名は ${FILENAME_MAX_LENGTH} 文字までです。`,
     };
   }
   return { ok: true, contentType: file.type };

@@ -181,6 +181,23 @@ describe("添付ファイルの選択", () => {
     ).toHaveLength(4);
   });
 
+  it("同じ理由が重なっても、理由をすべて出す", async () => {
+    const consoleError = vi.spyOn(console, "error");
+    serveMessages([]);
+
+    renderRoute("/rooms/3");
+    await chooseFiles([
+      fakeFile("memo.txt", "text/plain", 3),
+      fakeFile("memo.txt", "text/plain", 3),
+    ]);
+
+    const alert = await screen.findByRole("alert");
+    expect(within(alert).getAllByRole("listitem")).toHaveLength(2);
+    expect(consoleError.mock.calls.some(([message]) => String(message).includes("same key"))).toBe(
+      false,
+    );
+  });
+
   it("並べたファイルは、外すボタンで送信欄から外せる", async () => {
     serveMessages([]);
 
@@ -327,6 +344,153 @@ describe("添付ファイルの送信", () => {
     expect(receiveComplete).toHaveBeenCalledExactlyOnceWith({
       uploaded: ["att-1"],
       failed: ["att-2"],
+    });
+  });
+
+  it("ファイル名の前後に空白があっても、応答の添付と組にしてアップロードする", async () => {
+    const receiveComplete = vi.fn();
+    serveMessages([firstMessage]);
+    server.use(
+      http.post("/api/rooms/3/messages/", () =>
+        HttpResponse.json(messageWith(20, alice, [uploadingPhoto]), { status: 201 }),
+      ),
+      http.post("/api/rooms/3/messages/20/attachments/complete/", async ({ request }) => {
+        receiveComplete(await request.json());
+        return HttpResponse.json(
+          messageWith(20, alice, [hiddenAttachment("att-1", "photo.png", "processing")]),
+        );
+      }),
+    );
+    serveS3Upload(() => 204);
+
+    renderRoute("/rooms/3");
+    await screen.findByText("おはようございます");
+    await chooseFiles([fakeFile(" photo.png ", "image/png", 3)]);
+    fireEvent.click(screen.getByRole("button", { name: "送信" }));
+
+    await waitFor(() => {
+      expect(receiveComplete).toHaveBeenCalledExactlyOnceWith({ uploaded: ["att-1"], failed: [] });
+    });
+  });
+
+  it("送信の 400 で添付の項目に誤りがあれば、送信の失敗ではなく、その理由を出して添付を残す", async () => {
+    serveMessages([firstMessage]);
+    server.use(
+      http.post("/api/rooms/3/messages/", () =>
+        HttpResponse.json(
+          { attachments: [{}, { filename: ["この項目は255文字以下にしてください。"] }] },
+          { status: 400 },
+        ),
+      ),
+    );
+
+    renderRoute("/rooms/3");
+    await screen.findByText("おはようございます");
+    await chooseFiles([fakeFile("a.png", "image/png", 3), fakeFile("b.png", "image/png", 3)]);
+    fireEvent.click(screen.getByRole("button", { name: "送信" }));
+
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent("添付ファイルを送信できませんでした。");
+    expect(alert).toHaveTextContent("b.png：この項目は255文字以下にしてください。");
+    expect(alert).not.toHaveTextContent("メッセージを送信できませんでした");
+    expect(screen.getByRole("list", { name: "添付するファイル" })).toHaveTextContent("a.png");
+  });
+
+  it("サーバーで添付が使えないときの 400 は、その理由を出す", async () => {
+    serveMessages([firstMessage]);
+    server.use(
+      http.post("/api/rooms/3/messages/", () =>
+        HttpResponse.json(
+          { attachments: ["この環境では添付ファイルを使えません。"] },
+          { status: 400 },
+        ),
+      ),
+    );
+
+    renderRoute("/rooms/3");
+    await screen.findByText("おはようございます");
+    await chooseFiles([fakeFile("a.png", "image/png", 3)]);
+    fireEvent.click(screen.getByRole("button", { name: "送信" }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "この環境では添付ファイルを使えません。",
+    );
+  });
+
+  it("完了の API の応答より先に message.updated で進んだ添付は、応答で戻さない", async () => {
+    const receiveGet = serveMessages([firstMessage]);
+    const completeGate: { open: () => void } = { open: () => undefined };
+    const completeOpened = new Promise<void>((resolve) => {
+      completeGate.open = resolve;
+    });
+    const receiveComplete = vi.fn();
+    server.use(
+      http.post("/api/rooms/3/messages/", () =>
+        HttpResponse.json(messageWith(20, alice, [uploadingPhoto]), { status: 201 }),
+      ),
+      http.post("/api/rooms/3/messages/20/attachments/complete/", async () => {
+        await completeOpened;
+        receiveComplete();
+        return HttpResponse.json(
+          messageWith(20, alice, [hiddenAttachment("att-1", "photo.png", "processing")]),
+        );
+      }),
+    );
+    serveS3Upload(() => 204);
+
+    const { queryClient } = renderRoute("/rooms/3");
+    await screen.findByText("おはようございます");
+    const socket = latestSocket();
+    act(() => {
+      openSocket(socket);
+    });
+    await waitFor(() => {
+      expect(receiveGet).toHaveBeenCalledTimes(2);
+      expect(queryClient.isFetching()).toBe(0);
+    });
+    await chooseFiles([fakeFile("photo.png", "image/png", 3)]);
+    fireEvent.click(screen.getByRole("button", { name: "送信" }));
+    await within(messageList()).findByText("photo.png");
+    act(() => {
+      receiveOnSocket(socket, {
+        type: "message.updated",
+        message: messageWith(20, alice, [shownAttachment("att-1", "image", "photo.png")]),
+      });
+    });
+    await within(messageList()).findByRole("button", { name: "photo.png を拡大" });
+    completeGate.open();
+
+    await waitFor(() => {
+      expect(receiveComplete).toHaveBeenCalledOnce();
+    });
+    await waitFor(() => {
+      expect(screen.queryByRole("progressbar")).not.toBeInTheDocument();
+    });
+    expect(within(messageList()).getByRole("button", { name: "photo.png を拡大" })).toBeVisible();
+    expect(within(messageList()).queryByText("処理中")).not.toBeInTheDocument();
+  });
+
+  it("完了の API を呼べなかったら、一覧を取り直す", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const receiveGet = serveMessages([firstMessage]);
+    server.use(
+      http.post("/api/rooms/3/messages/", () =>
+        HttpResponse.json(messageWith(20, alice, [uploadingPhoto]), { status: 201 }),
+      ),
+      http.post("/api/rooms/3/messages/20/attachments/complete/", () =>
+        HttpResponse.json({ detail: "error" }, { status: 500 }),
+      ),
+    );
+    serveS3Upload(() => 204);
+
+    renderRoute("/rooms/3");
+    await screen.findByText("おはようございます");
+    expect(receiveGet).toHaveBeenCalledOnce();
+    await chooseFiles([fakeFile("photo.png", "image/png", 3)]);
+    fireEvent.click(screen.getByRole("button", { name: "送信" }));
+
+    await waitFor(() => {
+      expect(receiveGet).toHaveBeenCalledTimes(2);
     });
   });
 });
