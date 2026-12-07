@@ -37,7 +37,7 @@ locals {
     service_name_api        = "rc-api-${local.env}"
     task_family_api         = "rc-api-${local.env}"
     task_family_db_migrator = "rc-db-migrator-${local.env}"
-    # Step Functions の ContainerOverrides で環境変数を渡すときに指すコンテナの名前
+    # 動画を圧縮するタスクのコンテナの名前。backend/ecspresso/compress-video/stg/ecs-task-def.json の name と同じ
     container_name_compress_video = "app"
     container_insights            = "disabled"
     log_retention_in_days         = 30

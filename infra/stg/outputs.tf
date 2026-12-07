@@ -55,7 +55,7 @@ output "cognito_user_pool_id" {
 /************************************************************
 添付の動画を圧縮する ECS のタスク
 ************************************************************/
-# Step Functions の ecs:runTask.sync の NetworkConfiguration に渡す値
+# 動画を圧縮するタスクを動かすサブネット（プライベートサブネット）
 output "compress_video_subnet_ids" {
   value = values(local.private_subnet_ids)
 }
@@ -68,7 +68,7 @@ output "ecs_cluster_arn" {
   value = module.ecs.cluster_arn
 }
 
-# ContainerOverrides で環境変数を渡すコンテナの名前。backend/ecspresso/compress-video/stg/ecs-task-def.json と合わせる
+# backend/ecspresso/compress-video/stg/ecs-task-def.json のコンテナの名前と同じ
 output "compress_video_container_name" {
   value = local.ecs.container_name_compress_video
 }
