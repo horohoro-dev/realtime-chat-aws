@@ -1,0 +1,119 @@
+data "aws_caller_identity" "current" {}
+data "aws_region" "current" {}
+
+locals {
+  # キーは backend/ops/step-functions/ のフォルダの名前。関数の名前は rc-<キー>-<env>
+  processing_functions = {
+    compress-image = {
+      memory_size = 2048
+      timeout     = 60
+    }
+    # ffmpeg の時間の上限（frames.FFMPEG_TIMEOUT_SECONDS の 60 秒）より長くする
+    thumbnail-video = {
+      memory_size = 1024
+      timeout     = 120
+    }
+    thumbnail-pdf = {
+      memory_size = 1024
+      timeout     = 60
+    }
+  }
+  notify_result_function = "notify-result"
+  function_keys          = concat(keys(local.processing_functions), [local.notify_result_function])
+
+  function_names = { for key in local.function_keys : key => "rc-${key}-${var.env}" }
+  function_arn_prefix = format(
+    "arn:aws:lambda:%s:%s:function:",
+    data.aws_region.current.region,
+    data.aws_caller_identity.current.account_id,
+  )
+}
+
+# 関数を作るときだけ、ECR にある最も新しいイメージを使う。
+# その後のイメージの更新は、デプロイのワークフロー（.github/workflows/deploy-step-functions-stg.yml）が
+# update-function-code で行うので、関数の image_uri の変化は無視する
+data "aws_ecr_image" "initial" {
+  for_each        = local.function_names
+  repository_name = var.ecr_repository_names[each.key]
+  most_recent     = true
+}
+
+# Lambda がイメージを取得する権限。このリポジトリの名前の関数だけに許す
+resource "aws_ecr_repository_policy" "lambda_pull" {
+  for_each   = local.function_names
+  repository = var.ecr_repository_names[each.key]
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [
+      {
+        Sid       = "LambdaECRImageRetrievalPolicy"
+        Effect    = "Allow"
+        Principal = { Service = "lambda.amazonaws.com" }
+        Action    = ["ecr:BatchGetImage", "ecr:GetDownloadUrlForLayer"]
+        Condition = {
+          StringLike = { "aws:sourceArn" = "${local.function_arn_prefix}${each.value}" }
+        }
+      }
+    ]
+  })
+}
+
+/************************************************************
+サムネイルと表示用のファイルを作る関数（VPC の外）
+************************************************************/
+resource "aws_lambda_function" "processing" {
+  for_each      = local.processing_functions
+  function_name = local.function_names[each.key]
+  role          = var.processing_role_arn
+  package_type  = "Image"
+  image_uri     = data.aws_ecr_image.initial[each.key].image_uri
+  architectures = ["x86_64"]
+  memory_size   = each.value.memory_size
+  timeout       = each.value.timeout
+
+  # thumbnail-video の FFMPEG_PATH は、イメージの ENV の値を使う
+  environment {
+    variables = {
+      ATTACHMENTS_BUCKET = var.bucket_name
+    }
+  }
+
+  lifecycle {
+    ignore_changes = [image_uri]
+  }
+
+  depends_on = [aws_ecr_repository_policy.lambda_pull]
+}
+
+/************************************************************
+結果を API に知らせる関数（VPC の中）
+************************************************************/
+# 内部向けの ALB に HTTPS で送り、トークンは NAT インスタンスを通して Secrets Manager から読む
+resource "aws_lambda_function" "notify_result" {
+  function_name = local.function_names[local.notify_result_function]
+  role          = var.notify_result.role_arn
+  package_type  = "Image"
+  image_uri     = data.aws_ecr_image.initial[local.notify_result_function].image_uri
+  architectures = ["x86_64"]
+  memory_size   = 256
+  # Secrets Manager の読み取りと、API への送信（接続 5 秒、応答 10 秒）が終わる長さ
+  timeout = 30
+
+  vpc_config {
+    subnet_ids         = var.notify_result.subnet_ids
+    security_group_ids = var.notify_result.security_group_ids
+  }
+
+  environment {
+    variables = {
+      RESULTS_API_URL          = var.notify_result.results_api_url
+      INTERNAL_TOKEN_SECRET_ID = var.notify_result.internal_token_secret_arn
+    }
+  }
+
+  lifecycle {
+    ignore_changes = [image_uri]
+  }
+
+  depends_on = [aws_ecr_repository_policy.lambda_pull]
+}

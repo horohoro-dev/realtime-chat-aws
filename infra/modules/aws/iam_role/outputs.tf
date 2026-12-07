@@ -77,3 +77,17 @@ output "role_arn_malware_protection" {
   value      = try(aws_iam_role.malware_protection[0].arn, null)
   depends_on = [aws_iam_role_policy.malware_protection]
 }
+
+/************************************************************
+Step Functions から呼ぶ添付の処理の Lambda
+************************************************************/
+output "role_arn_attachments_processing" {
+  value      = try(aws_iam_role.attachments_processing[0].arn, null)
+  depends_on = [aws_iam_role_policy.attachments_processing]
+}
+
+# VPC の中の Lambda は、作るときに実行ロールの ENI の権限を確かめるので、権限を付けてから ARN を渡す
+output "role_arn_attachments_notify_result" {
+  value      = try(aws_iam_role.attachments_notify_result[0].arn, null)
+  depends_on = [aws_iam_role_policy_attachment.attachments_notify_result, aws_iam_role_policy.attachments_notify_result]
+}

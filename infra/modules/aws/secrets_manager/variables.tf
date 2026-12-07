@@ -7,3 +7,9 @@ variable "cognito_client_secret" {
   description = "Django が使う Cognito のアプリのクライアントシークレット"
   sensitive   = true
 }
+
+# true のときだけ、API の内部向けの入口のトークンを作る
+variable "internal_token_enabled" {
+  type    = bool
+  default = false
+}

@@ -32,3 +32,14 @@ variable "elasticache_enabled" {
     error_message = "elasticache_enabled を true にするときは、app_enabled も true にする（ElastiCache は API のタスクの SG からだけ受ける）。"
   }
 }
+
+# true のときだけ、添付の処理の結果を API に知らせる Lambda の SG と、その SG から ALB への HTTPS の許可を作る
+variable "notify_result_enabled" {
+  type    = bool
+  default = false
+
+  validation {
+    condition     = !var.notify_result_enabled || var.app_enabled
+    error_message = "notify_result_enabled を true にするときは、app_enabled も true にする（Lambda は ALB に送る）。"
+  }
+}

@@ -52,6 +52,16 @@ resource "aws_vpc_security_group_ingress_rule" "alb_https_from_cloudfront" {
   to_port                      = 443
 }
 
+resource "aws_vpc_security_group_ingress_rule" "alb_https_from_notify_result" {
+  count                        = var.notify_result_enabled ? 1 : 0
+  security_group_id            = aws_security_group.alb[0].id
+  description                  = "HTTPS from the Lambda that notifies attachment results"
+  referenced_security_group_id = aws_security_group.notify_result[0].id
+  ip_protocol                  = "tcp"
+  from_port                    = 443
+  to_port                      = 443
+}
+
 resource "aws_vpc_security_group_egress_rule" "alb_to_api" {
   count                        = var.app_enabled ? 1 : 0
   security_group_id            = aws_security_group.alb[0].id
@@ -215,4 +225,31 @@ resource "aws_vpc_security_group_ingress_rule" "elasticache_from_api" {
   ip_protocol                  = "tcp"
   from_port                    = 6379
   to_port                      = 6379
+}
+
+/************************************************************
+添付の処理の結果を API に知らせる Lambda の SG。受信は受けない
+************************************************************/
+resource "aws_security_group" "notify_result" {
+  count       = var.notify_result_enabled ? 1 : 0
+  name        = "rc-notify-result-${var.env}"
+  description = "Lambda that notifies attachment results to the API"
+  vpc_id      = var.vpc_id
+
+  tags = {
+    Name = "rc-notify-result-${var.env}"
+  }
+}
+
+# 内部向けの ALB に HTTPS で結果を送り、Secrets Manager には NAT インスタンスを通して HTTPS でつなぐ。
+# VPC エンドポイントを置いていないので、送信先のアドレスを限れない
+#trivy:ignore:AWS-0104
+resource "aws_vpc_security_group_egress_rule" "notify_result_https" {
+  count             = var.notify_result_enabled ? 1 : 0
+  security_group_id = aws_security_group.notify_result[0].id
+  description       = "HTTPS to the internal ALB and AWS APIs through the NAT instance"
+  cidr_ipv4         = "0.0.0.0/0"
+  ip_protocol       = "tcp"
+  from_port         = 443
+  to_port           = 443
 }

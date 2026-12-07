@@ -69,7 +69,18 @@ locals {
     expiration_days = 90
     # GuardDuty がマルウェアを検査するキーの接頭辞。元のファイルを置く場所
     scan_prefixes = ["attachments/"]
+    # 添付ファイルを処理する Step Functions のステートマシン。ステートマシンは Terraform の外で作るので、ARN を名前から組み立てる
+    state_machine_arn = "arn:aws:states:${local.region}:${data.aws_caller_identity.current.account_id}:stateMachine:rc-attachments-${local.env}"
+    # 結果を知らせる Lambda が呼ぶ、API の内部向けの入口。ALB の証明書と ALLOWED_HOSTS に合うホスト名で呼ぶ
+    results_api_url = "https://${local.alb_host}/api/internal/attachments/results/"
+    # CloudFront で止める、VPC の中からだけ呼ぶ入口
+    internal_path_prefixes       = ["/api/internal/"]
+    lambda_log_retention_in_days = 30
   }
+
+  # Step Functions から呼ぶ Lambda の関数の名前。ロググループの名前に使うので、modules/aws/lambda が作る関数の名前（rc-<フォルダの名前>-<env>）と合わせる。
+  # 結果を知らせる関数（notify-result）を除く3つが、サムネイルと表示用のファイルを作る
+  step_functions_lambda_function_names = { for name in local.ecr.step_functions : name => "rc-${name}-${local.env}" }
 
   # WebSocket の配信に使う ElastiCache Serverless の使用量の上限。
   # 配信はデータを残さないので、データの量は最小の課金の単位（100 MB）に収まる

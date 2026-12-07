@@ -1,0 +1,31 @@
+variable "env" {
+  type = string
+}
+
+variable "ecr_repository_names" {
+  type        = map(string)
+  description = "関数のイメージを置いた ECR のリポジトリの名前。キーは backend/ops/step-functions/ のフォルダの名前で、compress-image、thumbnail-video、thumbnail-pdf、notify-result が要る"
+}
+
+variable "bucket_name" {
+  type        = string
+  description = "添付ファイルを置く S3 のバケットの名前"
+}
+
+variable "processing_role_arn" {
+  type        = string
+  description = "サムネイルと表示用のファイルを作る関数の実行ロール"
+}
+
+variable "notify_result" {
+  type = object({
+    role_arn = string
+    # 関数を置くプライベートサブネットと SG
+    subnet_ids         = list(string)
+    security_group_ids = list(string)
+    # POST /api/internal/attachments/results/ の URL
+    results_api_url = string
+    # ヘッダー X-Internal-Token の値を置いた Secrets Manager のシークレット
+    internal_token_secret_arn = string
+  })
+}

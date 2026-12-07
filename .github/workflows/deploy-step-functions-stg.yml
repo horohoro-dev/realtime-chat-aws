@@ -1,7 +1,11 @@
 # develop への push で、Step Functions から呼ぶ関数（backend/ops/step-functions/ のフォルダ）のイメージをビルドし、
 # stg の ECR の rc-<フォルダ名>-stg に、commit の SHA の先頭12文字をタグにして push する。
 # 変わっていないフォルダのイメージも、同じ commit のタグで push する。レイヤーはキャッシュと ECR にあるものを使うので、
-# ビルドと push はすぐに終わる
+# ビルドと push はすぐに終わる。
+# push したイメージで、同じ名前の Lambda の関数（rc-<フォルダ名>-stg）を update-function-code で更新し、
+# 更新を終えたイメージに deployed-<タグ> のタグを足す。ECR のライフサイクルポリシーは、deployed- のタグのイメージを
+# 数を決めて残すので、関数が使っているイメージが消えない。
+# 関数は Terraform（infra/stg の module.lambda）が作る。関数とこのロールの Lambda の権限がない間は、更新の手順で失敗する
 #
 # レイヤーのキャッシュは、GitHub Actions のキャッシュに、フォルダごとの scope で置く（ci.yml の step-functions と同じ scope）。
 # Dockerfile の ffmpeg の層は、コードの層より前にあるので、ffmpeg の版を変えないかぎりキャッシュから使う
@@ -93,3 +97,27 @@ jobs:
           tags: ${{ env.ECR_REGISTRY }}/${{ env.ECR_REPOSITORY }}:${{ env.IMAGE_TAG }}
           cache-from: type=gha,scope=step-functions-${{ matrix.function }}
           cache-to: type=gha,scope=step-functions-${{ matrix.function }},mode=max
+
+      - name: 関数のイメージを更新する
+        env:
+          FUNCTION_NAME: rc-${{ matrix.function }}-stg
+        run: |
+          aws lambda update-function-code --function-name "$FUNCTION_NAME" \
+            --image-uri "$ECR_REGISTRY/$ECR_REPOSITORY:$IMAGE_TAG" > /dev/null
+          aws lambda wait function-updated-v2 --function-name "$FUNCTION_NAME"
+          echo "$FUNCTION_NAME を $IMAGE_TAG のイメージに更新しました"
+
+      # 同じイメージにタグを足すだけなので、イメージを push し直さない
+      - name: 関数に設定したイメージに deployed- のタグを付ける
+        run: |
+          tag="deployed-$IMAGE_TAG"
+          if aws ecr describe-images --repository-name "$ECR_REPOSITORY" \
+              --image-ids "imageTag=$tag" > /dev/null 2>&1; then
+            echo "タグ $tag はすでにあります"
+            exit 0
+          fi
+          image=$(aws ecr batch-get-image --repository-name "$ECR_REPOSITORY" \
+            --image-ids "imageTag=$IMAGE_TAG" --query 'images[0]' --output json)
+          aws ecr put-image --repository-name "$ECR_REPOSITORY" --image-tag "$tag" \
+            --image-manifest "$(jq -r .imageManifest <<< "$image")" \
+            --image-manifest-media-type "$(jq -r .imageManifestMediaType <<< "$image")" > /dev/null

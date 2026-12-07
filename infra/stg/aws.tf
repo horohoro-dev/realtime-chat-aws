@@ -1,3 +1,5 @@
+data "aws_caller_identity" "current" {}
+
 module "vpc" {
   source = "../modules/aws/vpc"
   env    = local.env
@@ -12,12 +14,20 @@ module "iam_role" {
   # aws_cognito_user_pool_client が作る値を secret_string で書くので、plan の refresh で読む
   hcp_plan_readable_secret_arns = [module.secrets_manager.arn_cognito_client_secret]
   ecs = {
-    ecr_repository_arns          = [module.ecr.arn_backend]
-    api_task_secret_arns         = [module.secrets_manager.arn_django_secret_key, module.secrets_manager.arn_cognito_client_secret]
+    ecr_repository_arns = [module.ecr.arn_backend]
+    api_task_secret_arns = [
+      module.secrets_manager.arn_django_secret_key,
+      module.secrets_manager.arn_cognito_client_secret,
+      module.secrets_manager.arn_internal_token,
+    ]
     api_log_group_arns           = [module.cloudwatch_log_group.arn_ecs_api]
     db_migrator_task_secret_arns = [module.rds.master_user_secret_arn, module.secrets_manager.arn_django_secret_key]
     db_migrator_log_group_arns   = [module.cloudwatch_log_group.arn_ecs_db_migrator]
     api_db_users                 = [{ resource_id = module.rds.resource_id, username = local.rds.app_username }]
+    api_attachments = {
+      bucket_arn        = module.s3.arn_attachments
+      state_machine_arn = local.attachments.state_machine_arn
+    }
   }
   github_deploy = {
     repository               = local.github_repository
@@ -42,7 +52,8 @@ module "iam_role" {
     cloudfront_distribution_arn = module.cloudfront.distribution_arn
     frontend_parameter_prefix   = module.parameter_store.frontend_prefix
 
-    step_functions_ecr_repository_arns = values(module.ecr.arns_step_functions)
+    step_functions_ecr_repository_arns   = values(module.ecr.arns_step_functions)
+    step_functions_lambda_function_names = values(module.lambda.function_names)
   }
   # prd には、stg で DB への接続を確かめたイメージを、同じダイジェストのまま写して使う
   github_image_source = {
@@ -56,6 +67,14 @@ module "iam_role" {
   malware_protection = {
     bucket_arn      = module.s3.arn_attachments
     object_prefixes = local.attachments.scan_prefixes
+  }
+  attachments_lambda = {
+    bucket_arn = module.s3.arn_attachments
+    processing_log_group_arns = [
+      for name, arn in module.cloudwatch_log_group.arns_lambda : arn
+      if name != local.step_functions_lambda_function_names["notify-result"]
+    ]
+    internal_token_secret_arn = module.secrets_manager.arn_internal_token
   }
   scheduler = {
     ecs_service_arns  = ["${replace(module.ecs.cluster_arn, ":cluster/", ":service/")}/${local.ecs.service_name_api}"]
@@ -156,6 +175,7 @@ module "security_group" {
   private_subnet_cidr_blocks              = local.private_subnet_cidr_blocks
   app_enabled                             = true
   elasticache_enabled                     = true
+  notify_result_enabled                   = true
   cloudfront_vpc_origin_security_group_id = module.cloudfront.vpc_origin_security_group_id
 }
 
@@ -256,6 +276,7 @@ module "wafv2" {
   env                   = local.env
   rate_limit            = local.waf.rate_limit
   log_retention_in_days = local.waf.log_retention_in_days
+  blocked_path_prefixes = local.attachments.internal_path_prefixes
 }
 
 module "ecs" {
@@ -282,9 +303,11 @@ module "eventbridge_scheduler" {
 }
 
 module "cloudwatch_log_group" {
-  source                = "../modules/aws/cloudwatch_log_group"
-  env                   = local.env
-  ecs_retention_in_days = local.ecs.log_retention_in_days
+  source                   = "../modules/aws/cloudwatch_log_group"
+  env                      = local.env
+  ecs_retention_in_days    = local.ecs.log_retention_in_days
+  lambda_function_names    = values(local.step_functions_lambda_function_names)
+  lambda_retention_in_days = local.attachments.lambda_log_retention_in_days
 }
 
 # マネージドログインのカスタムドメインは、親のドメイン（app_host）の A レコードができてから作る
@@ -303,9 +326,26 @@ module "cognito" {
 }
 
 module "secrets_manager" {
-  source                = "../modules/aws/secrets_manager"
-  env                   = local.env
-  cognito_client_secret = module.cognito.client_secret_backend
+  source                 = "../modules/aws/secrets_manager"
+  env                    = local.env
+  cognito_client_secret  = module.cognito.client_secret_backend
+  internal_token_enabled = true
+}
+
+# Step Functions から呼ぶ、添付ファイルのサムネイルと表示用のファイルを作る関数と、結果を API に知らせる関数
+module "lambda" {
+  source               = "../modules/aws/lambda"
+  env                  = local.env
+  ecr_repository_names = module.ecr.names_step_functions
+  bucket_name          = module.s3.bucket_attachments
+  processing_role_arn  = module.iam_role.role_arn_attachments_processing
+  notify_result = {
+    role_arn                  = module.iam_role.role_arn_attachments_notify_result
+    subnet_ids                = values(local.private_subnet_ids)
+    security_group_ids        = [module.security_group.notify_result_id]
+    results_api_url           = local.attachments.results_api_url
+    internal_token_secret_arn = module.secrets_manager.arn_internal_token
+  }
 }
 
 module "parameter_store" {
@@ -332,6 +372,9 @@ module "parameter_store" {
     "cognito-client-id"                   = module.cognito.client_id_backend
     "cognito-client-secret-arn"           = module.secrets_manager.arn_cognito_client_secret
     "channel-layer-url"                   = module.elasticache.url
+    "attachments-bucket"                  = module.s3.bucket_attachments
+    "attachments-state-machine-arn"       = local.attachments.state_machine_arn
+    "internal-token-secret-arn"           = module.secrets_manager.arn_internal_token
   }
   frontend = {
     "bucket-name"                = module.s3.bucket_frontend

@@ -28,3 +28,8 @@ output "rds_id" {
 output "elasticache_id" {
   value = try(aws_security_group.elasticache[0].id, null)
 }
+
+# notify_result_enabled が false のときは null
+output "notify_result_id" {
+  value = try(aws_security_group.notify_result[0].id, null)
+}
