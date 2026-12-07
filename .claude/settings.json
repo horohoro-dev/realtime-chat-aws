@@ -138,7 +138,6 @@
       "Bash(gh issue delete*)",
       "Bash(gh issue transfer*)",
 
-      "Bash(coderabbit *--use-credits*)",
       "Bash(gh repo *)",
       "Bash(gh secret *)",
       "Bash(gh variable *)",

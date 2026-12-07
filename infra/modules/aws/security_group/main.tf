@@ -109,6 +109,17 @@ resource "aws_vpc_security_group_egress_rule" "api_to_rds" {
   to_port                      = 5432
 }
 
+# ElastiCache Serverless の接続先のポート。6380 の読み取り用の接続先は使わない
+resource "aws_vpc_security_group_egress_rule" "api_to_elasticache" {
+  count                        = var.elasticache_enabled ? 1 : 0
+  security_group_id            = aws_security_group.api[0].id
+  description                  = "Valkey to ElastiCache"
+  referenced_security_group_id = aws_security_group.elasticache[0].id
+  ip_protocol                  = "tcp"
+  from_port                    = 6379
+  to_port                      = 6379
+}
+
 /************************************************************
 DBのマイグレーションのECSタスクのSG。受信は受けない
 ************************************************************/
@@ -179,4 +190,29 @@ resource "aws_vpc_security_group_ingress_rule" "rds_from_db_migrator" {
   ip_protocol                  = "tcp"
   from_port                    = 5432
   to_port                      = 5432
+}
+
+/************************************************************
+ElastiCacheのSG
+************************************************************/
+# ElastiCache から外へは接続しないので、送信の許可はない
+resource "aws_security_group" "elasticache" {
+  count       = var.elasticache_enabled ? 1 : 0
+  name        = "rc-elasticache-${var.env}"
+  description = "ElastiCache Serverless for the channel layer"
+  vpc_id      = var.vpc_id
+
+  tags = {
+    Name = "rc-elasticache-${var.env}"
+  }
+}
+
+resource "aws_vpc_security_group_ingress_rule" "elasticache_from_api" {
+  count                        = var.elasticache_enabled ? 1 : 0
+  security_group_id            = aws_security_group.elasticache[0].id
+  description                  = "Valkey from API ECS tasks"
+  referenced_security_group_id = aws_security_group.api[0].id
+  ip_protocol                  = "tcp"
+  from_port                    = 6379
+  to_port                      = 6379
 }

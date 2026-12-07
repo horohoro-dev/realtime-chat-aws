@@ -53,6 +53,65 @@ TEMPLATES = [
 
 WSGI_APPLICATION = "config.wsgi.application"
 
+ASGI_APPLICATION = "config.asgi.application"
+
+# WebSocket の接続を許す Origin（例：https://example.com）。
+# ここにない Origin と、Origin のない接続は拒む
+WEBSOCKET_ALLOWED_ORIGINS: list[str] = []
+
+# WebSocket の接続は、この秒数で閉じる。画面がつなぎ直すときに、セッションと所属を確かめ直す
+WEBSOCKET_MAX_AGE_SECONDS = 60 * 60
+
+# 空のとき WebSocket の接続を拒み、メッセージの配信もしない。HTTP の API は動く
+CHANNEL_LAYERS: dict[str, dict] = {}
+
+# Valkey の Pub/Sub で配信する。複数のキーをまたぐ命令を使わないので、
+# クラスターモードだけの ElastiCache Serverless でも動く（docs/adr/0007）。
+# 配信はキーに残らず、購読しているタスクにだけ届く
+REDIS_CHANNEL_LAYER_BACKEND = "channels_redis.pubsub.RedisPubSubChannelLayer"
+
+
+def redis_channel_layers(url: str, prefix: str = "asgi") -> dict[str, dict]:
+    """Valkey（redis:// か rediss:// の URL）を使う CHANNEL_LAYERS を返す。
+
+    Pub/Sub のチャンネルは URL の DB の番号で分かれない。同じ Valkey を使う環境の間で
+    配信を分けるときは、prefix を変える。
+    """
+    host = {
+        "address": url,
+        # 接続先に届かないときや応答がないとき、メッセージの送信の応答を待たせ続けない。
+        # 受信は 0.1 秒ごとに問い合わせるので、配信がない間もこの時間では切れない
+        "socket_connect_timeout": 5,
+        "socket_timeout": 15,
+        # 購読の接続は Valkey へ何も送らないので、相手が応答しなくなっても切れず、
+        # 配信が止まったままになる。この秒数ごとに PING を送り、TCP の再送が
+        # あきらめられたとき（Linux の既定で約15分）に切れて、つなぎ直す
+        "health_check_interval": 30,
+    }
+    return {
+        "default": {
+            "BACKEND": REDIS_CHANNEL_LAYER_BACKEND,
+            "CONFIG": {"hosts": [host], "prefix": prefix},
+        }
+    }
+
+
+# apps の INFO 以上のログを標準エラーに出す。ECS では CloudWatch Logs に送られる
+LOGGING = {
+    "version": 1,
+    "disable_existing_loggers": False,
+    "formatters": {
+        "default": {"format": "[{asctime}] [{levelname}] {name}: {message}", "style": "{"},
+    },
+    "handlers": {
+        "console": {"class": "logging.StreamHandler", "formatter": "default"},
+    },
+    "loggers": {
+        "apps": {"handlers": ["console"], "level": "INFO"},
+    },
+}
+
+
 AUTH_PASSWORD_VALIDATORS = [
     {"NAME": "django.contrib.auth.password_validation.UserAttributeSimilarityValidator"},
     {"NAME": "django.contrib.auth.password_validation.MinimumLengthValidator"},

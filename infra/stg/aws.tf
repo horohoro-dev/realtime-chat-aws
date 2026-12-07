@@ -141,6 +141,7 @@ module "security_group" {
   vpc_id                                  = module.vpc.realtime_chat_id
   private_subnet_cidr_blocks              = local.private_subnet_cidr_blocks
   app_enabled                             = true
+  elasticache_enabled                     = true
   cloudfront_vpc_origin_security_group_id = module.cloudfront.vpc_origin_security_group_id
 }
 
@@ -172,6 +173,16 @@ module "rds" {
   deletion_protection                   = local.rds.deletion_protection
 }
 
+# WebSocket の配信（Django Channels の channel layer）に使う。夜間と休日も動かしたままにする
+module "elasticache" {
+  source              = "../modules/aws/elasticache"
+  env                 = local.env
+  subnet_ids          = values(local.private_subnet_ids)
+  security_group_ids  = [module.security_group.elasticache_id]
+  max_data_storage_gb = local.elasticache.max_data_storage_gb
+  max_ecpu_per_second = local.elasticache.max_ecpu_per_second
+}
+
 module "ecr" {
   source                    = "../modules/aws/ecr"
   env                       = local.env
@@ -194,7 +205,7 @@ module "s3" {
   frontend_cloudfront_distribution_arn = module.cloudfront.distribution_arn
 }
 
-# 画面（S3）と /api/*（ALB）を、app_host の1つのドメインで配信する
+# 画面（S3）と /api/*、/ws/*（ALB）を、app_host の1つのドメインで配信する
 module "cloudfront" {
   source                               = "../modules/aws/cloudfront"
   env                                  = local.env
@@ -205,6 +216,7 @@ module "cloudfront" {
   api_alb_arn                          = module.alb.arn
   vpc_id                               = module.vpc.realtime_chat_id
   web_acl_arn                          = module.wafv2.web_acl_arn
+  websocket_enabled                    = true
 }
 
 module "wafv2" {
@@ -287,6 +299,7 @@ module "parameter_store" {
     "cognito-domain-url"                  = module.cognito.domain_url
     "cognito-client-id"                   = module.cognito.client_id_backend
     "cognito-client-secret-arn"           = module.secrets_manager.arn_cognito_client_secret
+    "channel-layer-url"                   = module.elasticache.url
   }
   frontend = {
     "bucket-name"                = module.s3.bucket_frontend

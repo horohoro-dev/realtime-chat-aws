@@ -58,6 +58,7 @@ def load_deployed(monkeypatch: pytest.MonkeyPatch) -> Callable[..., ModuleType]:
             *IAM_AUTH_ENV,
             "DB_PORT",
             "CSRF_TRUSTED_ORIGINS",
+            "CHANNEL_LAYER_URL",
         ]:
             monkeypatch.delenv(name, raising=False)
         for name, value in env.items():
@@ -80,7 +81,7 @@ def test_reads_values_from_env(load_deployed):
     assert settings.CSRF_TRUSTED_ORIGINS == ["https://example.com", "https://www.example.com"]
     assert settings.DATABASES["default"]["HOST"] == "db.example.com"
     assert settings.DATABASES["default"]["NAME"] == "chat"
-    assert settings.DATABASES["default"]["CONN_MAX_AGE"] == 60
+    assert settings.DATABASES["default"]["CONN_MAX_AGE"] == 0
     assert settings.DATABASES["default"]["CONN_HEALTH_CHECKS"] is True
     assert settings.DATABASES["default"]["OPTIONS"]["sslmode"] == "require"
 
@@ -116,6 +117,41 @@ def test_csrf_trusted_origins_is_optional(load_deployed):
     settings = load_deployed(**REQUIRED_ENV)
 
     assert settings.CSRF_TRUSTED_ORIGINS == []
+
+
+def test_websocket_allows_only_app_origin(load_deployed):
+    settings = load_deployed(**REQUIRED_ENV, **COGNITO_ENV)
+
+    assert settings.WEBSOCKET_ALLOWED_ORIGINS == ["https://example.com"]
+
+
+def test_websocket_allows_no_origin_without_cognito_env(load_deployed):
+    settings = load_deployed(**REQUIRED_ENV)
+
+    assert settings.WEBSOCKET_ALLOWED_ORIGINS == []
+
+
+def test_reads_channel_layer_url_from_env(load_deployed):
+    url = "rediss://cache.example.com:6379"
+    settings = load_deployed(**REQUIRED_ENV, CHANNEL_LAYER_URL=f" {url} ")
+    layer = settings.CHANNEL_LAYERS["default"]
+
+    assert layer["BACKEND"] == "channels_redis.pubsub.RedisPubSubChannelLayer"
+    assert [host["address"] for host in layer["CONFIG"]["hosts"]] == [url]
+
+
+@pytest.mark.parametrize("value", [None, "", "  "])
+def test_channel_layers_are_empty_without_channel_layer_url(load_deployed, value):
+    env = {} if value is None else {"CHANNEL_LAYER_URL": value}
+
+    settings = load_deployed(**REQUIRED_ENV, **env)
+
+    assert settings.CHANNEL_LAYERS == {}
+
+
+def test_channel_layer_url_without_tls_fails(load_deployed):
+    with pytest.raises(ImproperlyConfigured, match="CHANNEL_LAYER_URL"):
+        load_deployed(**REQUIRED_ENV, CHANNEL_LAYER_URL="redis://cache.example.com:6379")
 
 
 @pytest.mark.parametrize("missing", list(REQUIRED_ENV))
@@ -158,7 +194,7 @@ def test_builds_database_config_from_db_env(load_deployed):
     assert db["NAME"] == "chat"
     assert db["USER"] == "app"
     assert db["PASSWORD"] == "p@ss:w/rd#?"
-    assert db["CONN_MAX_AGE"] == 60
+    assert db["CONN_MAX_AGE"] == 0
     assert db["CONN_HEALTH_CHECKS"] is True
     assert db["OPTIONS"]["sslmode"] == "require"
 

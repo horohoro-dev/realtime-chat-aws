@@ -132,6 +132,21 @@ resource "aws_cloudfront_distribution" "main" {
     origin_request_policy_id = data.aws_cloudfront_origin_request_policy.all_viewer_except_host_header.id
   }
 
+  # WebSocket。API と同じ ALB に送る。CloudFront は WebSocket の Upgrade を設定なしで通す。
+  # 接続の確立は GET だけで、WebSocket のヘッダー（Sec-WebSocket-*）、Origin、Cookie はオリジンのリクエストのポリシーで送る
+  dynamic "ordered_cache_behavior" {
+    for_each = var.websocket_enabled ? ["/ws/*"] : []
+    content {
+      path_pattern             = ordered_cache_behavior.value
+      target_origin_id         = local.origin_id_api
+      viewer_protocol_policy   = "https-only"
+      allowed_methods          = ["GET", "HEAD"]
+      cached_methods           = ["GET", "HEAD"]
+      cache_policy_id          = data.aws_cloudfront_cache_policy.caching_disabled.id
+      origin_request_policy_id = data.aws_cloudfront_origin_request_policy.all_viewer_except_host_header.id
+    }
+  }
+
   # API（ALB）が 502、503、504 を返したとき、S3 のメンテナンスのページを 503 で返す。
   # ECS のタスクが 0 のとき ALB は 503 を返す。ディストリビューションの全体に効くが、S3 は 5xx を返さない。
   # 起動した後に早く戻るよう、エラーの応答は短くだけキャッシュする

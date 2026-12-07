@@ -33,7 +33,8 @@ export default defineConfig({
       // prepare_e2e は E2E の DB がなければ作り、マイグレーションとテストの利用者の作成をする
       command: [
         `${manage} prepare_e2e --password ${E2E_PUBLIC_TEST_PASSWORD} ${Object.values(e2eUsers).join(" ")}`,
-        `${manage} runserver ${apiPort} --noreload`,
+        // WebSocket も受けるように、ASGI のアプリ（config.asgi）を uvicorn で動かす
+        `uv run uvicorn config.asgi:application --host 127.0.0.1 --port ${apiPort}`,
       ].join(" && "),
       cwd: "../backend",
       env: { DJANGO_SETTINGS_MODULE: "config.settings.e2e" },
@@ -45,7 +46,7 @@ export default defineConfig({
     },
     {
       name: "Vite",
-      // 画面と /api を同じオリジン（localhost:4173）から配信する。/api は vite.config.ts の proxy で Django に転送する
+      // 画面と /api、/ws を同じオリジン（localhost:4173）から配信する。/api と /ws は vite.config.ts の proxy で Django に転送する
       command: `pnpm exec vite build && pnpm exec vite preview --port ${port} --strictPort`,
       env: { API_PROXY_TARGET: apiOrigin },
       url: `http://localhost:${port}`,

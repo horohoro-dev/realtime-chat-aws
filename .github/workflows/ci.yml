@@ -253,7 +253,7 @@ jobs:
           if-no-files-found: ignore
           retention-days: 14
 
-  # Playwright の webServer（frontend/playwright.config.ts）が、Django の開発サーバーと vite preview を起動する。
+  # Playwright の webServer（frontend/playwright.config.ts）が、Django（uvicorn の ASGI のサーバー）と vite preview を起動する。
   # Django は起動の前に prepare_e2e で、DB の作成、マイグレーション、テストの利用者の作成をする
   e2e:
     needs: changes
@@ -269,6 +269,12 @@ jobs:
         ports: ["5432:5432"]
         options: >-
           --health-cmd pg_isready --health-interval 5s --health-retries 10
+      # WebSocket の配信に使う。config.settings.e2e の既定の接続先は redis://127.0.0.1:6379/1
+      valkey:
+        image: valkey/valkey:8
+        ports: ["6379:6379"]
+        options: >-
+          --health-cmd "valkey-cli ping" --health-interval 5s --health-retries 10
     defaults:
       run:
         working-directory: frontend

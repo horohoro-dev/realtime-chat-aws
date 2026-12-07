@@ -63,6 +63,25 @@ Route 53 → CloudFront ＋ WAF
 - 画面は 30 秒ごとに ping を送ります。切れたらつなぎ直し、メッセージの一覧を取り直します。
 - 配信には ElastiCache Serverless（Valkey）を stg と prd に1つずつ置きます。Serverless は複数の AZ に分けて置かれ、データを保存しません。
 
+方針（決定）：WebSocket で送る JSON と、配信の設定は次のとおりです。
+
+- 画面からは `{"type": "ping"}` だけを受け、`{"type": "pong"}` を返します。ほかに受けたものは無視します。メッセージの書き込みは HTTP の API で行います。
+- メッセージの送信の API（`POST /api/rooms/<room_id>/messages/`）は、保存がコミットされた後に、同じルームの接続へ次の形で配ります。`message` は、メッセージの一覧の API が返す1件と同じ JSON です。
+
+  ```json
+  {"type": "message", "message": {"id": 1, "sender": {"id": 2, "username": "alice"}, "body": "こんにちは", "created_at": "2026-12-06T12:00:00+09:00"}}
+  ```
+
+- 配信に失敗しても、メッセージは保存済みなので、送信の API は 201 を返し、失敗をログに残します。画面はつなぎ直したときに一覧を取り直します。
+- 接続先の Valkey は、ECS のタスクに環境変数 `CHANNEL_LAYER_URL` で渡します。stg と prd では TLS（`rediss://`）だけを受け付けます。
+- `CHANNEL_LAYER_URL` がないか空のときは、channel layer を使いません。WebSocket の接続を拒み、メッセージの配信を省きます。HTTP の API はそのまま動きます。
+- channel layer は channels_redis の Pub/Sub の channel layer（`RedisPubSubChannelLayer`）を使います。標準の `RedisChannelLayer` は、クラスターモード（Serverless）でグループへの配信が CROSSSLOT で拒まれました。試した結果は ADR-0007 にあります。設定は `backend/config/settings/base.py` の1か所です。
+- Pub/Sub の配信はキーに残らず、その時点で購読しているタスクにだけ届きます。届かなかったメッセージは、画面がつなぎ直して一覧を取り直すときに埋まります。
+- ローカルと E2E は docker compose（CI ではサービスコンテナ）の Valkey、バックエンドの自動テストはメモリの channel layer を使います。Pub/Sub は DB の番号で分かれないので、E2E は channel layer の `prefix` を `e2e` にして、同じ Valkey を使う開発の Django と配信を分けます。
+- ElastiCache は `infra/modules/aws/elasticache` で作り、stg と prd に置きます。
+- 使用量に上限を付けて、料金が増え続けないようにします。stg と prd は、どちらもデータ 1 GB、処理 5000 ECPU/秒です（`infra/<env>/variables.tf` の `elasticache`）。channel layer はデータを残さないので、スナップショットは取りません。
+- 接続したときと切れたときに、利用者の id とルームの id をログ（INFO）に出します。
+
 ### 3.2 メッセージの保存と配信
 
 方針（決定）：メッセージの保存は RDS（PostgreSQL）、配信は ElastiCache と役割を分けます（[ADR-0001](../adr/0001-realtime-websocket-elasticache.md)）。
@@ -91,6 +110,8 @@ Route 53 → CloudFront ＋ WAF
 
 方針（未決定）：ECS のタスクと RDS と ElastiCache はプライベートサブネットに置きます。外への通信は、パブリックサブネットの NAT インスタンスが中継します。NAT ゲートウェイより料金を抑えるためです。prd は AZ ごとに NAT インスタンスを1台置きます。
 
+方針（決定）：ElastiCache は、1a と 1c のプライベートサブネットに置きます。SG（`rc-elasticache-<env>`）で、API のタスクの SG からの 6379 番だけを受けます。API のタスクの SG も、ElastiCache の SG への 6379 番だけを送信で許します。マイグレーションのタスクは ElastiCache を使わないので、許しません。通信は TLS（`rediss://`）で、Serverless では TLS が必須です。
+
 ### 3.6 マルチ AZ とバックアップ
 
 方針（決定）：prd の RDS は、マルチ AZ 配置（インスタンス、待機は1台）を常に有効にします。stg はシングル AZ です。マルチ AZ DB クラスターを選ばなかった理由は [ADR-0004](../adr/0004-prd-rds-multi-az-instance.md) にあります。Step 8 で、AWS FIS かフェイルオーバーを伴う再起動で切り替えを起こし、切り替わるまでの時間とアプリへの影響を測ります。
@@ -112,7 +133,19 @@ Route 53 → CloudFront ＋ WAF
 
 方針（決定）：stg と prd のログインは、Cognito のマネージドログイン（`auth.<環境のドメイン>`）で行い、Django が OIDC の認可コードのフローで結果を受け取って、Django のセッションを作ります。ルームのメンバーかどうかの判定は、Django が DB を見て行います。
 
-方針（決定）：WebSocket の接続も、同じドメインのセッションの Cookie で認証します。Origin が `ALLOWED_HOSTS` のものでない接続と、ルームのメンバーでない接続は拒みます（[ADR-0007](../adr/0007-websocket-elasticache-serverless.md)）。
+方針（決定）：WebSocket の接続も、同じドメインのセッションの Cookie で認証します（[ADR-0007](../adr/0007-websocket-elasticache-serverless.md)）。次の接続は拒みます。
+
+- Origin が画面のオリジン（環境変数 `APP_ORIGIN`）でない接続と、Origin のない接続。Django Channels の `OriginValidator` を使い、許す Origin を設定 `WEBSOCKET_ALLOWED_ORIGINS` の1か所で決めます。ワイルドカードは使いません。
+  - `ALLOWED_HOSTS` は ALB のホストです。CloudFront から ALB に送るときに Host が ALB の名前に変わるためです。画面のオリジンとは一致しないので、`ALLOWED_HOSTS` で Origin を検査する `AllowedHostsOriginValidator` は使いません。
+  - ローカルは Vite の開発サーバー（`http://localhost:5173`）、`vite preview`（`http://localhost:4173`）、Django（`http://localhost:8000`、`http://127.0.0.1:8000`）を許します。
+- ログインしていない接続と、利用者名を決めていない利用者の接続。HTTP の API と同じ条件です。
+- ないルームと、ルームのメンバーでない接続。
+
+つないだ後は、次のときに接続を閉じます（`backend/apps/rooms/consumers.py`、`backend/apps/rooms/signals.py`）。
+
+- ログアウトしたとき：その利用者のすべての接続を閉じます。
+- ルームのメンバーから外されたとき：その利用者の、そのルームの接続を閉じます。
+- 接続から `WEBSOCKET_MAX_AGE_SECONDS`（1時間）たったとき。画面はつなぎ直し、そのときにセッションと所属を確かめ直します。セッションの期限切れは、これで反映します。
 
 ログインの流れ：
 
@@ -232,7 +265,8 @@ Route 53 → CloudFront ＋ WAF
 - 夜間と休日は、EventBridge Scheduler（決めた時刻に AWS の操作を実行するサービス）で、ECS のタスク数を 0 にし、RDS と NAT インスタンスを止めます。
 - 止めている間は、CloudFront がメンテナンスのページを返します。
 - RDS は止めてから7日たつと自動で起動します。毎日起動するので、この上限にはかかりません。
-- ElastiCache は Serverless にし、時間外も動かしたままにします。止める機能がなく、消して作り直す仕組みを作っても安くなるのは月 約 5.6 USD だけだからです（[ADR-0007](../adr/0007-websocket-elasticache-serverless.md)）。
+- ElastiCache は Serverless にし、時間外も動かしたままにします。止める機能がなく、消して作り直す仕組みを作っても安くなるのは月 約 5.6 USD だけだからです（[ADR-0007](../adr/0007-websocket-elasticache-serverless.md)）。データは最小の 100 MB で数えるので、stg は月 約 7.4 USD と処理の料金です。夜間と休日のスケジュール（4.1）の対象に入れません。
+- 止めている間に WebSocket（`/ws/*`）につなごうとすると、ALB が 503 を返し、CloudFront がメンテナンスのページを返します。画面は接続に失敗したものとして、つなぎ直しを続けます。
 
 ### 4.1 動かす時間帯と止め方
 

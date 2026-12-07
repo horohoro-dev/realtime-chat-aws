@@ -42,3 +42,9 @@ variable "web_acl_arn" {
   type        = string
   description = "ディストリビューションに付ける WAF の Web ACL（us-east-1、CLOUDFRONT のスコープ）の ARN"
 }
+
+variable "websocket_enabled" {
+  type        = bool
+  description = "true のとき、/ws/* を /api/* と同じ ALB に送る"
+  default     = false
+}

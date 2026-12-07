@@ -1,7 +1,7 @@
 # リポジトリのフォルダ構成
 
 作成日：2026-11-25
-更新日：2026-12-05
+更新日：2026-12-06
 
 このリポジトリのフォルダ構成です。文書の目次は [docs/README.md](docs/README.md) にあります。
 
@@ -14,6 +14,7 @@ realtime-chat-aws/
 ├── LICENSE                       # MIT
 ├── THIRD_PARTY_NOTICES.md        # 取り込んだファイルのライセンス
 ├── CLAUDE.md                     # Claude Code と人が守る決まり（言語、公開してよい内容、PR、コメント、検査、ライセンス）
+├── AGENTS.md                     # Codex などのエージェント向けの決まりと、Codex のレビューの基準
 ├── Makefile                      # リポジトリ全体の入口。make help で一覧。中身は各サービスの Makefile に任せる
 ├── mk/                           # 各サービスの Makefile が include する共通の入口
 │   ├── common.mk                 # help、ENV の検査、コミットのハッシュ
@@ -24,7 +25,6 @@ realtime-chat-aws/
 ├── docker-compose.yml            # 開発者の PC で使う PostgreSQL
 ├── .editorconfig                 # 文字コード、改行、インデント
 ├── .gitignore                    # 秘密情報、tfstate、ビルドの生成物
-├── .coderabbit.yaml              # CodeRabbit のレビューの設定
 │
 ├── .claude/
 │   ├── settings.json             # 許可と拒否のコマンド、フック
@@ -35,6 +35,9 @@ realtime-chat-aws/
 │   │   └── check-before-stop.py  # 応答を終える前に lint と型検査を動かし、失敗なら直させる
 │   ├── rules/
 │   │   └── frontend.md           # フロントエンドの UI の決まり。frontend/ を読み書きするときに読み込む
+│   ├── scripts/
+│   │   ├── wait-pr-checks.sh     # PR の check run がすべて終わるまで待つ
+│   │   └── wait-codex-review.sh  # PR の commit への Codex のレビューが終わるまで待つ
 │   └── skills/                   # issue-loop、tasks-to-issues と、取り込んだ skill
 │
 ├── docs/

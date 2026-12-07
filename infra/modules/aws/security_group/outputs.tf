@@ -23,3 +23,8 @@ output "db_migrator_id" {
 output "rds_id" {
   value = try(aws_security_group.rds[0].id, null)
 }
+
+# elasticache_enabled が false のときは null
+output "elasticache_id" {
+  value = try(aws_security_group.elasticache[0].id, null)
+}
