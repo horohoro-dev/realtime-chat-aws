@@ -63,6 +63,13 @@ locals {
     app_username = "rc_app"
   }
 
+  # WebSocket の配信に使う ElastiCache Serverless の使用量の上限。
+  # 配信はデータを残さないので、データの量は最小の課金の単位（100 MB）に収まる
+  elasticache = {
+    max_data_storage_gb = 1
+    max_ecpu_per_second = 5000
+  }
+
   # AWS Backup で RDS のスナップショットを取る（docs/operations/rds-restore.md）。
   # scheduler の動かす時間帯（12:00〜翌 3:00）の中で、19:00 に始め 21:00 までに終える。
   # RDS の自動バックアップ（22:00〜22:30）と重なると、AWS Backup は自動バックアップの写しを取り、バックアップの系統が分かれる。

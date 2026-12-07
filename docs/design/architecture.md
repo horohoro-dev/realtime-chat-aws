@@ -78,8 +78,8 @@ Route 53 → CloudFront ＋ WAF
 - channel layer は channels_redis の Pub/Sub の channel layer（`RedisPubSubChannelLayer`）を使います。標準の `RedisChannelLayer` は、クラスターモード（Serverless）でグループへの配信が CROSSSLOT で拒まれました。試した結果は ADR-0007 にあります。設定は `backend/config/settings/base.py` の1か所です。
 - Pub/Sub の配信はキーに残らず、その時点で購読しているタスクにだけ届きます。届かなかったメッセージは、画面がつなぎ直して一覧を取り直すときに埋まります。
 - ローカルと E2E は docker compose（CI ではサービスコンテナ）の Valkey、バックエンドの自動テストはメモリの channel layer を使います。Pub/Sub は DB の番号で分かれないので、E2E は channel layer の `prefix` を `e2e` にして、同じ Valkey を使う開発の Django と配信を分けます。
-- ElastiCache は `infra/modules/aws/elasticache` で作ります。今は stg にだけ置き、prd にはまだ置いていません。prd の API は `CHANNEL_LAYER_URL` がないので、WebSocket の接続を拒みます。
-- 使用量に上限を付けて、料金が増え続けないようにします。stg はデータ 1 GB、処理 5000 ECPU/秒です（`infra/stg/variables.tf` の `elasticache`）。channel layer はデータを残さないので、スナップショットは取りません。
+- ElastiCache は `infra/modules/aws/elasticache` で作り、stg と prd に置きます。
+- 使用量に上限を付けて、料金が増え続けないようにします。stg と prd は、どちらもデータ 1 GB、処理 5000 ECPU/秒です（`infra/<env>/variables.tf` の `elasticache`）。channel layer はデータを残さないので、スナップショットは取りません。
 - 接続したときと切れたときに、利用者の id とルームの id をログ（INFO）に出します。
 
 ### 3.2 メッセージの保存と配信
@@ -110,7 +110,7 @@ Route 53 → CloudFront ＋ WAF
 
 方針（未決定）：ECS のタスクと RDS と ElastiCache はプライベートサブネットに置きます。外への通信は、パブリックサブネットの NAT インスタンスが中継します。NAT ゲートウェイより料金を抑えるためです。prd は AZ ごとに NAT インスタンスを1台置きます。
 
-方針（決定）：ElastiCache（stg）は、1a と 1c のプライベートサブネットに置きます。SG（`rc-elasticache-<env>`）で、API のタスクの SG からの 6379 番だけを受けます。API のタスクの SG も、ElastiCache の SG への 6379 番だけを送信で許します。マイグレーションのタスクは ElastiCache を使わないので、許しません。通信は TLS（`rediss://`）で、Serverless では TLS が必須です。
+方針（決定）：ElastiCache は、1a と 1c のプライベートサブネットに置きます。SG（`rc-elasticache-<env>`）で、API のタスクの SG からの 6379 番だけを受けます。API のタスクの SG も、ElastiCache の SG への 6379 番だけを送信で許します。マイグレーションのタスクは ElastiCache を使わないので、許しません。通信は TLS（`rediss://`）で、Serverless では TLS が必須です。
 
 ### 3.6 マルチ AZ とバックアップ
 
