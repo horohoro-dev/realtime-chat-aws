@@ -254,7 +254,7 @@ describe("添付ファイルの送信", () => {
         "upload",
         form.get("key"),
         form.get("policy"),
-        typeof file === "string" || file === null ? null : file.name,
+        typeof file === "string" || file === undefined ? null : file.name,
       );
       await uploadOpened;
       return 204;
@@ -662,6 +662,47 @@ describe("message.updated の受信", () => {
     ).toBeInTheDocument();
     expect(within(messageList()).queryByText("処理中")).not.toBeInTheDocument();
     expect(messageList().querySelectorAll(":scope > li")).toHaveLength(2);
+  });
+
+  it("一覧の取り直しの途中に届いた更新は、取り直しの古い結果で戻さない", async () => {
+    serveMessages([firstMessage, ownMessage]);
+    renderRoute("/rooms/3");
+    await screen.findByText("おはようございます");
+    expect(within(messageList()).getByText("処理中")).toBeInTheDocument();
+    const getGate: { open: () => void } = { open: () => undefined };
+    const getOpened = new Promise<void>((resolve) => {
+      getGate.open = resolve;
+    });
+    const receiveGet = vi.fn();
+    server.use(
+      http.get("/api/rooms/3/messages/", async () => {
+        receiveGet();
+        await getOpened;
+        return HttpResponse.json([firstMessage, ownMessage]);
+      }),
+    );
+    const socket = latestSocket();
+    act(() => {
+      openSocket(socket);
+    });
+    await waitFor(() => {
+      expect(receiveGet).toHaveBeenCalledOnce();
+    });
+
+    act(() => {
+      receiveOnSocket(socket, {
+        type: "message.updated",
+        message: { ...ownMessage, attachments: [shownAttachment("u-1", "image", "photo.png")] },
+      });
+    });
+    getGate.open();
+
+    await waitFor(() => {
+      expect(within(messageList()).queryByText("処理中")).not.toBeInTheDocument();
+    });
+    expect(
+      within(messageList()).getByRole("button", { name: "photo.png を拡大" }),
+    ).toBeInTheDocument();
   });
 
   it("一覧にないメッセージは、新しいメッセージとして時刻の順に入れる", async () => {

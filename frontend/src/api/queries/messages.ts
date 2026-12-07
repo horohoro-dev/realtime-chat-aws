@@ -78,7 +78,36 @@ function addMessage(queryClient: QueryClient, roomId: number, message: Message) 
   );
 }
 
+// 一覧の取得の途中に届いた message.updated。取得の結果はそれより古い状態のことがあるので、
+// 取得が終わったときに結果の上から当てる。取得は重なることがあるので、取得ごとに集める
+const updatesDuringFetch = new WeakMap<QueryClient, Map<number, Set<Map<number, Message>>>>();
+
+function watchUpdates(queryClient: QueryClient, roomId: number): Map<number, Message> {
+  const byRoom =
+    updatesDuringFetch.get(queryClient) ?? new Map<number, Set<Map<number, Message>>>();
+  const watchers = byRoom.get(roomId) ?? new Set<Map<number, Message>>();
+  const collected = new Map<number, Message>();
+  watchers.add(collected);
+  byRoom.set(roomId, watchers);
+  updatesDuringFetch.set(queryClient, byRoom);
+  return collected;
+}
+
+function unwatchUpdates(queryClient: QueryClient, roomId: number, collected: Map<number, Message>) {
+  updatesDuringFetch.get(queryClient)?.get(roomId)?.delete(collected);
+}
+
+function noteUpdate(queryClient: QueryClient, roomId: number, message: Message) {
+  updatesDuringFetch
+    .get(queryClient)
+    ?.get(roomId)
+    ?.forEach((collected) => {
+      collected.set(message.id, message);
+    });
+}
+
 function updateMessage(queryClient: QueryClient, roomId: number, message: Message) {
+  noteUpdate(queryClient, roomId, message);
   if (queryClient.getQueryData<Message[]>(messageKeys.list(roomId)) === undefined) {
     keepEarlyMessage(queryClient, roomId, message);
     return;
@@ -96,20 +125,26 @@ export function useMessages(roomId: number) {
   const messages = useQuery({
     queryKey: messageKeys.list(roomId),
     queryFn: async ({ client: cache, queryKey }) => {
-      const { data, response } = await client.GET("/api/rooms/{room_id}/messages/", {
-        params: { path: { room_id: roomId } },
-      });
-      if (data === undefined) {
-        throw createApiError(
-          `GET /api/rooms/${roomId}/messages/ が失敗しました（${response.status}）`,
-          response.status,
+      const updates = watchUpdates(cache, roomId);
+      try {
+        const { data, response } = await client.GET("/api/rooms/{room_id}/messages/", {
+          params: { path: { room_id: roomId } },
+        });
+        if (data === undefined) {
+          throw createApiError(
+            `GET /api/rooms/${roomId}/messages/ が失敗しました（${response.status}）`,
+            response.status,
+          );
+        }
+        const newestId = data.at(-1)?.id ?? 0;
+        const arrivedLater = (cache.getQueryData<Message[]>(queryKey) ?? []).filter(
+          (message) => message.id > newestId,
         );
+        const merged = mergeMessages(data, [...arrivedLater, ...takeEarlyMessages(cache, roomId)]);
+        return [...updates.values()].reduce(upsertMessage, merged);
+      } finally {
+        unwatchUpdates(cache, roomId, updates);
       }
-      const newestId = data.at(-1)?.id ?? 0;
-      const arrivedLater = (cache.getQueryData<Message[]>(queryKey) ?? []).filter(
-        (message) => message.id > newestId,
-      );
-      return mergeMessages(data, [...arrivedLater, ...takeEarlyMessages(cache, roomId)]);
     },
   });
   // 404 はルームがないか、メンバーでないことを表す。WebSocket も拒まれるので、つながない
