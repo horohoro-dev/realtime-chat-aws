@@ -66,8 +66,8 @@ locals {
 
   attachments = {
     # キーの接頭辞ごとの、作ってから消すまでの日数。
-    # attachments/ は元のファイルの一時置き場で、処理の後に Step Functions が消す。消し損ねたものと、
-    # どのメッセージにも付かなかったものを1日で消す。
+    # attachments/ は元のファイルの一時置き場で、処理の後に Step Functions が消す。消し損ねたもの、
+    # どのメッセージにも付かなかったもの、署名付き POST の期限の間に上げ直されたものを1日で消す。
     # thumbnails/ と display/ の90日は、API の保存期間（backend/apps/rooms/attachments.py の RETENTION_PERIOD）と同じ
     expiration_days = {
       "attachments/" = 1
