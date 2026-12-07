@@ -739,11 +739,14 @@ def test_list_returns_video_display_status_none_past_timeouts_as_failed(client, 
     set_created_at(compressing, timedelta(hours=1, minutes=59))
     image = make_attachment(message, status=AttachmentStatus.READY)
     set_created_at(image, timedelta(hours=2, minutes=1))
+    infected = make_attachment(message, **{**video, "status": AttachmentStatus.INFECTED})
+    set_created_at(infected, timedelta(hours=2, minutes=1))
     client.force_login(alice)
 
     response = client.get(f"/api/rooms/{room.id}/messages/")
 
     listed = {a["id"]: a for a in response.json()[0]["attachments"]}
+    assert listed[str(infected.id)]["display_status"] == "none"
     assert (listed[str(stale.id)]["status"], listed[str(stale.id)]["display_status"]) == (
         "ready",
         "failed",

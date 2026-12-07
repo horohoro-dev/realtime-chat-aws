@@ -161,6 +161,7 @@ def public_display_status(attachment: Attachment, now: datetime | None = None) -
     """
     if (
         attachment.kind == AttachmentKind.VIDEO
+        and attachment.status == AttachmentStatus.READY
         and attachment.display_status == AttachmentDisplayStatus.NONE
         and (now or timezone.now()) - attachment.created_at > UPLOAD_TIMEOUT + PROCESSING_TIMEOUT
     ):

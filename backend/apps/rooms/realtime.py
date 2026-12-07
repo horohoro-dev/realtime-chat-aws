@@ -59,7 +59,8 @@ def message_for_viewer(event: dict[str, Any], viewer_id: int) -> dict[str, Any] 
     message = event["message"]
     if message["sender"]["id"] == viewer_id:
         return message
-    visible = set(event["visible_attachment_ids"])
+    # 入れ替えの途中で古いタスクが流したイベントには、このキーがない
+    visible = set(event.get("visible_attachment_ids", []))
     shown = [a for a in message["attachments"] if a["id"] in visible]
     if not message["body"] and not shown:
         return None

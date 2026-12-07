@@ -459,3 +459,16 @@ def test_health_check_through_asgi():
 
     assert response["status"] == 200
     assert json.loads(response["body"]) == {"status": "ok"}
+
+
+def test_message_for_viewer_without_visible_ids_shows_no_attachments_to_others():
+    message = {"sender": {"id": 1}, "body": "", "attachments": [{"id": "a"}]}
+    event = {"type": realtime.MESSAGE_EVENT_TYPE, "message": message}
+
+    assert realtime.message_for_viewer(event, 1) == message
+    assert realtime.message_for_viewer(event, 2) is None
+    assert realtime.message_for_viewer({**event, "message": {**message, "body": "x"}}, 2) == {
+        **message,
+        "body": "x",
+        "attachments": [],
+    }

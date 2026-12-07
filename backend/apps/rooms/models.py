@@ -80,7 +80,10 @@ class AttachmentStatus(models.TextChoices):
 
 
 class AttachmentDisplayStatus(models.TextChoices):
-    """表示用のファイル（画像と動画を画面で見るための小さいファイル）の状態。PDF は none のまま。"""
+    """表示用のファイルの状態。
+
+    画像と動画は画面で見るための小さいファイル、PDF は display/ に写したもの。
+    """
 
     NONE = "none", "なし"
     READY = "ready", "完了"
