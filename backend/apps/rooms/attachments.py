@@ -138,10 +138,16 @@ def presigned_get(key: str, *, download_filename: str | None = None) -> str | No
 
 
 def _uploaded_object_matches(attachment: Attachment) -> bool:
-    """S3 に元のファイルがあり、大きさと Content-Type が送信のときと同じかを確かめる。"""
+    """S3 に元のファイルがあり、大きさが送信のときと同じかを確かめる。
+
+    バケットのポリシーが、マルウェアの検査を通る前の元のファイルの GetObject を拒む。
+    HeadObject も同じ権限で拒まれるので、ListObjectsV2 で確かめる。
+    Content-Type は、署名付き POST の条件で送信のときと同じに限っている。
+    """
+    key = original_key(attachment)
     try:
-        head = s3_client().head_object(
-            Bucket=settings.ATTACHMENTS_BUCKET, Key=original_key(attachment)
+        listed = s3_client().list_objects_v2(
+            Bucket=settings.ATTACHMENTS_BUCKET, Prefix=key, MaxKeys=1
         )
     except ClientError as error:
         logger.warning(
@@ -150,12 +156,15 @@ def _uploaded_object_matches(attachment: Attachment) -> bool:
             error.response.get("Error", {}).get("Code"),
         )
         return False
-    if head["ContentLength"] != attachment.size or head["ContentType"] != attachment.content_type:
+    found = next((obj for obj in listed.get("Contents", []) if obj["Key"] == key), None)
+    if found is None:
+        logger.warning("S3 に添付ファイルがありません: id=%s", attachment.id)
+        return False
+    if found["Size"] != attachment.size:
         logger.warning(
-            "S3 の添付ファイルが送信のときと違います: id=%s size=%s content_type=%s",
+            "S3 の添付ファイルの大きさが送信のときと違います: id=%s size=%s",
             attachment.id,
-            head["ContentLength"],
-            head["ContentType"],
+            found["Size"],
         )
         return False
     return True

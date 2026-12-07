@@ -241,22 +241,16 @@ def test_complete_checks_uploads_and_starts_execution_once(
     wrong_size = make_attachment(message, kind="video", content_type="video/mp4", size=5000)
     missing = make_attachment(message, kind="pdf", content_type="application/pdf")
     upload_failed = make_attachment(message)
-    aws.s3.add_response(
-        "head_object",
-        {"ContentLength": 1234, "ContentType": "image/png"},
-        {"Bucket": BUCKET, "Key": original(room, ok)},
-    )
-    aws.s3.add_response(
-        "head_object",
-        {"ContentLength": 4999, "ContentType": "video/mp4"},
-        {"Bucket": BUCKET, "Key": original(room, wrong_size)},
-    )
-    aws.s3.add_client_error(
-        "head_object",
-        service_error_code="404",
-        http_status_code=404,
-        expected_params={"Bucket": BUCKET, "Key": original(room, missing)},
-    )
+    for attachment, contents in (
+        (ok, [{"Key": original(room, ok), "Size": 1234}]),
+        (wrong_size, [{"Key": original(room, wrong_size), "Size": 4999}]),
+        (missing, []),
+    ):
+        aws.s3.add_response(
+            "list_objects_v2",
+            {"Contents": contents},
+            {"Bucket": BUCKET, "Prefix": original(room, attachment), "MaxKeys": 1},
+        )
     execution_input = {
         "message_id": message.id,
         "attachments": [{"id": str(ok.id), "kind": "image", "key": original(room, ok)}],
@@ -312,7 +306,9 @@ def test_complete_split_across_calls_starts_one_execution_with_all_attachments(
     message = Message.objects.create(room=room, sender=alice, body="")
     first = make_attachment(message)
     second = make_attachment(message)
-    aws.s3.add_response("head_object", {"ContentLength": 1234, "ContentType": "image/png"})
+    aws.s3.add_response(
+        "list_objects_v2", {"Contents": [{"Key": original(room, first), "Size": 1234}]}
+    )
     client.force_login(alice)
 
     with django_capture_on_commit_callbacks(execute=True) as callbacks:
@@ -322,7 +318,9 @@ def test_complete_split_across_calls_starts_one_execution_with_all_attachments(
     assert callbacks == []
     assert statuses(first, second) == ["processing", "uploading"]
 
-    aws.s3.add_response("head_object", {"ContentLength": 1234, "ContentType": "image/png"})
+    aws.s3.add_response(
+        "list_objects_v2", {"Contents": [{"Key": original(room, second), "Size": 1234}]}
+    )
     execution_input = {
         "message_id": message.id,
         "attachments": [
@@ -369,7 +367,9 @@ def test_complete_marks_failed_when_execution_cannot_start(
 ):
     message = Message.objects.create(room=room, sender=alice, body="")
     attachment = make_attachment(message)
-    aws.s3.add_response("head_object", {"ContentLength": 1234, "ContentType": "image/png"})
+    aws.s3.add_response(
+        "list_objects_v2", {"Contents": [{"Key": original(room, attachment), "Size": 1234}]}
+    )
     aws.sfn.add_client_error("start_execution", service_error_code="ExecutionAlreadyExists")
     client.force_login(alice)
 
