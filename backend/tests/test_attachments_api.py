@@ -561,7 +561,8 @@ def test_me_reports_attachments_enabled_with_settings(client, alice, aws):
 def test_list_returns_processing_past_upload_and_processing_timeouts_as_failed(
     client, alice, room, aws
 ):
-    # 送信から1時間かけてアップロードし、processing になってから1時間を過ぎた添付だけを failed にする
+    # 送信から1時間かけてアップロードし、processing になってから
+    # 1時間を過ぎた添付だけを failed にする
     message = Message.objects.create(room=room, sender=alice, body="")
     stale = make_attachment(message, status=AttachmentStatus.PROCESSING)
     set_created_at(stale, timedelta(hours=2, minutes=1))
