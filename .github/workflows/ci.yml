@@ -218,7 +218,7 @@ jobs:
           fi
           echo "GET /admin/login/ が 404 を返しました"
 
-  # Step Functions から呼ぶ関数（backend/ops/step-functions/ のフォルダ）ごとに、lint、テスト、イメージのビルドを確かめる。
+  # 添付の処理の Lambda の関数（backend/ops/step-functions/ のフォルダ）ごとに、lint、テスト、イメージのビルドを確かめる。
   # イメージはどこにも push しない。レイヤーのキャッシュは deploy-step-functions-stg と同じ scope を読み書きする
   step-functions:
     needs: changes
@@ -229,7 +229,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        function: [compress-image, thumbnail-pdf, notify-result, compress-video]
+        function: [compress-image, thumbnail-pdf, notify-result, compress-video, scan-result]
     env:
       IMAGE: rc-${{ matrix.function }}:ci
     defaults:

@@ -1,4 +1,4 @@
-# develop への push で、Step Functions から呼ぶ Lambda の関数（backend/ops/step-functions/ のフォルダ）のイメージをビルドし、
+# develop への push で、添付の処理の Lambda の関数（backend/ops/step-functions/ のフォルダ）のイメージをビルドし、
 # stg の ECR の rc-<フォルダ名>-stg に、commit の SHA の先頭12文字をタグにして push する。
 # 変わっていないフォルダのイメージも、同じ commit のタグで push する。レイヤーはキャッシュと ECR にあるものを使うので、
 # ビルドと push はすぐに終わる。
@@ -46,7 +46,7 @@ jobs:
       fail-fast: false
       matrix:
         # infra/stg/variables.tf の ecr.step_functions と合わせる
-        function: [compress-image, thumbnail-pdf, notify-result, compress-video]
+        function: [compress-image, thumbnail-pdf, notify-result, compress-video, scan-result]
     env:
       ECR_REPOSITORY: rc-${{ matrix.function }}-stg
     steps:
