@@ -198,6 +198,21 @@ describe("添付ファイルの選択", () => {
     );
   });
 
+  it("本文を入力したあとでもファイルを選べ、選んでも本文は変わらない", async () => {
+    serveMessages([]);
+
+    renderRoute("/rooms/3");
+    const field = await screen.findByRole("textbox", { name: "メッセージ" });
+    fireEvent.change(field, { target: { value: "写真です" } });
+    await chooseFiles([fakeFile("photo.png", "image/png", 3)]);
+
+    expect(await screen.findByRole("list", { name: "添付するファイル" })).toHaveTextContent(
+      "photo.png",
+    );
+    expect(field).toHaveValue("写真です");
+    expect(fileInput()).not.toHaveValue("写真です");
+  });
+
   it("並べたファイルは、外すボタンで送信欄から外せる", async () => {
     serveMessages([]);
 
