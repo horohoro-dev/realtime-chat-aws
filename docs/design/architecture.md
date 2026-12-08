@@ -40,7 +40,7 @@ Route 53 → CloudFront ＋ WAF
                                     ファイルの種類で分岐（Choice）
                                     /             |            \
                               画像の Lambda   動画の Lambda   PDF の Lambda
-                              （縮小）        （1コマ切り出し） （1ページ目の画像化）
+                              （縮小）        （圧縮、1コマ）   （1ページ目の画像化）
                                     \             |            /
                                      結果を API に通知 → WebSocket で画面に反映
 
@@ -103,7 +103,7 @@ Route 53 → CloudFront ＋ WAF
 
 方針（未決定）：
 
-- Lambda は、Step Functions の中のサムネイル作りに使います。動画の処理は ffmpeg が要るため、コンテナイメージの Lambda にします。動画の大きさには上限（例：100MB）を付けます。
+- Lambda は、Step Functions の中のサムネイル作りと、表示用の画像と動画の作成に使います。動画の処理は ffmpeg が要るため、コンテナイメージの Lambda にします。動画の大きさには上限（例：100MB）を付けます。
 - API Gateway は使いません。API は ALB と ECS で受けます。入口を2つにすると、認証と WAF の設定が2か所に分かれるためです。
 
 ### 3.5 ネットワーク

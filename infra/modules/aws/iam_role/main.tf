@@ -623,78 +623,31 @@ resource "aws_iam_role_policy" "attachments_notify_result" {
 }
 
 /************************************************************
-添付の動画を圧縮する ECS のタスクの実行ロール（ECS がイメージの取得とログの書き込みに使う）
+Step Functions から呼ぶ、添付の動画を圧縮し、サムネイルを作る Lambda の実行ロール
 ************************************************************/
-resource "aws_iam_role" "compress_video_task_execution" {
+resource "aws_iam_role" "compress_video" {
   count       = local.compress_video_enabled ? 1 : 0
-  name        = "rc-compress-video-task-execution-${var.env}"
-  description = "Execution role for the video compression task. Allows ECS to pull images and write logs."
+  name        = "rc-compress-video-${var.env}"
+  description = "Execution role for the Lambda function that compresses attached videos and creates their thumbnails."
   assume_role_policy = jsonencode({
     Version = "2012-10-17"
     Statement = [
       {
         Action    = "sts:AssumeRole"
         Effect    = "Allow"
-        Principal = { Service = "ecs-tasks.amazonaws.com" }
+        Principal = { Service = "lambda.amazonaws.com" }
+        Condition = {
+          StringEquals = { "aws:SourceAccount" = data.aws_caller_identity.current.account_id }
+        }
       }
     ]
   })
 }
 
-# ecr:GetAuthorizationToken は、リソースを指定できない
-#trivy:ignore:AWS-0057
-resource "aws_iam_role_policy" "compress_video_task_execution" {
-  count = local.compress_video_enabled ? 1 : 0
-  name  = "pull-images-and-write-logs"
-  role  = aws_iam_role.compress_video_task_execution[0].id
-  policy = jsonencode({
-    Version = "2012-10-17"
-    Statement = [
-      {
-        Sid      = "EcrLogin"
-        Effect   = "Allow"
-        Action   = "ecr:GetAuthorizationToken"
-        Resource = "*"
-      },
-      {
-        Sid      = "PullImages"
-        Effect   = "Allow"
-        Action   = ["ecr:BatchCheckLayerAvailability", "ecr:BatchGetImage", "ecr:GetDownloadUrlForLayer"]
-        Resource = var.compress_video.ecr_repository_arn
-      },
-      {
-        Sid      = "WriteLogs"
-        Effect   = "Allow"
-        Action   = ["logs:CreateLogStream", "logs:PutLogEvents"]
-        Resource = "${trimsuffix(var.compress_video.log_group_arn, ":*")}:*"
-      },
-    ]
-  })
-}
-
-/************************************************************
-添付の動画を圧縮する ECS のタスクロール（コンテナが S3 を読み書きするときの権限）
-************************************************************/
-resource "aws_iam_role" "compress_video_task" {
-  count       = local.compress_video_enabled ? 1 : 0
-  name        = "rc-compress-video-task-${var.env}"
-  description = "Task role for the video compression task. Allows reading original videos and writing display videos."
-  assume_role_policy = jsonencode({
-    Version = "2012-10-17"
-    Statement = [
-      {
-        Action    = "sts:AssumeRole"
-        Effect    = "Allow"
-        Principal = { Service = "ecs-tasks.amazonaws.com" }
-      }
-    ]
-  })
-}
-
-resource "aws_iam_role_policy" "compress_video_task" {
+resource "aws_iam_role_policy" "compress_video" {
   count = local.compress_video_enabled ? 1 : 0
   name  = "compress-videos"
-  role  = aws_iam_role.compress_video_task[0].id
+  role  = aws_iam_role.compress_video[0].id
   policy = jsonencode({
     Version = "2012-10-17"
     Statement = [
@@ -705,10 +658,19 @@ resource "aws_iam_role_policy" "compress_video_task" {
         Resource = "${var.compress_video.bucket_arn}/attachments/*"
       },
       {
-        Sid      = "WriteDisplayFiles"
+        Sid    = "WriteThumbnailsAndDisplayFiles"
+        Effect = "Allow"
+        Action = "s3:PutObject"
+        Resource = [
+          "${var.compress_video.bucket_arn}/thumbnails/*",
+          "${var.compress_video.bucket_arn}/display/*",
+        ]
+      },
+      {
+        Sid      = "WriteLogs"
         Effect   = "Allow"
-        Action   = "s3:PutObject"
-        Resource = "${var.compress_video.bucket_arn}/display/*"
+        Action   = ["logs:CreateLogStream", "logs:PutLogEvents"]
+        Resource = "${trimsuffix(var.compress_video.log_group_arn, ":*")}:*"
       },
     ]
   })

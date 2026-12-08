@@ -229,7 +229,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        function: [compress-image, thumbnail-video, thumbnail-pdf, notify-result, compress-video]
+        function: [compress-image, thumbnail-pdf, notify-result, compress-video]
     env:
       IMAGE: rc-${{ matrix.function }}:ci
     defaults:
@@ -243,19 +243,13 @@ jobs:
         with:
           working-directory: backend/ops/step-functions/${{ matrix.function }}
           enable-cache: true
-      # 動画のテストは、ffmpeg で作った動画を使う。ffmpeg がないと飛ばされる
-      - name: ffmpeg を入れる
-        if: matrix.function == 'thumbnail-video'
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends ffmpeg
       - run: uv sync --frozen
       - run: uv run ruff check .
       - run: uv run ruff format --check .
       - if: matrix.function != 'compress-video'
         run: uv run pytest --junitxml=test-results/pytest-junit.xml
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
-      # 動画の圧縮のテストは、OpenH264 のエンコーダーを持つ ffmpeg が要る。ubuntu の ffmpeg は OpenH264 を持たないので、
+      # 動画のテストは、OpenH264 のエンコーダーを持つ ffmpeg が要る。ubuntu の ffmpeg は OpenH264 を持たないので、
       # イメージの ffmpeg でテストする（Dockerfile の test の段）
       - name: テストのイメージをビルドする
         if: matrix.function == 'compress-video'
@@ -294,22 +288,15 @@ jobs:
           cache-from: type=gha,scope=step-functions-${{ matrix.function }}
           cache-to: type=gha,scope=step-functions-${{ matrix.function }},mode=max
       - name: イメージの中で関数のコードと依存を読み込めることを確かめる
-        if: matrix.function != 'compress-video'
         run: docker run --rm --entrypoint python "$IMAGE" -c "import handler"
-      - name: イメージの中でタスクのコードと依存を読み込め、ffmpeg が LGPL のビルドで OpenH264 を持つことを確かめる
+      - name: イメージの ffmpeg が LGPL のビルドで、OpenH264 と PNG のエンコーダーを持つことを確かめる
         if: matrix.function == 'compress-video'
         run: |
-          docker run --rm "$IMAGE" python -c "import main"
+          ffmpeg=(docker run --rm --entrypoint /opt/ffmpeg/bin/ffmpeg "$IMAGE" -hide_banner)
           # LGPL-2.1 のビルドの -L は、ライセンスの名前を行の途中で折り返す
-          docker run --rm "$IMAGE" ffmpeg -hide_banner -L | tr '\n' ' ' | grep 'GNU Lesser General Public License'
-          docker run --rm "$IMAGE" ffmpeg -hide_banner -encoders | grep -E '^ V\S* +libopenh264 '
-      - name: イメージの ffmpeg が LGPL のビルドで、HTTPS を読めることを確かめる
-        if: matrix.function == 'thumbnail-video'
-        run: |
-          docker run --rm --entrypoint /opt/ffmpeg/bin/ffmpeg "$IMAGE" -hide_banner -L \
-            | grep 'GNU Lesser General Public License'
-          docker run --rm --entrypoint /opt/ffmpeg/bin/ffmpeg "$IMAGE" -hide_banner -protocols \
-            | grep -E '^ +https$'
+          "${ffmpeg[@]}" -L | tr '\n' ' ' | grep 'GNU Lesser General Public License'
+          "${ffmpeg[@]}" -encoders | grep -E '^ V\S* +libopenh264 '
+          "${ffmpeg[@]}" -encoders | grep -E '^ V\S* +png '
 
   frontend:
     needs: changes

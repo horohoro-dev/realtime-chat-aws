@@ -4,7 +4,7 @@ variable "env" {
 
 variable "ecr_repository_names" {
   type        = map(string)
-  description = "関数のイメージを置いた ECR のリポジトリの名前。キーは backend/ops/step-functions/ のフォルダの名前で、compress-image、thumbnail-video、thumbnail-pdf、notify-result が要る"
+  description = "関数のイメージを置いた ECR のリポジトリの名前。キーは backend/ops/step-functions/ のフォルダの名前で、compress-image、thumbnail-pdf、compress-video、notify-result が要る"
 }
 
 variable "bucket_name" {
@@ -14,7 +14,12 @@ variable "bucket_name" {
 
 variable "processing_role_arn" {
   type        = string
-  description = "サムネイルと表示用のファイルを作る関数の実行ロール"
+  description = "画像と PDF のサムネイルと表示用のファイルを作る関数（compress-image、thumbnail-pdf）の実行ロール"
+}
+
+variable "compress_video_role_arn" {
+  type        = string
+  description = "動画を圧縮し、サムネイルを作る関数（compress-video）の実行ロール"
 }
 
 variable "notify_result" {
