@@ -197,6 +197,26 @@ describe("チャット", () => {
     expect(input).toHaveValue("");
   });
 
+  it("本文も添付もないまま送信すると、POST を呼ばず、誤りも出さない", async () => {
+    const receivePost = vi.fn();
+    server.use(
+      http.get("/api/rooms/3/messages/", () => HttpResponse.json([firstMessage])),
+      http.post("/api/rooms/3/messages/", () => {
+        receivePost();
+        return HttpResponse.json({ ...secondMessage, sender: alice }, { status: 201 });
+      }),
+    );
+
+    renderRoute("/rooms/3");
+    await screen.findByText("おはようございます");
+    const input = await screen.findByRole("textbox", { name: "メッセージ" });
+    fireEvent.submit(input.closest("form") as HTMLFormElement);
+
+    expect(input).not.toBeRequired();
+    expect(input).not.toHaveAttribute("aria-invalid");
+    expect(receivePost).not.toHaveBeenCalled();
+  });
+
   it("送信の途中にもう一度送っても POST は1回で、途中で打った次の本文は残す", async () => {
     const receivePost = vi.fn();
     const postResponse: { resolve: () => void } = { resolve: () => undefined };
