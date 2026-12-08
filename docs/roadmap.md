@@ -131,6 +131,27 @@
 | WAF の rate-limit の根拠を直す | 4 | `infra/stg/variables.tf` と `infra/prd/variables.tf` のコメントが、画面が3秒ごとにメッセージを取り直す前提のまま。Step 5 でポーリングをやめた。上限の値を見直す判断が要る | #196 と一緒に WAF を見直すとき |
 | デプロイの後の WebSocket のつなぎ直しの確認 | 5 | Step 5 の完了条件には入らない。画面を開いたままデプロイする機会を待つ | 次に deploy-stg か deploy-prd を動かすとき |
 
+### HashiCorp の CI の侵害で止めている作業
+
+2026-12-05 に HashiCorp の CI が侵害され、リリースの署名鍵と Terraform Registry の同期のトークンが流出した疑いがあります（[HCSEC-2026-64](https://discuss.hashicorp.com/t/hcsec-2026-64-security-update-regarding-hashicorp-ci-systems/78844)）。盗まれた鍵で正規の署名を付けた、改ざんされた新しいリリースが出るおそれがあります。
+
+HCP Terraform で plan と apply を動かす作業は、次の条件を満たすまで止めます。Terraform を動かさない作業（アプリ、文書、コンソールでの作業）は止めません。
+
+- 再開する条件：HashiCorp が、調査と署名の資格情報の入れ替えを終えたと公式に発表する
+- 再開するときに決めること：Terraform と provider を、今の版のままにするか、新しい版を公式の告知と照らして確かめてから上げるか
+- 今の版は、どれも 2026-12-05 より前に公開されたものです。`hashicorp/aws` 6.44.0 と `hashicorp/random` 3.8.1 は `.terraform.lock.hcl` で、Terraform 1.17.2 は `infra/.terraform-version`、`mise.toml`、HCP Terraform のワークスペースの設定で固定しています
+
+| 作業 | Step | 止める理由 |
+|---|---|---|
+| develop から main への反映 | 6 | develop には、Terraform を変える #225、#228、#235、#239、#242、#251 がマージ済み。main にマージすると、HCP Terraform で prd の plan と apply が動く |
+| 添付の処理のステートマシンを Terraform に取り込む（#241） | 6 | stg で apply する |
+| 添付の処理の失敗を Slack に通知する（#229） | 6 | stg で apply する |
+| stg で添付ファイルの流れを確かめ、prd に広げる（#230） | 6 | #229 と #241 に依存し、prd でも apply する |
+| 上の表の #167、#196（sqli のルールを「止める」に変えるところ）、WAF の rate-limit | 3、4 | どれも apply する。上の表の再開する条件を満たしても、この問題が解決するまで待つ |
+| 監視と通知（CloudWatch、SNS、Slack） | 7 | apply する |
+| AWS FIS の試験のテンプレート | 8 | Terraform で作るなら apply する |
+| Dependabot に Terraform の provider を足す | なし | 新しい版を上げる PR が届くようになる。新しい版を確かめられるようになってから足す |
+
 ## 5. 余力があればやること
 
 - プロフィールのアイコン画像（Step 6 の仕組みを使う）
