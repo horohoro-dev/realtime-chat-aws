@@ -135,13 +135,3 @@ locals {
   ]
 }
 
-# 通知を送る Slack のワークスペースとチャンネルの ID。HCP Terraform のワークスペースの Terraform の変数で渡す（docs/operations/slack-alerts.md）
-variable "slack_team_id" {
-  type    = string
-  default = null
-}
-
-variable "slack_channel_id" {
-  type    = string
-  default = null
-}

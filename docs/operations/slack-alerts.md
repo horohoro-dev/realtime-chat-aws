@@ -15,7 +15,7 @@ AWS からの開発者への通知を、Slack のチャンネルに届ける設�
 | Slack のチャンネルの設定 | `rc-alerts-<env>`（Amazon Q Developer in chat applications、旧 AWS Chatbot）。リージョンは us-east-2 | `infra/modules/aws/chatbot` |
 | チャンネルの設定が引き受けるロール | `rc-chatbot-<env>`。権限のポリシーはなく、ガードレールは `CloudWatchReadOnlyAccess` | `infra/modules/aws/iam_role` |
 
-Slack のワークスペースとチャンネルの ID が HCP Terraform の変数に入るまで、チャンネルの設定は作られません。EventBridge のルールと SNS のトピックは先にできますが、その間の通知はどこにも届きません。
+Slack のワークスペースとチャンネルの ID が SSM パラメータストアに入るまで、チャンネルの設定は作られません。EventBridge のルールと SNS のトピックは先にできますが、その間の通知はどこにも届きません。
 
 ## 2. 人が先に行う作業
 
@@ -26,14 +26,14 @@ Slack のワークスペースとチャンネルの ID が HCP Terraform の変�
 3. 「チャットクライアントを設定」で Slack を選び、Slack の画面でワークスペースへのアクセスを許可します。
 4. つないだワークスペースの画面に出る「ワークスペース ID」（`T` から始まる）を控えます。チャンネルの設定は、ここでは作りません。Terraform が作ります。
 5. Slack でチャンネルの名前を右クリックし、「チャンネル詳細を表示」の一番下にある「チャンネル ID」（`C` から始まる）を控えます。
-6. HCP Terraform のワークスペース（`realtime-chat-<env>`）の Variables に、Terraform の変数（Category が Terraform variable）を2つ足します。
+6. 対象のアカウントの東京リージョン（ap-northeast-1）の Systems Manager のパラメータストアに、パラメータを2つ作ります。利用枠は標準、データ型は text です。
 
-   | Key | Value |
-   |---|---|
-   | `slack_team_id` | 4 のワークスペース ID |
-   | `slack_channel_id` | 5 のチャンネル ID |
+   | 名前 | 種類 | 値 |
+   |---|---|---|
+   | `/chat/terraform/slack-team-id` | String | 4 のワークスペース ID |
+   | `/chat/terraform/slack-channel-id` | String | 5 のチャンネル ID |
 
-   ID は秘密の値ではありませんが、公開のリポジトリには書きません。Sensitive は付けなくてかまいません。
+   ID は秘密の値ではありませんが、公開のリポジトリには書きません。
 
 7. 次の plan に `module.chatbot[0].aws_chatbot_slack_channel_configuration.alerts` が出ることを確かめ、apply します。
 
