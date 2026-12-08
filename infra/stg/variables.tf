@@ -27,9 +27,9 @@ locals {
     keep_image_count = 5
     # デプロイが成功したイメージ（deployed- のタグ）を残す数
     keep_deployed_image_count = 5
-    # Step Functions から呼ぶ Lambda の関数の、backend/ops/step-functions/ のフォルダの名前。
+    # 添付の処理の Lambda の関数の、backend/ops/step-functions/ のフォルダの名前。
     # リポジトリは rc-<フォルダの名前>-stg。.github/workflows/deploy-step-functions-stg.yml の matrix と合わせる
-    step_functions = ["compress-image", "thumbnail-pdf", "notify-result", "compress-video"]
+    step_functions = ["compress-image", "thumbnail-pdf", "notify-result", "compress-video", "scan-result"]
   }
 
   ecs = {
@@ -85,8 +85,8 @@ locals {
     lambda_log_retention_in_days = 30
   }
 
-  # Step Functions から呼ぶ Lambda の関数の名前。ロググループの名前に使うので、modules/aws/lambda が作る関数の名前（rc-<フォルダの名前>-<env>）と合わせる。
-  # 結果を知らせる関数（notify-result）を除く3つが、サムネイルと表示用のファイルを作る
+  # 添付の処理の Lambda の関数の名前。ロググループの名前に使うので、modules/aws/lambda が作る関数の名前（rc-<フォルダの名前>-<env>）と合わせる。
+  # compress-image、thumbnail-pdf、compress-video が、サムネイルと表示用のファイルを作る
   step_functions_lambda_function_names = {
     for name in local.ecr.step_functions : name => "rc-${name}-${local.env}"
   }
