@@ -277,7 +277,7 @@ Choice：failed、infected が1つでもある → Fail（実行を失敗にし�
 動画の関数：
 
 - 圧縮を Lambda で行う理由は [ADR-0009](../adr/0009-attachment-processing-step-functions.md) にある。1回が15分までなので、長くてビットレートの低い動画（100 MB で1時間の画面の録画など）は圧縮に失敗し、送った本人の画面で ✕ になる。動画の長さの上限は設けない。
-- メモリは 4096 MB（約 2 vCPU）、時間の上限は 900 秒、`/tmp` は 2048 MB から始め、stg で圧縮にかかる時間を測って見直す。`/tmp` には元の動画と圧縮した動画を置く。
+- メモリは 3008 MB（約 1.7 vCPU。このアカウントの関数のメモリの上限）、時間の上限は 900 秒、`/tmp` は 2048 MB から始め、stg で圧縮にかかる時間を測って見直す。`/tmp` には元の動画と圧縮した動画を置く。
 - ffmpeg の時間の上限（`compress.py` の `FFMPEG_TIMEOUT_SECONDS`）は 780 秒にし、ダウンロード、サムネイル、アップロードの分を残す。
 - サムネイルと表示用の動画を両方作れたときだけ S3 に置く。ffmpeg が動画を読めない、または圧縮できないときは `UnreadableFileError` を投げ、Step Functions はやり直さない。S3 の読み書きの失敗は botocore の例外のまま投げる。
 - 実行ロール（`rc-compress-video-<env>`）に許すのは、このバケットの `attachments/` の読み取り、`thumbnails/` と `display/` への書き込み、この関数のロググループへの書き込みだけ。
@@ -360,7 +360,7 @@ mk/lambda.mk           Lambda のイメージを手元で動かす入口
 | S3 のゲートウェイエンドポイント | 無料 |
 | GuardDuty の S3 のマルウェア検査 | 12か月は無料の範囲（月 1,000 件、1 GB）。その後もこの使い方なら月 1 USD 未満 |
 | Step Functions | 無料の範囲（月 4,000 回の遷移） |
-| Lambda | 無料の範囲（月 40 万 GB 秒）。動画の圧縮は 4096 MB で1本 20 秒なら 80 GB 秒で、月に数十本でも収まる |
+| Lambda | 無料の範囲（月 40 万 GB 秒）。動画の圧縮は 3008 MB で1本 25 秒なら約 75 GB 秒で、月に数十本でも収まる |
 | ECR（イメージ4つ） | ffmpeg の入ったイメージが大きく、合わせて 1 GB 前後で月 0.1 USD 前後 |
 | Secrets Manager | 1つで月 0.4 USD |
 | SNS と Amazon Q Developer | 無料の範囲 |

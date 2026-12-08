@@ -17,13 +17,14 @@ locals {
       timeout           = 60
       ephemeral_storage = 512
     }
-    # 4096 MB で、Lambda は約 2 vCPU を割り当てる。時間の上限は Lambda の上限（900 秒）で、
+    # このアカウントでは、Lambda の関数のメモリの上限が 3008 MB（Service Quotas で上げられる）。
+    # 3008 MB で、Lambda は約 1.7 vCPU を割り当てる。時間の上限は Lambda の上限（900 秒）で、
     # compress.FFMPEG_TIMEOUT_SECONDS はこれより短い。
     # /tmp には、元の動画（100 MB まで）と圧縮した動画を置く。圧縮した動画は約 2.6 Mbps なので、
     # 元の動画よりビットレートの低い動画では元より大きくなる
     compress-video = {
       role_arn          = var.compress_video_role_arn
-      memory_size       = 4096
+      memory_size       = 3008
       timeout           = 900
       ephemeral_storage = 2048
     }
