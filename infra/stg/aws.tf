@@ -86,6 +86,7 @@ module "iam_role" {
     rds_instance_arns = [module.rds.arn]
     ec2_instance_arns = [module.ec2.nat_1a_arn]
   }
+  chatbot_enabled = true
 }
 
 module "subnet" {
@@ -364,6 +365,31 @@ module "lambda" {
     internal_token_secret_arn = module.secrets_manager.arn_internal_token
     object_key_prefixes       = local.attachments.scan_prefixes
   }
+}
+
+# 開発者への通知。添付の処理の失敗を SNS のトピックに送り、Slack のチャンネルに届ける
+module "sns" {
+  source = "../modules/aws/sns"
+  env    = local.env
+}
+
+module "eventbridge" {
+  source                        = "../modules/aws/eventbridge"
+  env                           = local.env
+  attachments_state_machine_arn = local.attachments.state_machine_arn
+  alerts_topic_arn              = module.sns.topic_arn_alerts
+}
+
+# Slack のワークスペースは、最初の1回だけ人が AWS のコンソールでつなぐ（docs/operations/slack-alerts.md）。
+# つなぐ前は var.slack_team_id と var.slack_channel_id が null なので、チャンネルの設定を作らない
+module "chatbot" {
+  count            = var.slack_team_id != null && var.slack_channel_id != null ? 1 : 0
+  source           = "../modules/aws/chatbot"
+  env              = local.env
+  role_arn         = module.iam_role.role_arn_chatbot
+  slack_team_id    = var.slack_team_id
+  slack_channel_id = var.slack_channel_id
+  sns_topic_arns   = [module.sns.topic_arn_alerts]
 }
 
 module "parameter_store" {

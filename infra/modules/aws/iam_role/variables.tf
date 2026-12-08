@@ -176,3 +176,9 @@ variable "compress_video" {
   })
   default = null
 }
+
+# false のときは、Amazon Q Developer in chat applications が Slack に通知を送るときのロールを作らない
+variable "chatbot_enabled" {
+  type    = bool
+  default = false
+}

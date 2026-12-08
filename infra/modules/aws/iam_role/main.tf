@@ -811,3 +811,23 @@ resource "aws_iam_role_policy" "malware_protection" {
     ]
   })
 }
+
+/************************************************************
+Amazon Q Developer in chat applications が、SNS のトピックの通知を Slack に送るときに引き受けるロール
+************************************************************/
+# 通知を送るだけなので、権限のポリシーは付けない
+resource "aws_iam_role" "chatbot" {
+  count       = var.chatbot_enabled ? 1 : 0
+  name        = "rc-chatbot-${var.env}"
+  description = "Role assumed by Amazon Q Developer in chat applications to send alerts to Slack."
+  assume_role_policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [
+      {
+        Action    = "sts:AssumeRole"
+        Effect    = "Allow"
+        Principal = { Service = "chatbot.amazonaws.com" }
+      }
+    ]
+  })
+}

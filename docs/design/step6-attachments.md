@@ -331,7 +331,7 @@ mk/lambda.mk           Lambda のイメージを手元で動かす入口
 ### 6.6 失敗の通知
 
 - EventBridge のルールで、ステートマシンの実行の状態が `FAILED`、`TIMED_OUT`、`ABORTED` になったものを、SNS のトピック `rc-alerts-<env>` に送る。
-- SNS から Amazon Q Developer in chat applications で Slack のチャンネルに送る。Slack のワークスペースとチャンネルをつなぐ操作は、最初の1回だけ人がコンソールで行い、チャンネルの ID を Terraform の変数で渡す。この SNS のトピックは、Step 7 の CloudWatch のアラームでも使う。
+- SNS から Amazon Q Developer in chat applications で Slack のチャンネルに送る。Slack のワークスペースとチャンネルをつなぐ操作は、最初の1回だけ人がコンソールで行い、ワークスペースとチャンネルの ID を Terraform の変数で渡す（[手順](../operations/slack-alerts.md)）。この SNS のトピックは、Step 7 の CloudWatch のアラームでも使う。
 
 ### 6.7 夜間と休日
 
