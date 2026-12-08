@@ -90,6 +90,17 @@ class AttachmentDisplayStatus(models.TextChoices):
     FAILED = "failed", "失敗"
 
 
+class AttachmentScanStatus(models.TextChoices):
+    """GuardDuty の S3 のマルウェア検査の結果。値は GuardDuty の scanResultStatus と同じ。"""
+
+    NONE = "", "まだない"
+    NO_THREATS_FOUND = "NO_THREATS_FOUND", "脅威なし"
+    THREATS_FOUND = "THREATS_FOUND", "脅威あり"
+    UNSUPPORTED = "UNSUPPORTED", "検査できない形式"
+    ACCESS_DENIED = "ACCESS_DENIED", "読めない"
+    FAILED = "FAILED", "検査の失敗"
+
+
 class Attachment(models.Model):
     # S3 のキーにも使う
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
@@ -106,6 +117,12 @@ class Attachment(models.Model):
         max_length=10,
         choices=AttachmentDisplayStatus.choices,
         default=AttachmentDisplayStatus.NONE,
+    )
+    scan_status = models.CharField(
+        max_length=20,
+        choices=AttachmentScanStatus.choices,
+        default=AttachmentScanStatus.NONE,
+        blank=True,
     )
     created_at = models.DateTimeField(auto_now_add=True)
 

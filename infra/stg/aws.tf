@@ -339,7 +339,8 @@ module "secrets_manager" {
   internal_token_enabled = true
 }
 
-# Step Functions から呼ぶ、添付ファイルのサムネイルと表示用のファイルを作る関数と、結果を API に知らせる関数
+# Step Functions から呼ぶ、添付ファイルのサムネイルと表示用のファイルを作る関数と、結果を API に知らせる関数。
+# GuardDuty の検査の結果を EventBridge から受けて API に知らせる関数も置く
 module "lambda" {
   source                  = "../modules/aws/lambda"
   env                     = local.env
@@ -353,6 +354,15 @@ module "lambda" {
     security_group_ids        = [module.security_group.notify_result_id]
     results_api_url           = local.attachments.results_api_url
     internal_token_secret_arn = module.secrets_manager.arn_internal_token
+  }
+  # SG は結果を知らせる関数と同じものを使う。どちらも内部向けの ALB に HTTPS で送るだけ
+  scan_result = {
+    role_arn                  = module.iam_role.role_arn_attachments_scan_result
+    subnet_ids                = values(local.private_subnet_ids)
+    security_group_ids        = [module.security_group.notify_result_id]
+    scan_results_api_url      = local.attachments.scan_results_api_url
+    internal_token_secret_arn = module.secrets_manager.arn_internal_token
+    object_key_prefixes       = local.attachments.scan_prefixes
   }
 }
 

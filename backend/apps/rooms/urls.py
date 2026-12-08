@@ -25,4 +25,9 @@ urlpatterns = [
         views.AttachmentResultsView.as_view(),
         name="attachment-results",
     ),
+    path(
+        "internal/attachments/scan-results/",
+        views.AttachmentScanResultsView.as_view(),
+        name="attachment-scan-results",
+    ),
 ]

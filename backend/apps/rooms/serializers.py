@@ -12,6 +12,7 @@ from apps.rooms.models import (
     Attachment,
     AttachmentDisplayStatus,
     AttachmentKind,
+    AttachmentScanStatus,
     AttachmentStatus,
     Membership,
     Message,
@@ -256,4 +257,14 @@ class AttachmentResultsSerializer(serializers.Serializer):
     message_id = serializers.IntegerField()
     results = AttachmentResultSerializer(
         many=True, allow_empty=False, max_length=attachments.MAX_ATTACHMENTS_PER_MESSAGE
+    )
+
+
+class AttachmentScanResultSerializer(serializers.Serializer):
+    """GuardDuty の検査の結果。key は検査した S3 のオブジェクトのキー。"""
+
+    # S3 のオブジェクトのキーは 1024 バイトまで
+    key = serializers.CharField(max_length=1024)
+    scan_status = serializers.ChoiceField(
+        choices=[status for status in AttachmentScanStatus if status != AttachmentScanStatus.NONE]
     )
