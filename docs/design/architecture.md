@@ -10,7 +10,7 @@
 - アプリは ECS on Fargate で動かし、プライベートサブネットに置きます。外への通信は NAT インスタンスが中継します。
 - チャットのリアルタイム通信は WebSocket で行います。ALB が WebSocket をそのまま ECS に通し、複数のタスクの間のメッセージの配信は ElastiCache（Valkey）の Pub/Sub で行います（[ADR-0001](../adr/0001-realtime-websocket-elasticache.md)）。
 - 添付ファイルは、ブラウザから S3 に直接アップロードします。アップロードを合図に Step Functions が動き、ファイルの種類ごとに Lambda でサムネイルを作ります。
-- API Gateway は使いません。Lambda は Step Functions の中の処理にだけ使います。
+- API Gateway は使いません。Lambda は、Step Functions の中の処理と、GuardDuty の検査の結果を API に知らせることにだけ使います。
 
 ## 2. 構成図（目標の形）
 
@@ -104,6 +104,7 @@ Route 53 → CloudFront ＋ WAF
 方針（未決定）：
 
 - Lambda は、Step Functions の中のサムネイル作りと、表示用の画像と動画の作成に使います。動画の処理は ffmpeg が要るため、コンテナイメージの Lambda にします。動画の大きさには上限（例：100MB）を付けます。
+- GuardDuty の検査の結果のイベント（EventBridge）を受けて API に知らせる処理にも、Lambda を使います（[ADR-0009](../adr/0009-attachment-processing-step-functions.md)）。
 - API Gateway は使いません。API は ALB と ECS で受けます。入口を2つにすると、認証と WAF の設定が2か所に分かれるためです。
 
 ### 3.5 ネットワーク

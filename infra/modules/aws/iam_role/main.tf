@@ -623,6 +623,55 @@ resource "aws_iam_role_policy" "attachments_notify_result" {
 }
 
 /************************************************************
+GuardDuty の検査の結果を API に知らせる Lambda の実行ロール
+************************************************************/
+resource "aws_iam_role" "attachments_scan_result" {
+  count       = local.attachments_lambda_enabled ? 1 : 0
+  name        = "rc-scan-result-${var.env}"
+  description = "Execution role for the Lambda function that sends GuardDuty malware scan results of attachments to the API."
+  assume_role_policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [
+      {
+        Action    = "sts:AssumeRole"
+        Effect    = "Allow"
+        Principal = { Service = "lambda.amazonaws.com" }
+        Condition = {
+          StringEquals = { "aws:SourceAccount" = data.aws_caller_identity.current.account_id }
+        }
+      }
+    ]
+  })
+}
+
+# VPC の中の Lambda は、ネットワークインターフェースの作成と削除に、リソースを指定できない EC2 の操作を使う。
+# このマネージドポリシーは、その操作と、CloudWatch Logs へのログの書き込みを許す
+resource "aws_iam_role_policy_attachment" "attachments_scan_result" {
+  for_each = local.attachments_lambda_enabled ? {
+    vpc_access_execution = "arn:aws:iam::aws:policy/service-role/AWSLambdaVPCAccessExecutionRole"
+  } : {}
+
+  role       = aws_iam_role.attachments_scan_result[0].name
+  policy_arn = each.value
+}
+
+resource "aws_iam_role_policy" "attachments_scan_result" {
+  count = local.attachments_lambda_enabled ? 1 : 0
+  name  = "read-internal-token"
+  role  = aws_iam_role.attachments_scan_result[0].id
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [
+      {
+        Effect   = "Allow"
+        Action   = "secretsmanager:GetSecretValue"
+        Resource = var.attachments_lambda.internal_token_secret_arn
+      }
+    ]
+  })
+}
+
+/************************************************************
 Step Functions から呼ぶ、添付の動画を圧縮し、サムネイルを作る Lambda の実行ロール
 ************************************************************/
 resource "aws_iam_role" "compress_video" {

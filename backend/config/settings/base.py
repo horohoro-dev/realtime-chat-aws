@@ -101,8 +101,9 @@ def redis_channel_layers(url: str, prefix: str = "asgi") -> dict[str, dict]:
 ATTACHMENTS_BUCKET = ""
 ATTACHMENTS_STATE_MACHINE_ARN = ""
 
-# 添付の処理の結果を受ける内部の API（/api/internal/attachments/results/）が、
-# ヘッダー X-Internal-Token と比べる値。空のとき、この API は 404 を返す
+# 添付の処理の結果と検査の結果を受ける内部の API（/api/internal/attachments/results/、
+# /api/internal/attachments/scan-results/）が、ヘッダー X-Internal-Token と比べる値。
+# 空のとき、これらの API は 404 を返す
 INTERNAL_API_TOKEN = ""
 
 # S3 と Step Functions を呼ぶリージョン。None のときは boto3 の既定（AWS_DEFAULT_REGION など）に従う

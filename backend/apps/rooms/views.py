@@ -22,6 +22,7 @@ from apps.rooms.realtime import broadcast_message, broadcast_message_updated
 from apps.rooms.serializers import (
     AttachmentCompleteSerializer,
     AttachmentResultsSerializer,
+    AttachmentScanResultSerializer,
     CreatedMessageSerializer,
     MemberSerializer,
     MessageCreateSerializer,
@@ -193,13 +194,13 @@ class AttachmentCompleteView(generics.GenericAPIView):
             )
             if message.sender_id != request.user.id:
                 raise PermissionDenied("メッセージを送った本人だけが呼べます。")
-            changed, processing = attachments.complete_uploads(
+            changed, to_start = attachments.complete_uploads(
                 message,
                 uploaded=set(serializer.validated_data["uploaded"]),
                 failed=set(serializer.validated_data["failed"]),
             )
-            if processing:
-                transaction.on_commit(partial(attachments.start_processing, message, processing))
+            if to_start:
+                transaction.on_commit(partial(attachments.start_processing, message, to_start))
             # 実行を始められずに failed にした添付も配るよう、実行を始めた後に配る
             if changed:
                 transaction.on_commit(partial(_broadcast_updated_message, message.id))
@@ -238,4 +239,43 @@ class AttachmentResultsView(APIView):
             )
             if attachments.apply_results(message, serializer.validated_data["results"]):
                 transaction.on_commit(partial(_broadcast_updated_message, message.id))
+        return Response(status=status.HTTP_204_NO_CONTENT)
+
+
+def _start_processing_and_broadcast_failures(message: Message, attachment: Attachment) -> None:
+    """添付の処理を始める。始められずに failed にしたときだけ、message.updated を配る。"""
+    if not attachments.start_processing(message, [attachment]):
+        _broadcast_updated_message(message.id)
+
+
+class AttachmentScanResultsView(APIView):
+    """GuardDuty の検査の結果を受ける内部の API。
+
+    認証は AttachmentResultsView と同じ。添付がないキーと、検査の結果がすでにある添付は、
+    ログに残して何もしない。アップロードの完了が済んだ添付は、コミットの後に処理を始める。
+    """
+
+    authentication_classes = ()
+    permission_classes = ()
+
+    @extend_schema(exclude=True)
+    def post(self, request: Request) -> Response:
+        _check_internal_token(request)
+        serializer = AttachmentScanResultSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        found = attachments.find_by_original_key(serializer.validated_data["key"])
+        if found is None:
+            return Response(status=status.HTTP_204_NO_CONTENT)
+        message_id, attachment_id = found
+        with transaction.atomic():
+            # 同じメッセージのアップロードの完了と同時に来ても、処理を1回だけ始めるよう、
+            # アップロードの完了の API と同じくメッセージの行をロックする
+            message = Message.objects.select_for_update().get(pk=message_id)
+            to_start = attachments.record_scan_result(
+                message, attachment_id, serializer.validated_data["scan_status"]
+            )
+            if to_start is not None:
+                transaction.on_commit(
+                    partial(_start_processing_and_broadcast_failures, message, to_start)
+                )
         return Response(status=status.HTTP_204_NO_CONTENT)

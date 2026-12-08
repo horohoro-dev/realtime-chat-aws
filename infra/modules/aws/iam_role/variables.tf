@@ -160,7 +160,7 @@ variable "attachments_lambda" {
     bucket_arn = string
     # サムネイルと表示用のファイルを作る関数がログを書くロググループ
     processing_log_group_arns = list(string)
-    # 結果を知らせる関数が読む、API の内部向けの入口のトークンの Secrets Manager のシークレット
+    # 処理の結果と検査の結果を知らせる関数が読む、API の内部向けの入口のトークンの Secrets Manager のシークレット
     internal_token_secret_arn = string
   })
   default = null

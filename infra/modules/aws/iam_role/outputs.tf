@@ -92,6 +92,11 @@ output "role_arn_attachments_notify_result" {
   depends_on = [aws_iam_role_policy_attachment.attachments_notify_result, aws_iam_role_policy.attachments_notify_result]
 }
 
+output "role_arn_attachments_scan_result" {
+  value      = try(aws_iam_role.attachments_scan_result[0].arn, null)
+  depends_on = [aws_iam_role_policy_attachment.attachments_scan_result, aws_iam_role_policy.attachments_scan_result]
+}
+
 output "role_arn_compress_video" {
   value      = try(aws_iam_role.compress_video[0].arn, null)
   depends_on = [aws_iam_role_policy.compress_video]

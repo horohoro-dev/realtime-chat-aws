@@ -30,7 +30,11 @@ locals {
     }
   }
   notify_result_function = "notify-result"
-  function_keys          = concat(keys(local.processing_functions), [local.notify_result_function])
+  scan_result_function   = "scan-result"
+  function_keys = concat(
+    keys(local.processing_functions),
+    [local.notify_result_function, local.scan_result_function],
+  )
 
   function_names = { for key in local.function_keys : key => "rc-${key}-${var.env}" }
   function_arn_prefix = format(
@@ -131,4 +135,67 @@ resource "aws_lambda_function" "notify_result" {
   }
 
   depends_on = [aws_ecr_repository_policy.lambda_pull]
+}
+
+/************************************************************
+GuardDuty の検査の結果を API に知らせる関数（VPC の中）
+************************************************************/
+# GuardDuty の S3 のマルウェア検査の結果のイベントを、EventBridge のルールから非同期で受ける。
+# 例外を投げると、Lambda の非同期呼び出しの再試行（既定で2回）で呼び直される
+resource "aws_lambda_function" "scan_result" {
+  function_name = local.function_names[local.scan_result_function]
+  role          = var.scan_result.role_arn
+  package_type  = "Image"
+  image_uri     = data.aws_ecr_image.initial[local.scan_result_function].image_uri
+  architectures = ["x86_64"]
+  memory_size   = 256
+  # Secrets Manager の読み取りと、API への送信（接続 5 秒、応答 10 秒）が終わる長さ
+  timeout = 30
+
+  vpc_config {
+    subnet_ids         = var.scan_result.subnet_ids
+    security_group_ids = var.scan_result.security_group_ids
+  }
+
+  environment {
+    variables = {
+      SCAN_RESULTS_API_URL     = var.scan_result.scan_results_api_url
+      INTERNAL_TOKEN_SECRET_ID = var.scan_result.internal_token_secret_arn
+    }
+  }
+
+  lifecycle {
+    ignore_changes = [image_uri]
+  }
+
+  depends_on = [aws_ecr_repository_policy.lambda_pull]
+}
+
+# GuardDuty は、保護の計画の対象のバケットの検査の結果を、既定のイベントバスに出す
+resource "aws_cloudwatch_event_rule" "scan_result" {
+  name        = local.function_names[local.scan_result_function]
+  description = "GuardDuty Malware Protection scan results of attachment originals"
+  event_pattern = jsonencode({
+    source        = ["aws.guardduty"]
+    "detail-type" = ["GuardDuty Malware Protection Object Scan Result"]
+    detail = {
+      s3ObjectDetails = {
+        bucketName = [var.bucket_name]
+        objectKey  = [for prefix in var.scan_result.object_key_prefixes : { prefix = prefix }]
+      }
+    }
+  })
+}
+
+resource "aws_cloudwatch_event_target" "scan_result" {
+  rule = aws_cloudwatch_event_rule.scan_result.name
+  arn  = aws_lambda_function.scan_result.arn
+}
+
+resource "aws_lambda_permission" "scan_result_from_eventbridge" {
+  statement_id  = "AllowGuardDutyScanResultRule"
+  action        = "lambda:InvokeFunction"
+  function_name = aws_lambda_function.scan_result.function_name
+  principal     = "events.amazonaws.com"
+  source_arn    = aws_cloudwatch_event_rule.scan_result.arn
 }

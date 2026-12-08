@@ -14,6 +14,8 @@ S3 のキー：
 
 import json
 import logging
+import re
+import uuid
 from datetime import datetime, timedelta
 from functools import cache
 from typing import Any
@@ -70,6 +72,8 @@ UPLOAD_TIMEOUT = timedelta(hours=1)
 PROCESSING_TIMEOUT = timedelta(hours=1)
 
 EXPIRED_STATUS = "expired"
+
+_ORIGINAL_KEY = re.compile(r"attachments/(?P<room_id>[0-9]+)/(?P<attachment_id>[0-9a-f-]{36})")
 
 _DISPLAY_EXTENSIONS = {
     AttachmentKind.IMAGE: "webp",
@@ -235,9 +239,8 @@ def complete_uploads(message: Message, uploaded: set, failed: set) -> tuple[bool
 
     uploading でない添付と、送信の途中で止まったとみなす添付は変えない。
     返す値は、この呼び出しで変わった添付があったかと、処理を始める添付。
-    Step Functions の実行はメッセージごとに1回なので、この呼び出しで変わった添付があり、
-    uploading の添付が残っていないときだけ、メッセージの processing の添付をすべて返す。
-    それ以外は空を返す。
+    処理を始めるのは、この呼び出しで processing にした添付のうち、検査の結果がすでにあるもの。
+    検査の結果がまだない添付は、検査の結果を受ける API（record_scan_result）が始める。
     """
     pending = list(
         message.attachments.select_for_update().filter(
@@ -246,6 +249,7 @@ def complete_uploads(message: Message, uploaded: set, failed: set) -> tuple[bool
         )
     )
     changed = False
+    to_start = []
     for attachment in pending:
         if attachment.id in failed:
             attachment.status = AttachmentStatus.FAILED
@@ -259,35 +263,102 @@ def complete_uploads(message: Message, uploaded: set, failed: set) -> tuple[bool
             continue
         attachment.save(update_fields=["status"])
         changed = True
-    if not changed or any(a.status == AttachmentStatus.UPLOADING for a in pending):
-        return changed, []
-    return changed, list(message.attachments.filter(status=AttachmentStatus.PROCESSING))
+        if attachment.status == AttachmentStatus.PROCESSING and attachment.scan_status:
+            to_start.append(attachment)
+    return changed, to_start
 
 
-def start_processing(message: Message, attachments: list[Attachment]) -> None:
-    """Step Functions の実行を始める。始められなければ、渡した添付を failed にする。
-
-    実行の名前はメッセージの id にする。同じ名前の実行は、ステートマシンが2回目を拒む。
+def find_by_original_key(key: str) -> tuple[int, uuid.UUID] | None:
+    """元のファイルのキー（attachments/<room_id>/<attachment_id>）に当たる添付の、
+    メッセージの id と添付の id を返す。キーの形が違うか、添付がなければ、ログに残して None を返す。
     """
-    payload = {
-        "message_id": message.id,
-        "attachments": [
-            {"id": str(attachment.id), "kind": attachment.kind, "key": original_key(attachment)}
-            for attachment in attachments
-        ],
-    }
-    try:
-        stepfunctions_client().start_execution(
-            stateMachineArn=settings.ATTACHMENTS_STATE_MACHINE_ARN,
-            name=str(message.id),
-            input=json.dumps(payload),
+    match = _ORIGINAL_KEY.fullmatch(key)
+    message_id = None
+    if match is not None:
+        try:
+            attachment_id = uuid.UUID(match["attachment_id"])
+        except ValueError:
+            pass
+        else:
+            message_id = (
+                Attachment.objects.filter(pk=attachment_id, message__room_id=match["room_id"])
+                .values_list("message_id", flat=True)
+                .first()
+            )
+    if message_id is None:
+        logger.warning("キーに当たる添付がありません: key=%s", key)
+        return None
+    return message_id, attachment_id
+
+
+def record_scan_result(
+    message: Message, attachment_id: uuid.UUID, scan_status: str
+) -> Attachment | None:
+    """添付に検査の結果を記録し、処理を始めるなら、その添付を返す。
+
+    検査の結果を記録するのは、uploading と processing の添付のうち、検査の結果がまだないものだけ。
+    EventBridge と Lambda の再試行で、同じ検査の結果が2回届くことがある。
+    processing の添付（アップロードの完了が済んだもの）は、記録したうえで処理を始める。
+    uploading の添付は記録だけにし、アップロードの完了の API（complete_uploads）が始める。
+    """
+    attachment = message.attachments.select_for_update().filter(pk=attachment_id).first()
+    if attachment is None:
+        logger.warning("検査の結果を受けた添付がありません: id=%s", attachment_id)
+        return None
+    if attachment.scan_status:
+        logger.info(
+            "検査の結果はすでにあります: id=%s scan_status=%s received=%s",
+            attachment.id,
+            attachment.scan_status,
+            scan_status,
         )
-    except (BotoCoreError, ClientError):
-        logger.exception("添付ファイルの処理を始められませんでした: message_id=%s", message.id)
-        Attachment.objects.filter(
-            id__in=[attachment.id for attachment in attachments],
-            status=AttachmentStatus.PROCESSING,
-        ).update(status=AttachmentStatus.FAILED)
+        return None
+    if attachment.status not in {AttachmentStatus.UPLOADING, AttachmentStatus.PROCESSING}:
+        logger.info(
+            "検査の結果を記録しない状態の添付です: id=%s status=%s",
+            attachment.id,
+            attachment.status,
+        )
+        return None
+    attachment.scan_status = scan_status
+    attachment.save(update_fields=["scan_status"])
+    return attachment if attachment.status == AttachmentStatus.PROCESSING else None
+
+
+def start_processing(message: Message, attachments: list[Attachment]) -> bool:
+    """添付ごとに Step Functions の実行を始め、すべて始められたかを返す。
+
+    実行の名前は添付の id にする。同じ名前の実行は、ステートマシンが2回目を拒む。
+    始められなかった添付は failed にする。
+    """
+    all_started = True
+    for attachment in attachments:
+        payload = {
+            "message_id": message.id,
+            "attachment": {
+                "id": str(attachment.id),
+                "kind": attachment.kind,
+                "key": original_key(attachment),
+            },
+            "scan_status": attachment.scan_status,
+        }
+        try:
+            stepfunctions_client().start_execution(
+                stateMachineArn=settings.ATTACHMENTS_STATE_MACHINE_ARN,
+                name=str(attachment.id),
+                input=json.dumps(payload),
+            )
+        except (BotoCoreError, ClientError):
+            logger.exception(
+                "添付ファイルの処理を始められませんでした: message_id=%s id=%s",
+                message.id,
+                attachment.id,
+            )
+            Attachment.objects.filter(id=attachment.id, status=AttachmentStatus.PROCESSING).update(
+                status=AttachmentStatus.FAILED
+            )
+            all_started = False
+    return all_started
 
 
 def apply_results(message: Message, results: list[dict[str, Any]]) -> bool:

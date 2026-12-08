@@ -14,7 +14,7 @@
 
 - メッセージに、ファイルを4つまで添付する。送信のボタンを押した後に、ブラウザから S3 に直接アップロードする（署名付き URL）
 - GuardDuty の S3 のマルウェア検査
-- Step Functions：1つのメッセージの添付ファイルを並列に処理し、ファイルの種類で分け、失敗したら再試行し、結果を API に知らせる
+- Step Functions：添付ファイルごとに、検査の結果とファイルの種類で分け、失敗したら再試行し、結果を API に知らせる
 - Lambda：画像の表示用とサムネイル、動画の表示用（圧縮）とサムネイル（1コマの切り出し）、PDF のサムネイル（1ページ目の画像化）
 - 画面：添付の選択、アップロードの進み具合、サムネイル、表示用の画像と動画、送った本人への処理中と失敗の表示、表示用のファイル（PDF は写し）を保存するリンク
 - 失敗の通知：Step Functions の失敗 → EventBridge → SNS → Amazon Q Developer in chat applications → Slack
@@ -38,24 +38,23 @@
   | 2. S3 に直接アップロード（ファイルごと、並列）
   | 3. アップロードの完了（POST /api/rooms/<id>/messages/<message_id>/attachments/complete/）
   v
-Django（ECS）── 3 の後 ──> Step Functions の実行を始める（1つのメッセージに1回）
-  |                         |
-  | WebSocket で状態を配る   | Map（添付ファイルごとに並列）
-  |                         |   ├ GuardDuty の検査の結果を待つ（オブジェクトのタグ）
-  |                         |   ├ 結果で分ける：脅威あり → 危険として終える
-  |                         |   ├ 種類で分ける
-  |                         |   │   画像：Lambda が表示用とサムネイルを作る
-  |                         |   │   PDF ：Lambda がサムネイルを作り、元のファイルを表示用の置き場所に写す
-  |                         |   │   動画：Lambda が表示用に圧縮し、サムネイルを作る
-  |                         |   ├ 元のファイルを消す
-  |                         |   └ 結果を知らせる Lambda（VPC の中）
-  |<────────────────────────────── 内部向けの API に結果を送る
+Django（ECS）── 3 と検査の結果の両方がそろったら ──> Step Functions の実行を始める（添付ファイルごとに1回）
+  ^                                                    |
+  | 4. 検査の結果                                       | 入力の検査の結果で分ける：脅威あり → 危険として終える
+  |                                                    | 種類で分ける
+  |                                                    |   画像：Lambda が表示用とサムネイルを作る
+  |                                                    |   PDF ：Lambda がサムネイルを作り、元のファイルを表示用の置き場所に写す
+  |                                                    |   動画：Lambda が表示用に圧縮し、サムネイルを作る
+  |                                                    | 元のファイルを消す
+  |                                                    | 結果を知らせる Lambda（VPC の中）
+  |<────────────────────────────────────────────────── 内部向けの API に結果を送る
   |
   | WebSocket で「サムネイルと表示用のファイルができた」「失敗した」を配る
   v
 ブラウザ（サムネイルと表示用のファイルは、署名付き GET の URL で S3 から読む。元のファイルは読まない）
 
-S3 にオブジェクトができる → GuardDuty が検査し、オブジェクトにタグを付ける（3 と並行して動く）
+4. S3 にオブジェクトができる → GuardDuty が検査し、オブジェクトにタグを付ける（3 と並行して動く）
+   → 検査の結果のイベント（EventBridge）→ 検査の結果を知らせる Lambda（VPC の中）→ 内部向けの API
 Step Functions の実行が失敗 → EventBridge → SNS → Amazon Q Developer → Slack
 ```
 
@@ -89,6 +88,7 @@ Step Functions の実行が失敗 → EventBridge → SNS → Amazon Q Developer
 | `filename` | 文字列 | 元のファイル名（画面に出すだけ） |
 | `status` | 文字列 | 下の表 |
 | `display_status` | 文字列 | 表示用のファイルの状態。`none`（まだない、または作らない）、`ready`、`failed` |
+| `scan_status` | 文字列 | GuardDuty の検査の結果。空（まだ届いていない）、`NO_THREATS_FOUND`、`THREATS_FOUND`、`UNSUPPORTED`、`ACCESS_DENIED`、`FAILED`。画面には返さない |
 | `created_at` | 日時 | |
 
 | `status` | 意味 |
@@ -151,7 +151,8 @@ S3 のキー：
 - 本文：`{"uploaded": ["<uuid>", …], "failed": ["<uuid>", …]}`。画面が、S3 へのアップロードの成否を添付ごとに送る。
 - 送った本人だけ。添付が `uploading` でなければ、その添付は何もしない（2回呼ばれても同じ結果になる）。
 - `uploaded` の添付は、S3 の `ListObjectsV2` で、オブジェクトがあり、大きさが送信のときと同じかを確かめる（バケットのポリシーが、検査の前の `GetObject` と `HeadObject` を拒むため。Content-Type は署名付き POST の条件で同じに限る）。合えば `processing`、合わなければ `failed`。`failed` の添付は `failed` にする。
-- `processing` が1つでもあれば、コミットの後に Step Functions の実行を始める。実行の名前はメッセージの id にし、同じメッセージで2回始めることを防ぐ。始められなかったときは、それらを `failed` にしてログに残す。
+- この呼び出しで `processing` にした添付のうち、検査の結果（`scan_status`）がすでにあるものについて、コミットの後に添付ごとに Step Functions の実行を始める（6.3）。検査の結果がまだない添付は、検査の結果を受ける API（5.5）が始める。始められなかった添付は `failed` にしてログに残す。
+- 同じメッセージの完了と検査の結果が同時に来ても、実行を2回始めないよう、メッセージの行をロックする。
 - 結果を WebSocket の `message.updated` で配る。
 
 送信の途中で止まったとき（タブを閉じた、回線が切れた）は、完了が呼ばれず、添付は `uploading` のまま残る。メッセージの一覧の API は、`uploading` のまま1時間を過ぎた添付を `failed` として返す。上がっていたファイルは、どのメッセージにも表示されず、`attachments/` の1日のライフサイクルで消える。
@@ -197,6 +198,18 @@ S3 のキー：
 - 呼ぶのは、結果を知らせる Lambda だけ。ヘッダー `X-Internal-Token` の値を、Secrets Manager の値と比べる（タイミングの差の出ない比べ方）。セッションと CSRF は使わない。
 - CloudFront からは届かないようにする。WAF のルールで `/api/internal/` を止め、Django でもトークンで確かめる。
 
+### 5.5 検査の結果を受ける内部の API
+
+`POST /api/internal/attachments/scan-results/`
+
+- 本文：`{"key": "attachments/<room_id>/<attachment_id>", "scan_status": "NO_THREATS_FOUND"}`。`scan_status` は 4 の `scan_status` の空でない値。
+- 呼ぶのは、検査の結果を知らせる Lambda だけ（6.4）。認証は 5.4 と同じ `X-Internal-Token`。
+- キーから添付を探す。キーの形が違うもの、添付がないもの、`scan_status` がすでに入っている添付は、ログに残して何もしない（EventBridge と Lambda の再試行で、同じイベントが2回届くことがある）。`uploading` と `processing` 以外の添付も、記録しない。
+- 添付が `processing`（アップロードの完了が済んでいる）なら、`scan_status` を記録し、コミットの後にその添付の実行を始める。`uploading` なら記録だけにし、アップロードの完了の API が始める。
+- 5.2 と同じく、メッセージの行をロックする。アップロードの完了と検査の結果のどちらが先に来ても、後に来た側が実行を1回だけ始める。
+- 実行を始められなかった添付は `failed` にし、`message.updated` を配る。それ以外は、画面に出す値が変わらないので配らない。
+- 何もしなかったときも含めて 204 を返す。検査の結果のイベントが届かなかった添付は、処理の上限（6.7）を過ぎて `failed` として返る。
+
 ## 6. AWS の構成
 
 ### 6.1 S3
@@ -221,38 +234,37 @@ S3 のキー：
 ### 6.2 GuardDuty の S3 のマルウェア検査
 
 - バケットごとの保護の計画（Malware Protection plan）を、stg と prd のバケットに作る。GuardDuty の本体（ディテクター）を有効にしなくても使える。この場合、GuardDuty の検知の結果（finding）は作られず、検査の結果は EventBridge と、オブジェクトのタグで受け取る。
+- 検査の結果は、EventBridge の既定のイベントバスのイベント（`detail-type` が `GuardDuty Malware Protection Object Scan Result`）で受ける。ルールは、`source` が `aws.guardduty`、`detail.s3ObjectDetails.bucketName` が添付のバケット、`detail.s3ObjectDetails.objectKey` が `attachments/` で始まるものを、検査の結果を知らせる Lambda（6.4）に送る。Lambda はキー（`objectKey`）と結果（`detail.scanResultDetails.scanResultStatus`）を API（5.5）に送る。イベントの形は、GuardDuty ユーザーガイドの「Monitoring S3 object scans with Amazon EventBridge」の例に合わせる。
 - 検査するのは `attachments/` の下だけ。サムネイルと表示用のファイルは検査しない。
-- 検査の結果のタグ（`GuardDutyMalwareScanStatus`）を付ける設定にする。値は `NO_THREATS_FOUND`、`THREATS_FOUND`、`UNSUPPORTED`、`ACCESS_DENIED`、`FAILED`。
+- 検査の結果のタグ（`GuardDutyMalwareScanStatus`）を付ける設定にする。値は `NO_THREATS_FOUND`、`THREATS_FOUND`、`UNSUPPORTED`、`ACCESS_DENIED`、`FAILED`。タグは、バケットのポリシー（6.1）で検査の前のファイルを読ませないために使う。処理の流れは、タグではなくイベントの結果で分ける。
 - GuardDuty が使う IAM ロール（オブジェクトを読み、タグを付ける）を作る。
 - 上限：検査できるオブジェクトは 100 GB まで。添付の上限（100 MB）はこれより十分小さい。
 - 料金：アカウントとリージョンごとに、毎月 1,000 件と 1 GB までは12か月無料。超えた分は、検査したデータ量（バージニア北部で 1 GB あたり 0.09 USD）とオブジェクトの数で請求される。東京の単価は作る issue で確かめる。
 
 ### 6.3 Step Functions
 
-標準のワークフロー（Standard）を1つ、環境ごとに作る（`rc-attachments-<env>`）。入力は `{"message_id": 1, "attachments": [{"id": "…", "kind": "image", "key": "…"}]}`。
+標準のワークフロー（Standard）を1つ、環境ごとに作る（`rc-attachments-<env>`）。実行は添付ごとに1回で、実行の名前は添付の id にする（同じ名前の2回目の実行は、ステートマシンが拒む）。入力は `{"message_id": 1, "attachment": {"id": "…", "kind": "image", "key": "…"}, "scan_status": "NO_THREATS_FOUND"}`。`scan_status` は API が記録した検査の結果（5.5）。
 
 ```
-Map（添付ごと、同時に4つまで）
-  ├ タグを読む（S3 の GetObjectTagging。SDK の統合で Lambda を使わない）
-  ├ Choice：タグがまだない → Wait 5秒 → タグを読む（最大5分。超えたら failed）
-  ├ Choice：THREATS_FOUND → 元のファイルを消す（S3 の DeleteObject）→ infected
-  │         NO_THREATS_FOUND 以外 → failed
-  ├ Choice：kind で分ける（Lambda には Retry：一時的なエラーを2回まで。Catch：失敗 → failed）
-  │   画像：compress-image（表示用とサムネイル）→ ready、表示用 ready
-  │   PDF ：thumbnail-pdf → 元のファイルを display/ に写す（S3 の CopyObject）→ ready、表示用 ready
-  │   動画：compress-video（表示用とサムネイル。1回の上限 900 秒）→ ready、表示用 ready
-  ├ 元のファイルを消す（S3 の DeleteObject。infected 以外のすべての道が通る。タグの確かめで failed になったもの、kind の処理の成功と failed を含む。infected はもう消してある）
-  └ 結果を知らせる Lambda（Retry：API が応えないときに、間をあけて数回）
-Choice：failed、infected が1つでもある → Fail（実行を失敗にして、Slack に通知させる）
+Choice：scan_status で分ける
+  THREATS_FOUND → 元のファイルを消す（S3 の DeleteObject）→ infected
+  NO_THREATS_FOUND 以外 → failed
+Choice：kind で分ける（Lambda には Retry：一時的なエラーを2回まで。Catch：失敗 → failed）
+  画像：compress-image（表示用とサムネイル）→ ready、表示用 ready
+  PDF ：thumbnail-pdf → 元のファイルを display/ に写す（S3 の CopyObject）→ ready、表示用 ready
+  動画：compress-video（表示用とサムネイル。1回の上限 900 秒）→ ready、表示用 ready
+元のファイルを消す（S3 の DeleteObject。infected 以外のすべての道が通る。検査の結果で failed になったもの、kind の処理の成功と failed を含む。infected はもう消してある）
+結果を知らせる Lambda（Retry：API が応えないときに、間をあけて数回）
+Choice：結果が failed、infected、または表示用が failed → Fail（実行を失敗にして、Slack に通知させる）
 ```
 
 - PDF の写しは、`TaggingDirective` を `REPLACE` にして、検査の結果のタグを写さない。`display/` は検査の対象ではなく、タグを持たせる意味がないため。
 - 元のファイルを消すのに失敗しても、添付の結果は変えずに先へ進む（Catch）。残ったファイルは `attachments/` の1日のライフサイクルで消える。
 - 動画の関数は1回が最長 900 秒（Lambda の上限）。一時的なエラーで2回やり直しても、API が処理中の添付を失敗として扱うまでの時間（6.7 の処理の上限、1時間）より短い。
 
-- Express ではなく Standard にするのは、検査の結果と動画の圧縮を待つ時間が5分を超えうることと、実行の履歴をコンソールで図として見せるため。料金は状態の遷移の数で決まり、毎月 4,000 回まで無料（期限なし）、超えると 1,000 回あたり 0.025 USD。1つの添付で 10〜15 回ほどなので、この使い方なら無料の範囲に収まる見込み。
-- 実行を始めるのは Django の API。ECS のタスクロールに、このステートマシンの `states:StartExecution` だけを許す。
-- ステートマシンの実行ロールには、S3 について、タグを読む `s3:GetObjectTagging` に加えて、`attachments/` の `s3:DeleteObject`、PDF の写しのための `attachments/` の `s3:GetObject` と `display/` の `s3:PutObject` を許す。
+- Express ではなく Standard にするのは、動画の圧縮を待つ時間が5分を超えうることと、実行の履歴をコンソールで図として見せるため。料金は状態の遷移の数で決まり、毎月 4,000 回まで無料（期限なし）、超えると 1,000 回あたり 0.025 USD。検査の結果を待つループがないので、1つの添付で10回ほどになり、この使い方なら無料の範囲に収まる見込み。
+- 実行を始めるのは Django の API（アップロードの完了の API と、検査の結果を受ける API のうち、後に来た側）。ECS のタスクロールに、このステートマシンの `states:StartExecution` だけを許す。
+- ステートマシンの実行ロールには、S3 について、`attachments/` の `s3:DeleteObject`、PDF の写しのための `attachments/` の `s3:GetObject` と `display/` の `s3:PutObject` を許す。タグは読まないので、`s3:GetObjectTagging` は許さない。
 
 ステートマシンの定義の持ち方：
 
@@ -268,10 +280,12 @@ Choice：failed、infected が1つでもある → Fail（実行を失敗にし�
 | `rc-compress-video-<env>` | Lambda | 元の動画を `/tmp` に落とす。ffmpeg で1コマを切り出して Pillow でサムネイルを作り、同じファイルを H.264 と AAC の MP4 に圧縮し（長い辺 1280px、`-movflags +faststart`、メタデータを捨てる）、両方を S3 に置く |
 | `rc-thumbnail-pdf-<env>` | Lambda | pypdfium2 で1ページ目を画像にし、Pillow で縮める |
 | `rc-notify-result-<env>` | Lambda（VPC の中） | 結果を内部向けの API に送る |
+| `rc-scan-result-<env>` | Lambda（VPC の中） | EventBridge から GuardDuty の検査の結果のイベントを受け、内部向けの API（5.5）に送る |
 
 - すべて Python、x86_64、コンテナイメージにそろえる。既存の ECS のタスク、`mk/aws.mk` のビルド（`linux/amd64`）と同じにし、ビルド、ECR への登録、デプロイを1つの仕組みで済ませるため。
 - サムネイルと表示用のファイルを作る Lambda は VPC の外に置く。S3 にしか触らないので、NAT を通さずに済む。
-- 結果を知らせる Lambda だけ VPC の中（プライベートサブネット）に置き、内部向けの ALB に HTTPS で送る。ALB の SG に、この Lambda の SG からの 443 を足す。トークンは Secrets Manager から NAT インスタンスを通って読む。
+- 結果を知らせる Lambda と検査の結果を知らせる Lambda は VPC の中（プライベートサブネット）に置き、内部向けの ALB に HTTPS で送る。2つは同じ SG（`rc-notify-result-<env>`）とトークンのシークレットを使い、ALB の SG に、この SG からの 443 を足す。トークンは Secrets Manager から NAT インスタンスを通って読む。実行ロールは関数ごとに分ける。
+- 検査の結果を知らせる Lambda は、EventBridge から非同期で呼ばれる。API が 5xx を返すか応えないとき、4xx を返したときは、例外を投げて Lambda の非同期呼び出しの再試行（既定で2回）に任せる。夜間に API を止めている間（6.7）は届かないが、その間はメッセージを送れないので、新しい検査も起きない。
 - Lambda のイメージの更新は、デプロイのワークフローが `aws lambda update-function-code` で行う。Terraform は関数を作るだけで、イメージの URI の変化を無視する（`ignore_changes`）。Step Functions は `$LATEST` を呼ぶ。
 
 動画の関数：
@@ -295,6 +309,7 @@ backend/ops/step-functions/
   compress-video/      Lambda
   thumbnail-pdf/       Lambda
   notify-result/       Lambda
+  scan-result/         Lambda
 mk/lambda.mk           Lambda のイメージを手元で動かす入口
 ```
 
@@ -327,7 +342,9 @@ mk/lambda.mk           Lambda のイメージを手元で動かす入口
 
 ### 6.8 処理にかかる時間
 
-ほかの人の画面にサムネイルが出るまでの時間は、主に GuardDuty の検査を待つ時間と、Lambda のコールドスタート（しばらく使われていなかったときの初めの1回）で決まる。どちらも AWS の資料に目安がないので、stg で画像、動画、PDF ごとに測り、遅ければ検査の結果を待つ間隔（5秒）などを見直す。Lambda のコールドスタートをなくす設定（プロビジョニングされた同時実行）は、常に料金がかかるので使わない。
+ほかの人の画面にサムネイルが出るまでの時間は、主に GuardDuty の検査の時間と、Lambda のコールドスタート（しばらく使われていなかったときの初めの1回）で決まる。どちらも AWS の資料に目安がないので、stg で画像、動画、PDF ごとに測る。Lambda のコールドスタートをなくす設定（プロビジョニングされた同時実行）は、常に料金がかかるので使わない。
+
+検査の結果は、EventBridge のイベントで受け、届いた時点で処理を始める（5.5）。オブジェクトのタグを5秒ごとに読んで待つ形では、stg の実行 9（6.4 MB の画像）の合計 7.7 秒のうち 5.05 秒が待ちだった。検査の結果を知らせる Lambda のコールドスタートと、VPC の中から API に届くまでの時間が、その代わりに足される。
 
 動画は、圧縮が終わるまでどの画面にも出ないので、圧縮の時間がそのまま待ちになる。ECS のタスクで圧縮していたときの stg の実行 11（58.6 MB）では、`CompressVideo` の 71.7 秒のうち、ダウンロード、圧縮、アップロードは 19.6 秒で、残りは Fargate の準備と後片付けだった（[ADR-0009](../adr/0009-attachment-processing-step-functions.md)）。Lambda で同じ大きさの動画を送り、合計の時間と `CompressVideo` の時間を測って、関数のメモリと圧縮の設定を見直す。カメラで撮った映像、4K、HEVC は、テスト用の映像より圧縮に時間がかかる。
 
