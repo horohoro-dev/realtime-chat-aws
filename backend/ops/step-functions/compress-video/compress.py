@@ -17,9 +17,10 @@ VIDEO_BITRATE = "2500k"
 AUDIO_BITRATE = "128k"
 # ffmpeg のエラーの出力を、ログと例外に残す長さ
 STDERR_LOG_LIMIT = 2000
-# ffmpeg の時間の上限。Step Functions がタスクを待つ上限（30分）より短くし、
-# 止まった ffmpeg のエラーを残す
-FFMPEG_TIMEOUT_SECONDS = 20 * 60
+# ffmpeg の時間の上限。Lambda の関数の時間の上限（900 秒）から、元の動画のダウンロード、
+# サムネイルの作成（frames.py）、S3 へのアップロードの分を引く。
+# 関数が時間切れになる前に ffmpeg を止め、そのエラーを残す
+FFMPEG_TIMEOUT_SECONDS = 780
 
 # 長い辺だけを MAX_SIDE まで縮め、もう一方の辺は縦横の比から決める。小さい動画は大きくしない。
 # H.264（yuv420p）は幅と高さが偶数でないと符号化できないので、偶数に切り下げる。

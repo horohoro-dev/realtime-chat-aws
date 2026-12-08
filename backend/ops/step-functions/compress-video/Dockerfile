@@ -3,15 +3,11 @@
 # イメージはタグとダイジェストで固定する。更新は Dependabot（.github/dependabot.yml）が PR にする
 FROM ghcr.io/astral-sh/uv:0.11.32@sha256:df4cae8f3a96d175e2e5f992e597550000edbe78fdc2594d5cd8de1a217f504c AS uv
 
-# ECS（Fargate）のタスクで動かす。
-# ダイジェストは複数のアーキテクチャをまとめた一覧のもの。x86_64 のイメージは、ビルドの --platform=linux/amd64 で選ぶ
-FROM python:3.13.18-slim-trixie@sha256:168d3a5d10f2152f8e8d77b6843ac82c22a846cfefeef7afdf9aa630404e82a7 AS python-base
+# OpenH264 と ffmpeg は runtime と同じイメージでビルドし、runtime に入っている zlib と libstdc++ に動的にリンクする
+FROM public.ecr.aws/lambda/python:3.13.2026.12.06.14-x86_64@sha256:d21666a1361caa6a9f40355ccb0b23187cea6f8ac740257c407a37e074d9d128 AS toolchain
 
-FROM python-base AS toolchain
-
-RUN apt-get update \
-    && apt-get install -y --no-install-recommends g++ make nasm pkgconf xz-utils zlib1g-dev \
-    && rm -rf /var/lib/apt/lists/*
+RUN dnf install -y diffutils findutils gawk gcc gcc-c++ make nasm pkgconf-pkg-config tar xz zlib-devel \
+    && dnf clean all
 
 # H.264 のエンコーダーは、Cisco の OpenH264（BSD-2-Clause）をソースからビルドして使う。
 # ソースからビルドしたものは、Cisco が配るバイナリと違い、Cisco の H.264 の特許のライセンスの対象にならない。
@@ -43,7 +39,8 @@ COPY --from=openh264 /opt/openh264 /opt/openh264
 
 WORKDIR /build/src
 
-# 読む形式は mov（MP4、QuickTime）、書く形式は MP4 だけにし、エンコーダーは OpenH264 と ffmpeg の aac だけにする。
+# 読む形式は mov（MP4、QuickTime）だけにする。書く形式は MP4 と、サムネイルの1コマを渡す PNG の標準出力にし、
+# エンコーダーは OpenH264、ffmpeg の aac、png だけにする。
 # 利用者が上げた動画を読むので、デコーダーも、スマートフォンとカメラの MP4 と QuickTime で使うものだけにする。
 # lavfi の入力（テスト用の映像と音声）と、mov を書く機能は、テストで動画を作るために残す。
 # lavfi の映像は wrapped_avframe の形で渡るので、そのデコーダーも入れる。
@@ -63,6 +60,7 @@ RUN PKG_CONFIG_PATH=/opt/openh264/lib/pkgconfig ./configure \
         --disable-muxers \
         --enable-muxer=mp4 \
         --enable-muxer=mov \
+        --enable-muxer=image2pipe \
         --disable-decoders \
         --enable-decoder=h264 \
         --enable-decoder=hevc \
@@ -78,18 +76,18 @@ RUN PKG_CONFIG_PATH=/opt/openh264/lib/pkgconfig ./configure \
         --enable-decoder=wrapped_avframe \
         --disable-encoders \
         --enable-encoder=aac \
+        --enable-encoder=png \
         --enable-libopenh264 \
         --enable-encoder=libopenh264 \
         --enable-zlib \
     && make -j"$(nproc)" \
     && make install
 
-FROM python-base AS build
+FROM public.ecr.aws/lambda/python:3.13.2026.12.06.14-x86_64@sha256:d21666a1361caa6a9f40355ccb0b23187cea6f8ac740257c407a37e074d9d128 AS build
 
 ENV UV_COMPILE_BYTECODE=1 \
     UV_LINK_MODE=copy \
-    UV_PYTHON_DOWNLOADS=never \
-    UV_PROJECT_ENVIRONMENT=/opt/venv
+    UV_PYTHON_DOWNLOADS=never
 
 WORKDIR /build
 
@@ -97,20 +95,17 @@ RUN --mount=from=uv,source=/uv,target=/usr/local/bin/uv \
     --mount=type=cache,target=/root/.cache/uv \
     --mount=type=bind,source=pyproject.toml,target=pyproject.toml \
     --mount=type=bind,source=uv.lock,target=uv.lock \
-    uv sync --frozen --no-dev --no-install-project --python /usr/local/bin/python3
+    uv export --frozen --no-dev --no-emit-project --output-file requirements.txt \
+    && uv pip install --python /var/lang/bin/python3 --target /opt/packages --requirement requirements.txt
 
-FROM python-base AS base
+FROM public.ecr.aws/lambda/python:3.13.2026.12.06.14-x86_64@sha256:d21666a1361caa6a9f40355ccb0b23187cea6f8ac740257c407a37e074d9d128 AS base
 
 # ffmpeg の層を、依存とコードの層より前に置く。コードだけを変えたときは、ffmpeg の層をキャッシュから使う
 COPY --from=ffmpeg /opt/ffmpeg/bin/ffmpeg /opt/ffmpeg/bin/ffprobe /opt/ffmpeg/bin/
-ENV FFMPEG_PATH=/opt/ffmpeg/bin/ffmpeg \
-    PATH=/opt/venv/bin:/opt/ffmpeg/bin:$PATH \
-    PYTHONDONTWRITEBYTECODE=1 \
-    PYTHONUNBUFFERED=1
+ENV FFMPEG_PATH=/opt/ffmpeg/bin/ffmpeg
 
-WORKDIR /app
-
-# テストを、実際に使う ffmpeg で動かすイメージ（docker build --target test）。ECR には登録しない
+# テストを、実際に使う ffmpeg で動かすイメージ（docker build --target test）。ECR には登録しない。
+# Lambda の入口（RIE）を通さずに、docker run の引数のコマンドを動かす
 FROM base AS test
 
 RUN --mount=from=uv,source=/uv,target=/usr/local/bin/uv \
@@ -118,7 +113,12 @@ RUN --mount=from=uv,source=/uv,target=/usr/local/bin/uv \
     --mount=type=bind,source=pyproject.toml,target=pyproject.toml \
     --mount=type=bind,source=uv.lock,target=uv.lock \
     UV_LINK_MODE=copy UV_PYTHON_DOWNLOADS=never UV_PROJECT_ENVIRONMENT=/opt/venv \
-    uv sync --frozen --no-install-project --python /usr/local/bin/python3
+    uv sync --frozen --no-install-project --python /var/lang/bin/python3
+
+ENV PATH=/opt/venv/bin:$PATH \
+    PYTHONDONTWRITEBYTECODE=1
+
+WORKDIR /app
 
 COPY pyproject.toml ./
 COPY *.py ./
@@ -129,13 +129,15 @@ ENV COMPRESS_VIDEO_REQUIRE_FFMPEG=1
 
 USER 65534:65534
 
+ENTRYPOINT []
 CMD ["pytest", "-p", "no:cacheprovider"]
 
 FROM base AS runtime
 
-COPY --from=build /opt/venv /opt/venv
-COPY main.py compress.py ./
+COPY --from=build /opt/packages ${LAMBDA_TASK_ROOT}
+COPY handler.py compress.py frames.py webp.py ${LAMBDA_TASK_ROOT}/
 
+# Lambda は USER にかかわらず、権限の小さい利用者で動かす。手元の RIE でも root で動かさない
 USER 65534:65534
 
-CMD ["python", "main.py"]
+CMD ["handler.handler"]

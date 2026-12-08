@@ -43,9 +43,3 @@ variable "notify_result_enabled" {
     error_message = "notify_result_enabled を true にするときは、app_enabled も true にする（Lambda は ALB に送る）。"
   }
 }
-
-# true のときだけ、添付の動画を圧縮する ECS のタスクの SG を作る
-variable "compress_video_enabled" {
-  type    = bool
-  default = false
-}

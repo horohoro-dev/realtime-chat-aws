@@ -70,16 +70,16 @@ module "iam_role" {
   }
   attachments_lambda = {
     bucket_arn = module.s3.arn_attachments
+    # compress-video は自分の実行ロール（compress_video）を使う
     processing_log_group_arns = [
-      for name, arn in module.cloudwatch_log_group.arns_lambda : arn
-      if name != local.step_functions_lambda_function_names["notify-result"]
+      for name in ["compress-image", "thumbnail-pdf"] :
+      module.cloudwatch_log_group.arns_lambda[local.step_functions_lambda_function_names[name]]
     ]
     internal_token_secret_arn = module.secrets_manager.arn_internal_token
   }
   compress_video = {
-    ecr_repository_arn = module.ecr.arns_step_functions[local.compress_video]
-    log_group_arn      = module.cloudwatch_log_group.arn_ecs_compress_video
-    bucket_arn         = module.s3.arn_attachments
+    bucket_arn    = module.s3.arn_attachments
+    log_group_arn = module.cloudwatch_log_group.arns_lambda[local.step_functions_lambda_function_names["compress-video"]]
   }
   scheduler = {
     ecs_service_arns  = ["${replace(module.ecs.cluster_arn, ":cluster/", ":service/")}/${local.ecs.service_name_api}"]
@@ -181,7 +181,6 @@ module "security_group" {
   app_enabled                             = true
   elasticache_enabled                     = true
   notify_result_enabled                   = true
-  compress_video_enabled                  = true
   cloudfront_vpc_origin_security_group_id = module.cloudfront.vpc_origin_security_group_id
 }
 
@@ -311,12 +310,11 @@ module "eventbridge_scheduler" {
 }
 
 module "cloudwatch_log_group" {
-  source                     = "../modules/aws/cloudwatch_log_group"
-  env                        = local.env
-  ecs_retention_in_days      = local.ecs.log_retention_in_days
-  ecs_compress_video_enabled = true
-  lambda_function_names      = values(local.step_functions_lambda_function_names)
-  lambda_retention_in_days   = local.attachments.lambda_log_retention_in_days
+  source                   = "../modules/aws/cloudwatch_log_group"
+  env                      = local.env
+  ecs_retention_in_days    = local.ecs.log_retention_in_days
+  lambda_function_names    = values(local.step_functions_lambda_function_names)
+  lambda_retention_in_days = local.attachments.lambda_log_retention_in_days
 }
 
 # マネージドログインのカスタムドメインは、親のドメイン（app_host）の A レコードができてから作る
@@ -343,11 +341,12 @@ module "secrets_manager" {
 
 # Step Functions から呼ぶ、添付ファイルのサムネイルと表示用のファイルを作る関数と、結果を API に知らせる関数
 module "lambda" {
-  source               = "../modules/aws/lambda"
-  env                  = local.env
-  ecr_repository_names = module.ecr.names_step_functions
-  bucket_name          = module.s3.bucket_attachments
-  processing_role_arn  = module.iam_role.role_arn_attachments_processing
+  source                  = "../modules/aws/lambda"
+  env                     = local.env
+  ecr_repository_names    = module.ecr.names_step_functions
+  bucket_name             = module.s3.bucket_attachments
+  processing_role_arn     = module.iam_role.role_arn_attachments_processing
+  compress_video_role_arn = module.iam_role.role_arn_compress_video
   notify_result = {
     role_arn                  = module.iam_role.role_arn_attachments_notify_result
     subnet_ids                = values(local.private_subnet_ids)
@@ -384,12 +383,6 @@ module "parameter_store" {
     "attachments-bucket"                  = module.s3.bucket_attachments
     "attachments-state-machine-arn"       = local.attachments.state_machine_arn
     "internal-token-secret-arn"           = module.secrets_manager.arn_internal_token
-
-    # 添付の動画を圧縮するタスク（backend/ecspresso/compress-video/）
-    "ecr-repository-url-compress-video"      = module.ecr.repository_urls_step_functions[local.compress_video]
-    "sg-id-compress-video"                   = module.security_group.compress_video_id
-    "task-execution-role-arn-compress-video" = module.iam_role.role_arn_compress_video_task_execution
-    "task-role-arn-compress-video"           = module.iam_role.role_arn_compress_video_task
   }
   frontend = {
     "bucket-name"                = module.s3.bucket_frontend

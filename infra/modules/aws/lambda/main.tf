@@ -3,20 +3,29 @@ data "aws_region" "current" {}
 
 locals {
   # キーは backend/ops/step-functions/ のフォルダの名前。関数の名前は rc-<キー>-<env>
+  # ephemeral_storage は /tmp の大きさ（MB）
   processing_functions = {
     compress-image = {
-      memory_size = 2048
-      timeout     = 60
-    }
-    # ffmpeg は位置を変えて最大2回動き、1回の上限は frames.FFMPEG_TIMEOUT_SECONDS の 60 秒。
-    # 2回分と、S3 の読み書きが終わる長さにする
-    thumbnail-video = {
-      memory_size = 1024
-      timeout     = 180
+      role_arn          = var.processing_role_arn
+      memory_size       = 2048
+      timeout           = 60
+      ephemeral_storage = 512
     }
     thumbnail-pdf = {
-      memory_size = 1024
-      timeout     = 60
+      role_arn          = var.processing_role_arn
+      memory_size       = 1024
+      timeout           = 60
+      ephemeral_storage = 512
+    }
+    # 4096 MB で、Lambda は約 2 vCPU を割り当てる。時間の上限は Lambda の上限（900 秒）で、
+    # compress.FFMPEG_TIMEOUT_SECONDS はこれより短い。
+    # /tmp には、元の動画（100 MB まで）と圧縮した動画を置く。圧縮した動画は約 2.6 Mbps なので、
+    # 元の動画よりビットレートの低い動画では元より大きくなる
+    compress-video = {
+      role_arn          = var.compress_video_role_arn
+      memory_size       = 4096
+      timeout           = 900
+      ephemeral_storage = 2048
     }
   }
   notify_result_function = "notify-result"
@@ -65,14 +74,18 @@ resource "aws_ecr_repository_policy" "lambda_pull" {
 resource "aws_lambda_function" "processing" {
   for_each      = local.processing_functions
   function_name = local.function_names[each.key]
-  role          = var.processing_role_arn
+  role          = each.value.role_arn
   package_type  = "Image"
   image_uri     = data.aws_ecr_image.initial[each.key].image_uri
   architectures = ["x86_64"]
   memory_size   = each.value.memory_size
   timeout       = each.value.timeout
 
-  # thumbnail-video の FFMPEG_PATH は、イメージの ENV の値を使う
+  ephemeral_storage {
+    size = each.value.ephemeral_storage
+  }
+
+  # compress-video の FFMPEG_PATH は、イメージの ENV の値を使う
   environment {
     variables = {
       ATTACHMENTS_BUCKET = var.bucket_name

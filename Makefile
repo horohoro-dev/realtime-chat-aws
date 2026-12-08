@@ -6,7 +6,7 @@ ROOT_DIR := ./
 include $(ROOT_DIR)mk/common.mk
 
 SERVICES := backend frontend step-functions
-# Step Functions から呼ぶ関数とタスク。フォルダごとに依存と Makefile を持つ
+# Step Functions から呼ぶ Lambda の関数。フォルダごとに依存と Makefile を持つ
 STEP_FUNCTIONS := $(patsubst %/Makefile,%,$(wildcard backend/ops/step-functions/*/Makefile))
 
 setup: $(addprefix setup-,$(SERVICES)) ## すべての依存を入れる
@@ -37,7 +37,7 @@ fix-step-functions: ## backend/ops/step-functions/ の整形と自動修正（ru
 	for d in $(STEP_FUNCTIONS); do $(MAKE) -C $$d fix || exit 1; done
 lint-step-functions: ## backend/ops/step-functions/ のフォルダごとの lint（ruff）
 	for d in $(STEP_FUNCTIONS); do $(MAKE) -C $$d lint || exit 1; done
-test-step-functions: ## backend/ops/step-functions/ のフォルダごとのテスト（pytest）。動画のテストは ffmpeg が要り、compress-video は OpenH264 を持つ ffmpeg（FFMPEG_PATH）が要る
+test-step-functions: ## backend/ops/step-functions/ のフォルダごとのテスト（pytest）。compress-video の動画のテストは OpenH264 を持つ ffmpeg（FFMPEG_PATH）が要り、なければ飛ばす
 	for d in $(STEP_FUNCTIONS); do $(MAKE) -C $$d test || exit 1; done
 
 # tflint は環境のルートを既定のルールで、モジュールを infra/modules/.tflint.hcl のルールで検査する。

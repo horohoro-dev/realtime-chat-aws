@@ -15,8 +15,7 @@
 - メッセージに、ファイルを4つまで添付する。送信のボタンを押した後に、ブラウザから S3 に直接アップロードする（署名付き URL）
 - GuardDuty の S3 のマルウェア検査
 - Step Functions：1つのメッセージの添付ファイルを並列に処理し、ファイルの種類で分け、失敗したら再試行し、結果を API に知らせる
-- Lambda：画像の表示用とサムネイル、動画のサムネイル（1コマの切り出し）、PDF のサムネイル（1ページ目の画像化）
-- ECS のタスク：動画の圧縮（表示用）
+- Lambda：画像の表示用とサムネイル、動画の表示用（圧縮）とサムネイル（1コマの切り出し）、PDF のサムネイル（1ページ目の画像化）
 - 画面：添付の選択、アップロードの進み具合、サムネイル、表示用の画像と動画、送った本人への処理中と失敗の表示、表示用のファイル（PDF は写し）を保存するリンク
 - 失敗の通知：Step Functions の失敗 → EventBridge → SNS → Amazon Q Developer in chat applications → Slack
 
@@ -47,13 +46,12 @@ Django（ECS）── 3 の後 ──> Step Functions の実行を始める（1�
   |                         |   ├ 種類で分ける
   |                         |   │   画像：Lambda が表示用とサムネイルを作る
   |                         |   │   PDF ：Lambda がサムネイルを作り、元のファイルを表示用の置き場所に写す
-  |                         |   │   動画：Lambda がサムネイルを作る → ここで一度知らせる
-  |                         |   │         → ECS のタスクが表示用に圧縮する（失敗したらやり直す）
+  |                         |   │   動画：Lambda が表示用に圧縮し、サムネイルを作る
   |                         |   ├ 元のファイルを消す
   |                         |   └ 結果を知らせる Lambda（VPC の中）
   |<────────────────────────────── 内部向けの API に結果を送る
   |
-  | WebSocket で「サムネイルができた」「圧縮が終わった」「失敗した」を配る
+  | WebSocket で「サムネイルと表示用のファイルができた」「失敗した」を配る
   v
 ブラウザ（サムネイルと表示用のファイルは、署名付き GET の URL で S3 から読む。元のファイルは読まない）
 
@@ -101,13 +99,13 @@ Step Functions の実行が失敗 → EventBridge → SNS → Amazon Q Developer
 | `infected` | GuardDuty が脅威を見つけた。元のファイルは消した |
 | `failed` | アップロードできなかった、検査できなかった、またはサムネイルを作れなかった |
 
-`display_status` は、`ready` の添付の表示用のファイルの状態です。画像は、サムネイルと同じ Lambda で作るので、`status` が `ready` になるときに `display_status` も `ready` になります。PDF も、写しができた後に `status` と `display_status` を同時に `ready` にします。動画は、サムネイルができて `status` が `ready` になった後に、圧縮が終わって `display_status` が `ready` になります。圧縮をやり直しても失敗したら `failed` にします。
+`display_status` は、`ready` の添付の表示用のファイルの状態です。画像は、サムネイルと同じ Lambda で作るので、`status` が `ready` になるときに `display_status` も `ready` になります。PDF も、写しができた後に `status` と `display_status` を同時に `ready` にします。動画も、圧縮とサムネイル作りを同じ Lambda で行うので、`status` と `display_status` が同時に `ready` になります。作れなかったら `status` を `failed` にします。
 
 90日を過ぎた添付は、`status` にかかわらず API が `expired` として返す（DB の値は変えない）。
 
 #### 出せる添付
 
-`status` と `display_status` がどちらも `ready` の添付を「出せる添付」と呼ぶ。動画は、サムネイルができても、圧縮が終わるまでは出せる添付にならない。
+`status` と `display_status` がどちらも `ready` の添付を「出せる添付」と呼ぶ。
 
 | 添付の状態 | 送った本人の画面 | ほかの人の画面 |
 |---|---|---|
@@ -179,7 +177,7 @@ S3 のキー：
   - `file_url`：保存するファイル。画像と動画は表示用のファイル、PDF は表示用の置き場所の写しを指す。`Content-Disposition: attachment` を付け、ブラウザで開かずに保存させる。保存するときのファイル名は、画像と動画は元のファイル名の拡張子を表示用のファイルの形式（`.webp`、`.mp4`）に変えたもの、PDF は元のファイル名のまま。
 - 3つとも S3 の署名付き GET の URL で、期限は1時間。
 - 画面は WebSocket の接続を1時間で張り直し、そのときに一覧を取り直すので、URL も新しくなる。
-- 結果が出たら、WebSocket で次を配る。`message` はメッセージの一覧の1件と同じ形。動画は、サムネイルができたときと、圧縮が終わったときの2回配る。
+- 結果が出たら、WebSocket で次を配る。`message` はメッセージの一覧の1件と同じ形。
 
   ```json
   {"type": "message.updated", "message": {…}}
@@ -193,7 +191,7 @@ S3 のキー：
 `POST /api/internal/attachments/results/`
 
 - 本文：`{"message_id": 1, "results": [{"id": "<uuid>", "status": "ready", "display_status": "ready"}, …]}`。`status` と `display_status` は、どちらか片方だけでもよい。
-- 1つのメッセージについて、添付ごとに何回も呼ばれる。動画は、サムネイルの結果（`status`）と、圧縮の結果（`display_status`）を別々に送る。
+- 1つのメッセージについて、添付ごとに何回も呼ばれる。
 - `status` は `processing` から `ready`、`infected`、`failed` にだけ変える。`display_status` は、`status` が `ready` の添付の `none` から `ready` か `failed` にだけ変える。それ以外の変化と、すでに同じ値のものは何もしない（Lambda の再試行と、順番の入れ替わりに備える）。
 - 何かが変わったときだけ、`message.updated` を配る。
 - 呼ぶのは、結果を知らせる Lambda だけ。ヘッダー `X-Internal-Token` の値を、Secrets Manager の値と比べる（タイミングの差の出ない比べ方）。セッションと CSRF は使わない。
@@ -208,17 +206,17 @@ S3 のキー：
 - バージョニングはしない。添付の削除の機能がなく、上書きもしない（キーは毎回新しい UUID）ため。
 - バックアップ（[構成の全体像](architecture.md)の 3.6 で Step 6 に回したもの）：取らない。添付を消す機能がなく、誤って消すのは Terraform の操作だけなので、バケットに `prevent_destroy` を付けて防ぐ。
 - ライフサイクル：接頭辞ごとにルールを分ける。
-  - `attachments/`（一時置き場）：作ってから1日で消す。処理の後に Step Functions が消し損ねたもの、送信の途中で止まってどのメッセージにも付かないもの、署名付き POST の期限の間に上げ直されたもの（下の「上げ直し」）が、これで消える。動画の圧縮のやり直し（6.3）は1日より十分短く終わる。
+  - `attachments/`（一時置き場）：作ってから1日で消す。処理の後に Step Functions が消し損ねたもの、送信の途中で止まってどのメッセージにも付かないもの、署名付き POST の期限の間に上げ直されたもの（下の「上げ直し」）が、これで消える。動画の処理のやり直し（6.3）は1日より十分短く終わる。
   - `thumbnails/` と `display/`：作ってから90日で消す。
 - 上げ直し：署名付き POST は期限の15分の間なら何回でも使えるので、送った本人は、処理が終わって元のファイルが消えた後でも、同じキーにファイルを上げ直せる。上げ直したファイルは、どこからも読まれず、利用者にも渡らないまま、1日のライフサイクルで消える。GuardDuty はこのファイルも検査するので、検査の料金だけがかかる。
 - バケットのポリシー：
   - HTTPS 以外の通信を拒む。
   - `attachments/` の下（GuardDuty が検査する接頭辞）の `s3:GetObject` と `s3:GetObjectVersion` を、タグ `GuardDutyMalwareScanStatus` が `NO_THREATS_FOUND` でなければ拒む（`s3:ExistingObjectTag/GuardDutyMalwareScanStatus` の `StringNotEquals`。タグがないときも拒む）。`HeadObject` の権限も `s3:GetObject` なので、同じく拒まれる。文と操作は、GuardDuty ユーザーガイドの「Using tag-based access control (TBAC) with Malware Protection for S3」の例に合わせる。
-  - 理由：署名付き POST は期限の15分の間なら何回でも使えるので、送った本人は、検査が終わった後でも同じキーの元のファイルを差し替えられる。ポリシーがなければ、検査の後に差し替えた、検査していない内容を、処理の Lambda、ECS のタスク、PDF の写し（6.3）が読みうる。差し替えたファイルは GuardDuty が検査し直してタグを付け直すので、検査の前と、マルウェアと判定された後のファイルは、どの主体が読んでも 403 になる。
+  - 理由：署名付き POST は期限の15分の間なら何回でも使えるので、送った本人は、検査が終わった後でも同じキーの元のファイルを差し替えられる。ポリシーがなければ、検査の後に差し替えた、検査していない内容を、処理の Lambda と PDF の写し（6.3）が読みうる。差し替えたファイルは GuardDuty が検査し直してタグを付け直すので、検査の前と、マルウェアと判定された後のファイルは、どの主体が読んでも 403 になる。
   - 同じ接頭辞で、タグ `GuardDutyMalwareScanStatus` を付ける `s3:PutObject`、`s3:PutObjectTagging`、`s3:PutObjectVersionTagging` を拒む（`s3:RequestObjectTagKeys`）。ほかの主体がこのタグを付けると、検査していないファイルを読めるようになるため。資料の同じ例にある文。
-  - GuardDuty の検査のロールは、タグを付ける前に読み、タグを付けるので、`aws:PrincipalArn` の条件でこの2つの文から外す。処理の Lambda と ECS のタスクは、Step Functions が `NO_THREATS_FOUND` を確かめた後にだけ元のファイルを読むので、外さない。
+  - GuardDuty の検査のロールは、タグを付ける前に読み、タグを付けるので、`aws:PrincipalArn` の条件でこの2つの文から外す。処理の Lambda は、Step Functions が `NO_THREATS_FOUND` を確かめた後にだけ元のファイルを読むので、外さない。
   - サムネイル（`thumbnails/`）と表示用のファイル（`display/`）は検査しないので、これらの文の対象にしない。
-- VPC に S3 のゲートウェイエンドポイントを足し、プライベートサブネットのルートテーブルに付ける。動画の圧縮のタスクが S3 を読み書きする通信を、NAT インスタンスに通さないため。ゲートウェイエンドポイントは料金がかからない。
+- VPC に S3 のゲートウェイエンドポイントを足し、プライベートサブネットのルートテーブルに付ける。プライベートサブネットの API のタスクが S3 を読む通信を、NAT インスタンスに通さないため。ゲートウェイエンドポイントは料金がかからない。
 
 ### 6.2 GuardDuty の S3 のマルウェア検査
 
@@ -242,18 +240,15 @@ Map（添付ごと、同時に4つまで）
   ├ Choice：kind で分ける（Lambda には Retry：一時的なエラーを2回まで。Catch：失敗 → failed）
   │   画像：compress-image（表示用とサムネイル）→ ready、表示用 ready
   │   PDF ：thumbnail-pdf → 元のファイルを display/ に写す（S3 の CopyObject）→ ready、表示用 ready
-  │   動画：thumbnail-video → ready を知らせる
-  │         → compress-video（ECS の RunTask、.sync で終わるまで待つ。1回の上限10分）
-  │           Retry：失敗とタイムアウトを2回まで、1分と2分の間をあけてやり直す
-  │         → 表示用 ready（Catch：やり直しても失敗 → 表示用 failed）
-  ├ 元のファイルを消す（S3 の DeleteObject。infected 以外のすべての道が通る。タグの確かめで failed になったもの、kind の処理の成功と failed、表示用 failed を含む。infected はもう消してある）
+  │   動画：compress-video（表示用とサムネイル。1回の上限 900 秒）→ ready、表示用 ready
+  ├ 元のファイルを消す（S3 の DeleteObject。infected 以外のすべての道が通る。タグの確かめで failed になったもの、kind の処理の成功と failed を含む。infected はもう消してある）
   └ 結果を知らせる Lambda（Retry：API が応えないときに、間をあけて数回）
-Choice：failed、infected、表示用 failed が1つでもある → Fail（実行を失敗にして、Slack に通知させる）
+Choice：failed、infected が1つでもある → Fail（実行を失敗にして、Slack に通知させる）
 ```
 
 - PDF の写しは、`TaggingDirective` を `REPLACE` にして、検査の結果のタグを写さない。`display/` は検査の対象ではなく、タグを持たせる意味がないため。
 - 元のファイルを消すのに失敗しても、添付の結果は変えずに先へ進む（Catch）。残ったファイルは `attachments/` の1日のライフサイクルで消える。
-- 動画の圧縮の時間は、やり直しを含めて最長で約33分（10分を3回と、間の3分）。API が処理中の添付を失敗として扱うまでの時間（6.7 の処理の上限、1時間）より短い。1回の上限は、6.8 で測る時間を見て見直す。
+- 動画の関数は1回が最長 900 秒（Lambda の上限）。一時的なエラーで2回やり直しても、API が処理中の添付を失敗として扱うまでの時間（6.7 の処理の上限、1時間）より短い。
 
 - Express ではなく Standard にするのは、検査の結果と動画の圧縮を待つ時間が5分を超えうることと、実行の履歴をコンソールで図として見せるため。料金は状態の遷移の数で決まり、毎月 4,000 回まで無料（期限なし）、超えると 1,000 回あたり 0.025 USD。1つの添付で 10〜15 回ほどなので、この使い方なら無料の範囲に収まる見込み。
 - 実行を始めるのは Django の API。ECS のタスクロールに、このステートマシンの `states:StartExecution` だけを許す。
@@ -265,30 +260,27 @@ Choice：failed、infected、表示用 failed が1つでもある → Fail（実
 - Lambda の ARN などは、変数を埋めた文字列で書く（例：`arn:aws:lambda:ap-northeast-1:${account_id}:function:rc-compress-image-${env}:$LATEST`）。Terraform のリソースの参照にはしない。
 - 流れを変えるときは、コンソールで直して動かし、定義を JSON に貼り直す。
 
-### 6.4 Lambda と ECS のタスク
+### 6.4 Lambda
 
 | 名前 | 動く場所 | 中身 |
 |---|---|---|
 | `rc-compress-image-<env>` | Lambda | Pillow で表示用（2048px）とサムネイル（400px）を作り、どちらも WebP にする。EXIF の向きを画素に反映してから、メタデータを捨てる |
-| `rc-thumbnail-video-<env>` | Lambda | ffmpeg で1コマを切り出し、Pillow で縮める。動画は署名付き GET の URL から ffmpeg が直接読み、全体を `/tmp` に落とさない |
+| `rc-compress-video-<env>` | Lambda | 元の動画を `/tmp` に落とす。ffmpeg で1コマを切り出して Pillow でサムネイルを作り、同じファイルを H.264 と AAC の MP4 に圧縮し（長い辺 1280px、`-movflags +faststart`、メタデータを捨てる）、両方を S3 に置く |
 | `rc-thumbnail-pdf-<env>` | Lambda | pypdfium2 で1ページ目を画像にし、Pillow で縮める |
 | `rc-notify-result-<env>` | Lambda（VPC の中） | 結果を内部向けの API に送る |
-| `rc-compress-video-<env>` | ECS（Fargate のタスク） | 元の動画を S3 からタスクのディスクに落とし、ffmpeg で H.264 と AAC の MP4 に圧縮し（長い辺 1280px、`-movflags +faststart`、メタデータを捨てる）、S3 に置く |
 
 - すべて Python、x86_64、コンテナイメージにそろえる。既存の ECS のタスク、`mk/aws.mk` のビルド（`linux/amd64`）と同じにし、ビルド、ECR への登録、デプロイを1つの仕組みで済ませるため。
-- サムネイルと画像の Lambda は VPC の外に置く。S3 にしか触らないので、NAT を通さずに済む。
+- サムネイルと表示用のファイルを作る Lambda は VPC の外に置く。S3 にしか触らないので、NAT を通さずに済む。
 - 結果を知らせる Lambda だけ VPC の中（プライベートサブネット）に置き、内部向けの ALB に HTTPS で送る。ALB の SG に、この Lambda の SG からの 443 を足す。トークンは Secrets Manager から NAT インスタンスを通って読む。
 - Lambda のイメージの更新は、デプロイのワークフローが `aws lambda update-function-code` で行う。Terraform は関数を作るだけで、イメージの URI の変化を無視する（`ignore_changes`）。Step Functions は `$LATEST` を呼ぶ。
 
-動画の圧縮のタスク：
+動画の関数：
 
-- Lambda ではなく ECS にするのは、Lambda の上限（15分、`/tmp` は 10 GB まで）の中で、100 MB の動画の圧縮が終わるとは言い切れないため。ECS のタスクには時間の上限がない。
-- タスク定義は、マイグレーションのタスク（`backend/ecspresso/db-migrator/`）と同じく、サービスを持たない形で ecspresso が登録する（`backend/ecspresso/compress-video/<env>/`）。Step Functions はタスク定義のファミリー名（`rc-compress-video-<env>`）で、最新のリビジョンを動かす。
-- 入力（バケット、元のキー、表示用のキー）は、Step Functions がコンテナの環境変数の上書き（`ContainerOverrides`）で渡す。
-- プライベートサブネットで動かす。イメージの取得とログは NAT インスタンスを通り、S3 の読み書きはゲートウェイエンドポイントを通る。SG は外向きの 443 だけを許す。
-- 大きさは 2 vCPU、4 GB から始め、stg で圧縮にかかる時間を測って見直す。動画は圧縮が終わるまで出せる添付にならないので、Fargate のタスクの起動（数十秒）と圧縮の時間が、ほかの人の画面に動画が出るまでの待ちになる。
-- タスクロールに許すのは、このバケットの `attachments/` の読み取りと `display/` への書き込みだけ。Step Functions の実行ロールには、このタスク定義の `ecs:RunTask`、タスクロールと実行ロールの `iam:PassRole`、`.sync` のための EventBridge のマネージドルールの操作を許す。
-- 夜間（3:00〜12:00）に NAT インスタンスを止めている間は、タスクがイメージを取れずに失敗する。API も止まっているので、新しい処理は始まらない（6.6）。
+- 圧縮を Lambda で行う理由は [ADR-0009](../adr/0009-attachment-processing-step-functions.md) にある。1回が15分までなので、長くてビットレートの低い動画（100 MB で1時間の画面の録画など）は圧縮に失敗し、送った本人の画面で ✕ になる。動画の長さの上限は設けない。
+- メモリは 4096 MB（約 2 vCPU）、時間の上限は 900 秒、`/tmp` は 2048 MB から始め、stg で圧縮にかかる時間を測って見直す。`/tmp` には元の動画と圧縮した動画を置く。
+- ffmpeg の時間の上限（`compress.py` の `FFMPEG_TIMEOUT_SECONDS`）は 780 秒にし、ダウンロード、サムネイル、アップロードの分を残す。
+- サムネイルと表示用の動画を両方作れたときだけ S3 に置く。ffmpeg が動画を読めない、または圧縮できないときは `UnreadableFileError` を投げ、Step Functions はやり直さない。S3 の読み書きの失敗は botocore の例外のまま投げる。
+- 実行ロール（`rc-compress-video-<env>`）に許すのは、このバケットの `attachments/` の読み取り、`thumbnails/` と `display/` への書き込み、この関数のロググループへの書き込みだけ。
 
 ライセンス：
 
@@ -300,14 +292,13 @@ Choice：failed、infected、表示用 failed が1つでもある → Fail（実
 ```
 backend/ops/step-functions/
   compress-image/      Lambda
-  thumbnail-video/     Lambda
+  compress-video/      Lambda
   thumbnail-pdf/       Lambda
   notify-result/       Lambda
-  compress-video/      ECS のタスク
 mk/lambda.mk           Lambda のイメージを手元で動かす入口
 ```
 
-- フォルダの名前は、ECR のリポジトリ（`rc-<フォルダ名>-<env>`）、Lambda の関数、タスク定義のファミリーの名前にそのまま使う。`mk/aws.mk` が、Makefile のあるフォルダの名前からリポジトリの名前を作るため。
+- フォルダの名前は、ECR のリポジトリ（`rc-<フォルダ名>-<env>`）と Lambda の関数の名前にそのまま使う。`mk/aws.mk` が、Makefile のあるフォルダの名前からリポジトリの名前を作るため。
 - それぞれのフォルダに、`Dockerfile`、`Makefile`、`pyproject.toml`、`uv.lock`、コード、`tests/` を置く。依存（Pillow、pypdfium2 など）はフォルダごとに持つ。ruff の設定は `backend/pyproject.toml` を `extend` で引き継ぐ。
 - Makefile は次の形にし、フォルダの中で `make build-image ENV=stg` などを動かせるようにする。
 
@@ -318,7 +309,7 @@ mk/lambda.mk           Lambda のイメージを手元で動かす入口
   ```
 
 - `mk/lambda.mk` には、Lambda のイメージを手元で動かす入口を置く。Lambda のベースイメージに入っている Runtime Interface Emulator で、`make run-local` がコンテナを起動し、`make invoke-local EVENT=<JSON のファイル>` が関数を呼ぶ。
-- `compress-video` は Lambda ではないので `mk/lambda.mk` を読まず、Makefile に、手元の動画のファイルを圧縮して結果を確かめる入口を置く。
+- `compress-video` の Makefile には、手元の動画のファイルをイメージの中の ffmpeg で圧縮して結果を確かめる入口（`make compress-local`）と、イメージの中の ffmpeg でテストを動かす入口（`make test-image`）も置く。
 - 処理の中身（画像を縮める、動画を圧縮する）は、S3 を読み書きする部分と分け、手元のファイルでテストできるようにする。
 - CI では、フォルダごとに ruff と pytest を動かし、イメージのビルドを確かめる。
 
@@ -330,15 +321,15 @@ mk/lambda.mk           Lambda のイメージを手元で動かす入口
 ### 6.7 夜間と休日
 
 - 止めている間（3:00〜12:00）は API がないので、メッセージを送れず、新しい処理は始まらない。
-- 3:00 の直前に始まった処理は、結果を知らせる Lambda が API に届かず、再試行の後に失敗する。動画の圧縮のタスクも、NAT インスタンスが止まると失敗する。添付は `processing` のまま（動画は `display_status` が `none` のまま）残る。この場合も Slack に通知が来る。
+- 3:00 の直前に始まった処理は、結果を知らせる Lambda が API に届かず、再試行の後に失敗する。添付は `processing` のまま残る。この場合も Slack に通知が来る。
 - メッセージの一覧の API は、送信から、アップロードの上限（1時間）と処理の上限（1時間）を足した時間を過ぎても `processing` の添付を `failed` として返す。動画で `display_status` が `none` のままのものは、`display_status` を `failed` として返す。処理の上限は、動画の圧縮のやり直しを含む最長の時間（6.3）より長くする。
-- 3:00 の直前に始まった動画の圧縮は、NAT インスタンスが止まるとやり直しもすぐに失敗し、元の動画が消える。その動画は、送り直さないかぎり出せないままになる。夜間に送ることはまれで、送り直せば済むので、この扱いでよいとする。
+- 3:00 の直前に始まった処理は、表示用のファイルとサムネイルができても結果を API に知らせられず、元のファイルも消える。その添付は、送り直さないかぎり出せないままになる。夜間に送ることはまれで、送り直せば済むので、この扱いでよいとする。
 
 ### 6.8 処理にかかる時間
 
 ほかの人の画面にサムネイルが出るまでの時間は、主に GuardDuty の検査を待つ時間と、Lambda のコールドスタート（しばらく使われていなかったときの初めの1回）で決まる。どちらも AWS の資料に目安がないので、stg で画像、動画、PDF ごとに測り、遅ければ検査の結果を待つ間隔（5秒）などを見直す。Lambda のコールドスタートをなくす設定（プロビジョニングされた同時実行）は、常に料金がかかるので使わない。
 
-動画の圧縮は、Fargate のタスクの起動と圧縮の時間がかかる。手元で CPU を2つに絞って `compress-video` のイメージを動かすと、1920x1080、30fps、60秒、約 89 MB の動画（ffmpeg のテスト用の映像）を、約10秒で 1280x720 に圧縮できた。カメラで撮った映像、4K、HEVC は、これより時間がかかる。stg で 100 MB に近い動画で測り、タスクの大きさと圧縮の設定を見直す。
+動画は、圧縮が終わるまでどの画面にも出ないので、圧縮の時間がそのまま待ちになる。ECS のタスクで圧縮していたときの stg の実行 11（58.6 MB）では、`CompressVideo` の 71.7 秒のうち、ダウンロード、圧縮、アップロードは 19.6 秒で、残りは Fargate の準備と後片付けだった（[ADR-0009](../adr/0009-attachment-processing-step-functions.md)）。Lambda で同じ大きさの動画を送り、合計の時間と `CompressVideo` の時間を測って、関数のメモリと圧縮の設定を見直す。カメラで撮った映像、4K、HEVC は、テスト用の映像より圧縮に時間がかかる。
 
 ## 7. 画面
 
@@ -369,9 +360,8 @@ mk/lambda.mk           Lambda のイメージを手元で動かす入口
 | S3 のゲートウェイエンドポイント | 無料 |
 | GuardDuty の S3 のマルウェア検査 | 12か月は無料の範囲（月 1,000 件、1 GB）。その後もこの使い方なら月 1 USD 未満 |
 | Step Functions | 無料の範囲（月 4,000 回の遷移） |
-| Lambda | 無料の範囲 |
-| ECS（動画の圧縮） | 2 vCPU、4 GB のタスクで1時間あたり 0.12 USD 前後。1本の圧縮が数分なら1本 0.01 USD 前後で、月に数十本なら月 1 USD 未満 |
-| ECR（イメージ5つ） | ffmpeg の入ったイメージが大きく、合わせて 1 GB 前後で月 0.1 USD 前後 |
+| Lambda | 無料の範囲（月 40 万 GB 秒）。動画の圧縮は 4096 MB で1本 20 秒なら 80 GB 秒で、月に数十本でも収まる |
+| ECR（イメージ4つ） | ffmpeg の入ったイメージが大きく、合わせて 1 GB 前後で月 0.1 USD 前後 |
 | Secrets Manager | 1つで月 0.4 USD |
 | SNS と Amazon Q Developer | 無料の範囲 |
 

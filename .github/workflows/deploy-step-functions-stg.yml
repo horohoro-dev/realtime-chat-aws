@@ -1,15 +1,11 @@
-# develop への push で、Step Functions から呼ぶ関数とタスク（backend/ops/step-functions/ のフォルダ）のイメージをビルドし、
+# develop への push で、Step Functions から呼ぶ Lambda の関数（backend/ops/step-functions/ のフォルダ）のイメージをビルドし、
 # stg の ECR の rc-<フォルダ名>-stg に、commit の SHA の先頭12文字をタグにして push する。
 # 変わっていないフォルダのイメージも、同じ commit のタグで push する。レイヤーはキャッシュと ECR にあるものを使うので、
 # ビルドと push はすぐに終わる。
-# Lambda の関数のフォルダ（matrix の lambda が true）は、push したイメージに deployed-<タグ> のタグを足してから、
-# 同じ名前の Lambda の関数（rc-<フォルダ名>-stg）を update-function-code で更新する。
+# push したイメージに deployed-<タグ> のタグを足してから、同じ名前の Lambda の関数（rc-<フォルダ名>-stg）を
+# update-function-code で更新する。
 # ECR のライフサイクルポリシーは、deployed- のタグのイメージを数を決めて残すので、関数が使っているイメージが消えない。
 # 関数は Terraform（infra/stg の module.lambda）が作る。関数とこのロールの Lambda の権限がない間は、更新の手順で失敗する
-#
-# ECS のタスクのフォルダ（matrix の ecspresso-config がある）は、push したイメージに deployed-<タグ> のタグを足してから、
-# そのタグのイメージで、ecspresso register がサービスを持たないタスク定義を登録する。Step Functions は最新のリビジョンを動かす。
-# ecspresso の定義が読む Parameter Store の値とロールは Terraform（infra/stg）が作るので、apply の前は登録の手順で失敗する
 #
 # レイヤーのキャッシュは、GitHub Actions のキャッシュに、フォルダごとの scope で置く（ci.yml の step-functions と同じ scope）。
 # Dockerfile の ffmpeg の層は、コードの層より前にあるので、ffmpeg の版を変えないかぎりキャッシュから使う
@@ -24,8 +20,6 @@ on:
     branches: [develop]
     paths:
       - "backend/ops/step-functions/**"
-      - "backend/ecspresso/compress-video/stg/**"
-      - ".github/actions/setup-ecspresso/**"
       - ".github/workflows/deploy-step-functions-stg.yml"
   workflow_dispatch:
 
@@ -52,18 +46,7 @@ jobs:
       fail-fast: false
       matrix:
         # infra/stg/variables.tf の ecr.step_functions と合わせる
-        include:
-          - function: compress-image
-            lambda: true
-          - function: thumbnail-video
-            lambda: true
-          - function: thumbnail-pdf
-            lambda: true
-          - function: notify-result
-            lambda: true
-          - function: compress-video
-            lambda: false
-            ecspresso-config: backend/ecspresso/compress-video/stg/ecspresso.yml
+        function: [compress-image, thumbnail-pdf, notify-result, compress-video]
     env:
       ECR_REPOSITORY: rc-${{ matrix.function }}-stg
     steps:
@@ -117,7 +100,6 @@ jobs:
 
       # put-image は、ECR にある同じマニフェストに、タグを1つ足す
       - name: イメージに deployed- のタグを付ける
-        if: matrix.lambda || matrix.ecspresso-config
         run: |
           tag="deployed-$IMAGE_TAG"
           if aws ecr describe-images --repository-name "$ECR_REPOSITORY" \
@@ -132,7 +114,6 @@ jobs:
             --image-manifest-media-type "$(jq -r .imageManifestMediaType <<< "$image")" > /dev/null
 
       - name: 関数のイメージを更新する
-        if: matrix.lambda
         env:
           FUNCTION_NAME: rc-${{ matrix.function }}-stg
         run: |
@@ -141,14 +122,3 @@ jobs:
           aws lambda wait function-updated-v2 --function-name "$FUNCTION_NAME"
           echo "$FUNCTION_NAME を deployed-$IMAGE_TAG のイメージに更新しました"
 
-      - if: matrix.ecspresso-config
-        uses: ./.github/actions/setup-ecspresso
-
-      # タスク定義のイメージは deployed-<IMAGE_TAG> のタグで指す
-      - name: タスク定義を登録する
-        if: matrix.ecspresso-config
-        env:
-          ECSPRESSO_CONFIG: ${{ matrix.ecspresso-config }}
-        run: |
-          ecspresso register --config "$ECSPRESSO_CONFIG"
-          echo "deployed-$IMAGE_TAG のイメージでタスク定義を登録しました"

@@ -33,8 +33,3 @@ output "elasticache_id" {
 output "notify_result_id" {
   value = try(aws_security_group.notify_result[0].id, null)
 }
-
-# compress_video_enabled が false のときは null
-output "compress_video_id" {
-  value = try(aws_security_group.compress_video[0].id, null)
-}

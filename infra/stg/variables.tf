@@ -27,9 +27,9 @@ locals {
     keep_image_count = 5
     # デプロイが成功したイメージ（deployed- のタグ）を残す数
     keep_deployed_image_count = 5
-    # Step Functions から呼ぶ関数とタスクの、backend/ops/step-functions/ のフォルダの名前。
+    # Step Functions から呼ぶ Lambda の関数の、backend/ops/step-functions/ のフォルダの名前。
     # リポジトリは rc-<フォルダの名前>-stg。.github/workflows/deploy-step-functions-stg.yml の matrix と合わせる
-    step_functions = ["compress-image", "thumbnail-video", "thumbnail-pdf", "notify-result", local.compress_video]
+    step_functions = ["compress-image", "thumbnail-pdf", "notify-result", "compress-video"]
   }
 
   ecs = {
@@ -37,10 +37,8 @@ locals {
     service_name_api        = "rc-api-${local.env}"
     task_family_api         = "rc-api-${local.env}"
     task_family_db_migrator = "rc-db-migrator-${local.env}"
-    # 動画を圧縮するタスクのコンテナの名前。backend/ecspresso/compress-video/stg/ecs-task-def.json の name と同じ
-    container_name_compress_video = "app"
-    container_insights            = "disabled"
-    log_retention_in_days         = 30
+    container_insights      = "disabled"
+    log_retention_in_days   = 30
   }
   # mk/aws.mk の IMAGE_TAG_PARAMETER と同じ名前
   image_tag_parameter_name_backend = "/realtime-chat/${local.env}/backend/image-tag"
@@ -87,14 +85,10 @@ locals {
     lambda_log_retention_in_days = 30
   }
 
-  # 動画を圧縮する ECS のタスクの、backend/ops/step-functions/ のフォルダの名前。
-  # タスク定義のファミリーは rc-<フォルダの名前>-<env>（backend/ecspresso/compress-video/ の定義と合わせる）
-  compress_video = "compress-video"
-
   # Step Functions から呼ぶ Lambda の関数の名前。ロググループの名前に使うので、modules/aws/lambda が作る関数の名前（rc-<フォルダの名前>-<env>）と合わせる。
   # 結果を知らせる関数（notify-result）を除く3つが、サムネイルと表示用のファイルを作る
   step_functions_lambda_function_names = {
-    for name in local.ecr.step_functions : name => "rc-${name}-${local.env}" if name != local.compress_video
+    for name in local.ecr.step_functions : name => "rc-${name}-${local.env}"
   }
 
   # WebSocket の配信に使う ElastiCache Serverless の使用量の上限。
