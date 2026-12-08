@@ -182,8 +182,14 @@ export function ChatMessages({ roomId }: { roomId: number }) {
       scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight < FOLLOW_THRESHOLD_PX;
   }
 
+  // メッセージの中の sr-only は absolute なので、relative でこの要素を包含ブロックにして、
+  // スクロールの中に収める。収めないと、ページ全体が縦にはみ出してスクロールする
   return (
-    <div ref={scrollerRef} onScroll={handleScroll} className="min-h-0 flex-1 overflow-y-auto">
+    <div
+      ref={scrollerRef}
+      onScroll={handleScroll}
+      className="relative min-h-0 flex-1 overflow-y-auto"
+    >
       {messages.isPending ? (
         <div className="mx-auto max-w-3xl px-6 py-6">
           <Skeleton label="メッセージを読み込んでいます…" rows={4} />

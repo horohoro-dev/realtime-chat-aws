@@ -131,6 +131,37 @@ it("2人の利用者が同じルームでメッセージを送り合える", asy
   }
 });
 
+it("メッセージが画面に収まらないとき、ページ全体はスクロールしない", async ({ browser }) => {
+  const suffix = `${Date.now()}`;
+  const roomName = `E2E のスクロール ${suffix}`;
+  const context = await browser.newContext({ viewport: { width: 1280, height: 700 } });
+  try {
+    const page = await openLoggedInPage(context, e2eUsers.bob);
+    await page.goto("/rooms/new");
+    await fillIn(page.getByRole("textbox", { name: "ルーム名" }), roomName);
+    await page.getByRole("button", { name: "ルームを作成" }).click();
+    await expect(page.getByRole("heading", { name: roomName })).toBeVisible();
+
+    // 送った順に表示されるのを待ってから次を送る
+    await Array.from({ length: 20 }, (_, index) => `スクロール ${index} ${suffix}`).reduce(
+      async (previous, body) => {
+        await previous;
+        await sendMessage(page, body);
+        await expect(page.getByText(body)).toBeVisible();
+      },
+      Promise.resolve(),
+    );
+
+    const pageHeights = await page.evaluate(() => ({
+      scroll: document.documentElement.scrollHeight,
+      viewport: window.innerHeight,
+    }));
+    expect(pageHeights.scroll).toBe(pageHeights.viewport);
+  } finally {
+    await context.close();
+  }
+});
+
 it("ログアウトすると、画面のトップに戻り、ログインが必要になる", async ({ browser }) => {
   const context = await browser.newContext();
   try {
