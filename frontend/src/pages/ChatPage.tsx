@@ -141,8 +141,9 @@ function MessageForm({ roomId, roomName }: { roomId: number; roomName: string })
 
   function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    // 本文も添付もないときは、誤りを出さずに何もしない
-    if (draft.body === "" && files.length === 0) {
+    // 本文も添付もないときは、誤りを出さずに何もしない。
+    // バックエンドは本文の前後の空白を取り除くので、空白だけの本文も空として扱う
+    if (draft.body.trim() === "" && files.length === 0) {
       return;
     }
     // 送信の途中は送信のボタンが submit でなくなるが、Enter での送信は止まらない
