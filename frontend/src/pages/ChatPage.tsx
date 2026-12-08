@@ -141,6 +141,10 @@ function MessageForm({ roomId, roomName }: { roomId: number; roomName: string })
 
   function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    // 本文も添付もないときは、誤りを出さずに何もしない
+    if (draft.body === "" && files.length === 0) {
+      return;
+    }
     // 送信の途中は送信のボタンが submit でなくなるが、Enter での送信は止まらない
     if (!submitLock.acquire()) {
       return;
@@ -198,7 +202,7 @@ function MessageForm({ roomId, roomName }: { roomId: number; roomName: string })
         <SelectedFiles files={files} onRemove={handleRemoveFile} />
         <Form onSubmit={handleSubmit} validationErrors={validationErrors}>
           {/* 本文の文字数の上限はバックエンドだけが検査し、超えたら 400 の body の誤りで返る。
-              添付があれば本文は空でよい */}
+              本文も添付もないときの送信は handleSubmit が止める */}
           <MessageField
             name="body"
             label="メッセージ"
@@ -206,7 +210,6 @@ function MessageForm({ roomId, roomName }: { roomId: number; roomName: string })
             hint="Enter で送信、Shift + Enter で改行"
             value={draft.body}
             onChange={handleChange}
-            isRequired={files.length === 0}
             action={
               <span className="flex items-center gap-1">
                 {attachmentsEnabled ? (
