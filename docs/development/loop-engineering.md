@@ -62,11 +62,12 @@ Codex の指摘を直したあとのコミットは、Codex がレビューし�
 | `loop:in-progress` | issue | ループが作業中、または PR が develop へのマージ待ち。PR が develop にマージされたら、ループが外す |
 | `loop:needs-human` | issue | ループでは進められない。理由は issue のコメントにある |
 | `loop:awaiting-merge` | PR | レビュー対応が済み、人のマージを待つ |
+| `awaiting-main` | issue | 作業が済み、develop にマージ済み。main へのマージ待ち。PR が develop にマージされたら、ループが付ける |
 
 ## 5. 最初の準備
 
 1. chatgpt.com の Codex の設定で GitHub のリポジトリをつなぎ、Review code の Automatic review をオンにします。Codex を使うには ChatGPT の有料のプラン（Plus 以上）が要ります。Review trigger で、develop に向けた PR でもレビューが動くようにします。
-2. `gh auth login` で GitHub にログインし、リポジトリ直下で `make labels` を実行して、4つのラベルを作ります。中身は `gh label create --force` で、何度実行しても同じ状態になります。
+2. `gh auth login` で GitHub にログインし、リポジトリ直下で `make labels` を実行して、5つのラベルを作ります。中身は `gh label create --force` で、何度実行しても同じ状態になります。
 
 3. main のブランチ保護（[contributing.md の1章](contributing.md)）を設定します。必須チェックの `ci-result` は CI のワークフロー（`.github/workflows/ci.yml`）が報告するものなので、ワークフローを入れる前は、PR を必須にし、直接の push と強制 push を禁止するところまでにします。`ci-result` を必須チェックに足すのは、ci.yml を main にマージし、`ci-result` が一度報告されてからです。
 
@@ -75,7 +76,7 @@ Codex の指摘を直したあとのコミットは、Codex がレビューし�
 - **issue を作る**：Claude Code で `/tasks-to-issues docs/design/architecture.md` のように頼みます。登録の前に一覧を見せるので、確かめてから了承します。
 - **ループを回す**：Claude Code で `/issue-loop` を動かします。着手できる issue がなくなると止まります。
 - **寝ている間に回す**：クラウドのセッション（claude.ai/code）で `/issue-loop` を動かします。ローカルでは、許可していないコマンドで確認が出て止まることがあります（使用量の上限が戻るまで待つ `sleep` など）。
-- **マージのあと**：人がマージ待ちの PR を develop にマージしたら、もう一度 `/issue-loop` を動かします。ループは最初に、マージされた PR の issue から `loop:in-progress` と `loop:ready` を外します。issue は、develop を main にマージしたときに閉じます。
+- **マージのあと**：人がマージ待ちの PR を develop にマージしたら、もう一度 `/issue-loop` を動かします。ループは最初に、マージされた PR の issue から `loop:in-progress` と `loop:ready` を外し、main へのマージ待ちを表す `awaiting-main` を付けます。PR の本文に、マージの後に人がすること（apply の後の確認など）が書いてあれば、`awaiting-main` は付けず、ループの報告に挙げます。人が確かめ終えたら、人が付けます。issue は、develop を main にマージしたときに閉じます。
 
 ## 7. マージを人に残すための守り
 
