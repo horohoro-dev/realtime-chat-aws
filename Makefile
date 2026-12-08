@@ -73,6 +73,7 @@ labels: ## issue ループのラベルを GitHub に作る。人が gh にログ
 	gh label create loop:in-progress --force --color fbca04 --description "ループが作業中、または PR がマージ待ちの issue"
 	gh label create loop:needs-human --force --color d93f0b --description "ループでは進められず、人の判断が要る"
 	gh label create loop:awaiting-merge --force --color 1d76db --description "レビュー対応が済み、人のマージを待つ PR"
+	gh label create awaiting-main --force --color 0E8A16 --description "作業は済み、develop にマージ済み。main へのマージ待ち"
 
 .PHONY: setup check fix lint test lint-infra e2e api db-up aws-up aws-down labels \
 	setup-backend setup-frontend fix-backend fix-frontend \
