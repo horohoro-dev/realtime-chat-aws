@@ -54,6 +54,14 @@
         {
           "name": "CHANNEL_LAYER_URL",
           "value": "{{ ssm `/realtime-chat/prd/ecspresso/channel-layer-url` }}"
+        },
+        {
+          "name": "ATTACHMENTS_BUCKET",
+          "value": "{{ ssm `/realtime-chat/prd/ecspresso/attachments-bucket` }}"
+        },
+        {
+          "name": "ATTACHMENTS_STATE_MACHINE_ARN",
+          "value": "{{ ssm `/realtime-chat/prd/ecspresso/attachments-state-machine-arn` }}"
         }
       ],
       "essential": true,
@@ -86,6 +94,10 @@
         {
           "name": "COGNITO_CLIENT_SECRET",
           "valueFrom": "{{ ssm `/realtime-chat/prd/ecspresso/cognito-client-secret-arn` }}"
+        },
+        {
+          "name": "INTERNAL_API_TOKEN",
+          "valueFrom": "{{ ssm `/realtime-chat/prd/ecspresso/internal-token-secret-arn` }}"
         }
       ],
       "stopTimeout": 120

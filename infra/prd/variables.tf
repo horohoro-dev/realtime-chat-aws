@@ -29,11 +29,11 @@ locals {
     # デプロイが成功したイメージ（deployed- のタグ）を残す数
     keep_deployed_image_count = 5
     # 添付の処理の Lambda の関数の、backend/ops/step-functions/ のフォルダの名前。
-    # リポジトリは rc-<フォルダの名前>-prd。.github/workflows/deploy-step-functions-prd.yml の matrix と合わせる
+    # リポジトリは rc-<フォルダの名前>-prd。.github/workflows/deploy-step-functions-prd.yml の FUNCTIONS と合わせる
     step_functions = ["compress-image", "thumbnail-pdf", "notify-result", "compress-video", "scan-result"]
   }
 
-  # 添付の処理の Lambda の関数の名前。modules/aws/lambda が作る関数の名前（rc-<フォルダの名前>-<env>）と合わせる
+  # 添付の処理の Lambda の関数の名前。ロググループの名前に使うので、modules/aws/lambda が作る関数の名前（rc-<フォルダの名前>-<env>）と合わせる
   step_functions_lambda_function_names = {
     for name in local.ecr.step_functions : name => "rc-${name}-${local.env}"
   }
@@ -64,6 +64,27 @@ locals {
     deletion_protection                   = true
     # API が IAM 認証で接続する DB の利用者。マイグレーションのタスク（grant_app_db_user）が作る
     app_username = "rc_app"
+  }
+
+  attachments = {
+    # キーの接頭辞ごとの、作ってから消すまでの日数。
+    # attachments/ は元のファイルの一時置き場で、処理の後に Step Functions が消す。消し損ねたもの、
+    # どのメッセージにも付かなかったもの、署名付き POST の期限の間に上げ直されたものを1日で消す。
+    # thumbnails/ と display/ の90日は、API の保存期間（backend/apps/rooms/attachments.py の RETENTION_PERIOD）と同じ
+    expiration_days = {
+      "attachments/" = 1
+      "thumbnails/"  = 90
+      "display/"     = 90
+    }
+    # GuardDuty がマルウェアを検査するキーの接頭辞。元のファイルを置く場所
+    scan_prefixes = ["attachments/"]
+    # 結果を知らせる Lambda が呼ぶ、API の内部向けの入口。ALB の証明書と ALLOWED_HOSTS に合うホスト名で呼ぶ
+    results_api_url = "https://${local.alb_host}/api/internal/attachments/results/"
+    # GuardDuty の検査の結果を知らせる Lambda が呼ぶ、API の内部向けの入口
+    scan_results_api_url = "https://${local.alb_host}/api/internal/attachments/scan-results/"
+    # CloudFront で止める、VPC の中からだけ呼ぶ入口
+    internal_path_prefixes       = ["/api/internal/"]
+    lambda_log_retention_in_days = 90
   }
 
   # WebSocket の配信に使う ElastiCache Serverless の使用量の上限。
