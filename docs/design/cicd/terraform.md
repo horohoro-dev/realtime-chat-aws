@@ -13,7 +13,7 @@ plan と apply は、どちらの環境も HCP Terraform の VCS 連携で動か
 
 | 項目 | HCP Terraform が使えない間 |
 |---|---|
-| state | 環境ごとのアカウントの S3 のバケット（`horohoro-dev-rc-tfstate-<環境>`）。`infra/bootstrap` が作る |
+| state | 環境ごとのアカウントの S3 のバケット（`horohoro-dev-rc-tfstate-<環境>`）。人がコンソールで作り、`infra/<環境>` の `module.tfstate_bucket` に取り込む |
 | ロック | S3 のロックファイル（`use_lockfile = true`） |
 | plan | 手元から。PR を作る人が動かし、PR に `Plan:` の行と変わるリソースのアドレスを書く |
 | apply | 手元から。stg は develop へ、prd は main へのマージの後に、そのブランチで動かす |

@@ -9,7 +9,7 @@ HCP Terraform が使えない間（[ADR-0010](../adr/0010-terraform-local-s3-bac
 | stg | `infra/stg` | `horohoro-dev-rc-tfstate-stg` | `stg/terraform.tfstate` |
 | prd | `infra/prd` | `horohoro-dev-rc-tfstate-prd` | `prd/terraform.tfstate` |
 
-最初の1回だけ、2章でバケットを作り、3章で今あるリソースを新しい state に取り込みます。その後の変更は4章の手順で行います。
+最初の1回だけ、2章でバケットをコンソールで作り、3章で今あるリソースを新しい state に取り込みます。その後の変更は4章の手順で行います。
 
 ## 1. 準備
 
@@ -49,37 +49,24 @@ aws sts get-caller-identity
 
 ## 2. state のバケットを作る（最初の1回）
 
-`infra/bootstrap` が、state を置くバケットを作ります。環境は Terraform のワークスペースの名前（`stg` か `prd`）で決めます。
+state を置くバケットは、S3 のコンソールで作ります。Terraform は state を置く場所がないと動かないので、バケットだけは Terraform より先に作ります。作ったバケットは、3章でほかのリソースと一緒に `infra/<環境>` の `module.tfstate_bucket`（`infra/modules/aws/tfstate_bucket`）に取り込み、その後は Terraform で管理します。
 
-```bash
-cd infra/bootstrap
-```
+その環境のアカウントにサインインし、「バケットを作成」で次のとおりに作ります。
 
-```bash
-terraform init -lockfile=readonly
-```
+| 項目 | 値 |
+|---|---|
+| リージョン | アジアパシフィック（東京）`ap-northeast-1` |
+| バケットタイプ | 汎用 |
+| バケット名 | `horohoro-dev-rc-tfstate-stg`（prd は `horohoro-dev-rc-tfstate-prd`）。`backend.tf` の `bucket` と同じにする |
+| オブジェクト所有者 | ACL 無効（既定のまま） |
+| パブリックアクセスをすべてブロック | オン（既定のまま） |
+| バケットのバージョニング | **有効にする** |
+| 暗号化 | SSE-S3（既定のまま） |
 
-```bash
-terraform workspace new stg
-```
+ほかの設定（TLS 以外の接続を拒むバケットポリシー、古い版を 90 日で消すライフサイクル）は、コンソールでは付けません。3章の apply で Terraform が付けます。
 
-2回目からは `terraform workspace select stg` にします。
-
-```bash
-AWS_PROFILE=rc-stg terraform plan
-```
-
-作るのは、バケットと、その設定（パブリックアクセスのブロック、所有者の設定、バージョニング、暗号化、ライフサイクル、バケットポリシー）の7つです。確かめてから apply します。
-
-```bash
-AWS_PROFILE=rc-stg terraform apply
-```
-
-prd も同じように、ワークスペース `prd` と、prd のプロファイルで作ります。
-
-- ワークスペースと認証情報のアカウントが合わないと、plan が止まります。バケットは、その環境の VPC（`realtime-chat-<環境>`）があるアカウントにだけ作れます。
-- このルートの state は手元（`infra/bootstrap/terraform.tfstate.d/<環境>/`）に置き、コミットしません。なくしても、バケットはそのまま残ります。作り直すときは、`terraform import` でバケットを取り込み直します。
-- バケットには `prevent_destroy` を付けています。Terraform からは消せません。
+- バケット名は S3 の全体で一意です。ほかのアカウントに同じ名前があって作れないときは、`backend.tf` と `aws.tf` の名前を変える PR を先に出します。
+- バケットには `prevent_destroy` を付けています。取り込んだ後は、Terraform からは消せません。
 
 ## 3. 今あるリソースを取り込む（最初の1回）
 
@@ -135,6 +122,7 @@ rm empty.tfplan empty-plan.json
 |---|---|
 | `aws_acm_certificate_validation`（2つ） | import できない。作っても、検証が終わるのを待つだけで AWS は変わらない |
 | `aws_main_route_table_association`（1つ） | import できない。作っても、今のメインのルートテーブルを同じものに付け直すだけ |
+| `module.tfstate_bucket.aws_s3_bucket_policy.main`、`module.tfstate_bucket.aws_s3_bucket_lifecycle_configuration.main` | 2章でコンソールでは付けていない。apply で付く |
 | stg だけ：PR #271 で足したリソース（`module.sns`、`module.eventbridge`、`module.iam_role.aws_iam_role.chatbot[0]`、`module.chatbot[0]`） | HCP Terraform が止まった後にマージしたので、まだ AWS にない。apply で作られる |
 
 ほかに「AWS に見つからない」「調べられない」が出たら、apply に進みません。コンソールでそのリソースを探し、スクリプトの調べ方か、コードと実物のずれを直します。
