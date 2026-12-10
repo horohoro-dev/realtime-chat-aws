@@ -2,28 +2,6 @@ variable "env" {
   type = string
 }
 
-# HCP Terraform のロールを引き受けられる組織、プロジェクト、ワークスペースの名前。
-# HCP 側で名前を変えると、ロールを引き受けられなくなる
-variable "hcp_organization" {
-  type = string
-}
-
-variable "hcp_project" {
-  type = string
-}
-
-variable "hcp_workspace" {
-  type = string
-}
-
-# plan のロールが値を読める Secrets Manager のシークレット。
-# Terraform が secret_string で値を書くシークレットは、plan の refresh で GetSecretValue を呼ぶ。
-# ReadOnlyAccess にはこの権限がないので、ここで足す
-variable "hcp_plan_readable_secret_arns" {
-  type    = list(string)
-  default = []
-}
-
 # null のときは、GitHub Actions の OIDC プロバイダーとデプロイ用のロールを作らない
 variable "github_deploy" {
   type = object({
@@ -38,6 +16,10 @@ variable "github_deploy" {
     environment = optional(string)
     # イメージを push できる ECR のリポジトリ
     ecr_repository_arn = string
+    # イメージを push できる、Step Functions から呼ぶ関数の ECR のリポジトリ
+    step_functions_ecr_repository_arns = optional(list(string), [])
+    # イメージを更新できる、Step Functions から呼ぶ Lambda の関数の名前
+    step_functions_lambda_function_names = optional(list(string), [])
     # デプロイで使うイメージのタグを書き込む Parameter Store の名前（/ から始まる）
     image_tag_parameter_name = string
     # デプロイの後に DB への接続を確かめ終えたイメージのタグを書き込む Parameter Store の名前（/ から始まる）
@@ -88,6 +70,10 @@ variable "github_image_source" {
     ecr_repository_arn = string
     # DB への接続を確かめ終えたイメージのタグを置いた Parameter Store の名前（/ から始まる）
     verified_image_tag_parameter_name = string
+    # イメージを取得できる、Step Functions から呼ぶ関数の ECR のリポジトリ
+    step_functions_ecr_repository_arns = optional(list(string), [])
+    # 動かしているイメージを読める、Step Functions から呼ぶ Lambda の関数の名前
+    step_functions_lambda_function_names = optional(list(string), [])
   })
   default = null
 }
@@ -127,6 +113,65 @@ variable "ecs" {
       resource_id = string
       username    = string
     }))
+    # null のときは、API のタスクロールに添付ファイルの権限を付けない
+    api_attachments = optional(object({
+      # 添付ファイルを置く S3 のバケット
+      bucket_arn = string
+      # API が実行を始める Step Functions のステートマシン。ステートマシンがまだなくても ARN を渡せる
+      state_machine_arn = string
+    }))
   })
   default = null
+}
+
+# null のときは、GuardDuty の S3 のマルウェア検査が使うロールを作らない
+variable "malware_protection" {
+  type = object({
+    # 検査するバケット
+    bucket_arn = string
+    # 検査するオブジェクトのキーの接頭辞（例：attachments/）。保護の計画の object_prefixes と同じ値を渡す
+    object_prefixes = list(string)
+  })
+  default = null
+}
+
+# null のときは、Step Functions から呼ぶ添付の処理の Lambda の実行ロールを作らない
+variable "attachments_lambda" {
+  type = object({
+    # 添付ファイルを置く S3 のバケット
+    bucket_arn = string
+    # サムネイルと表示用のファイルを作る関数がログを書くロググループ
+    processing_log_group_arns = list(string)
+    # 処理の結果と検査の結果を知らせる関数が読む、API の内部向けの入口のトークンの Secrets Manager のシークレット
+    internal_token_secret_arn = string
+  })
+  default = null
+}
+
+# null のときは、添付の処理のステートマシンの実行ロールを作らない
+variable "attachments_state_machine" {
+  type = object({
+    # 添付ファイルを置く S3 のバケット。ステートマシンは attachments/ を読んで消し、PDF の写しを display/ に置く
+    bucket_arn = string
+    # ステートマシンが呼ぶ Lambda の関数（版を付けない ARN）
+    lambda_function_arns = list(string)
+  })
+  default = null
+}
+
+# null のときは、添付の動画を圧縮し、サムネイルを作る Lambda の実行ロールを作らない
+variable "compress_video" {
+  type = object({
+    # 添付ファイルを置く S3 のバケット。関数は attachments/ を読み、thumbnails/ と display/ に書く
+    bucket_arn = string
+    # 関数がログを書くロググループ
+    log_group_arn = string
+  })
+  default = null
+}
+
+# false のときは、Amazon Q Developer in chat applications が Slack に通知を送るときのロールを作らない
+variable "chatbot_enabled" {
+  type    = bool
+  default = false
 }

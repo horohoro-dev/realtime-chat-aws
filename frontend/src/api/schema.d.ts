@@ -122,19 +122,94 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/rooms/{room_id}/messages/{message_id}/attachments/complete/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * @description 送った本人が、S3 へのアップロードの成否を知らせる。
+         *
+         *     uploading の添付だけを processing か failed にするので、何回呼ばれても同じ結果になる。
+         */
+        post: operations["rooms_messages_attachments_complete_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        Attachment: {
+            /** Format: uuid */
+            readonly id: string;
+            readonly kind: components["schemas"]["KindEnum"];
+            readonly filename: string;
+            readonly size: number;
+            readonly status: components["schemas"]["StatusEnum"];
+            readonly display_status: components["schemas"]["DisplayStatusEnum"];
+            readonly thumbnail_url: string | null;
+            /** @description 画像と動画の表示用のファイル。PDF には付けない。 */
+            readonly display_url: string | null;
+            /** @description 表示用のファイル（PDF は表示用の置き場所の写し）を、ブラウザで開かずに保存させる URL。 */
+            readonly file_url: string | null;
+        };
+        /** @description S3 へのアップロードの成否。添付の id を並べる。 */
+        AttachmentCompleteRequest: {
+            uploaded?: string[];
+            failed?: string[];
+        };
+        /**
+         * @description * `image/jpeg` - image/jpeg
+         *     * `image/png` - image/png
+         *     * `image/gif` - image/gif
+         *     * `image/webp` - image/webp
+         *     * `video/mp4` - video/mp4
+         *     * `video/quicktime` - video/quicktime
+         *     * `application/pdf` - application/pdf
+         * @enum {string}
+         */
+        ContentTypeEnum: "image/jpeg" | "image/png" | "image/gif" | "image/webp" | "video/mp4" | "video/quicktime" | "application/pdf";
+        /** @description 送った本人に返すメッセージ。添付ごとに、S3 へのアップロードの署名付き POST を付ける。 */
+        CreatedMessage: {
+            readonly id: number;
+            readonly sender: components["schemas"]["User"];
+            body: string;
+            readonly attachments: components["schemas"]["UploadingAttachment"][];
+            /** Format: date-time */
+            readonly created_at: string;
+        };
         Detail: {
             readonly detail: string;
         };
+        /**
+         * @description * `none` - なし
+         *     * `ready` - 完了
+         *     * `failed` - 失敗
+         * @enum {string}
+         */
+        DisplayStatusEnum: "none" | "ready" | "failed";
+        /**
+         * @description * `image` - 画像
+         *     * `video` - 動画
+         *     * `pdf` - PDF
+         * @enum {string}
+         */
+        KindEnum: "image" | "video" | "pdf";
         Logout: {
             readonly next_url: string;
         };
         Me: {
             readonly id: number;
             readonly username: string | null;
+            readonly attachments_enabled: boolean;
         };
         Member: {
             readonly user: components["schemas"]["User"];
@@ -148,11 +223,19 @@ export interface components {
             readonly id: number;
             readonly sender: components["schemas"]["User"];
             body: string;
+            readonly attachments: components["schemas"]["Attachment"][];
             /** Format: date-time */
             readonly created_at: string;
         };
         MessageRequest: {
             body: string;
+            attachments?: components["schemas"]["NewAttachmentRequest"][];
+        };
+        NewAttachmentRequest: {
+            filename: string;
+            content_type: components["schemas"]["ContentTypeEnum"];
+            /** @description バイト数 */
+            size: number;
         };
         Room: {
             readonly id: number;
@@ -163,6 +246,38 @@ export interface components {
         };
         RoomRequest: {
             name: string;
+        };
+        /**
+         * @description * `uploading` - アップロード中
+         *     * `processing` - 処理中
+         *     * `ready` - 完了
+         *     * `infected` - 危険
+         *     * `failed` - 失敗
+         *     * `expired` - 保存期間を過ぎた
+         * @enum {string}
+         */
+        StatusEnum: "uploading" | "processing" | "ready" | "infected" | "failed" | "expired";
+        UploadingAttachment: {
+            /** Format: uuid */
+            readonly id: string;
+            readonly kind: components["schemas"]["KindEnum"];
+            readonly filename: string;
+            readonly size: number;
+            readonly status: components["schemas"]["StatusEnum"];
+            readonly display_status: components["schemas"]["DisplayStatusEnum"];
+            readonly thumbnail_url: string | null;
+            /** @description 画像と動画の表示用のファイル。PDF には付けない。 */
+            readonly display_url: string | null;
+            /** @description 表示用のファイル（PDF は表示用の置き場所の写し）を、ブラウザで開かずに保存させる URL。 */
+            readonly file_url: string | null;
+            /** @description S3 への署名付き POST。fields をフォームの項目にし、最後に file を足して url に送る */
+            readonly upload: {
+                /** Format: uri */
+                url: string;
+                fields: {
+                    [key: string]: string;
+                };
+            };
         };
         User: {
             readonly id: number;
@@ -421,7 +536,58 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
+                    "application/json": components["schemas"]["CreatedMessage"];
+                };
+            };
+        };
+    };
+    rooms_messages_attachments_complete_create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                message_id: number;
+                room_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["AttachmentCompleteRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
                     "application/json": components["schemas"]["Message"];
+                };
+            };
+            /** @description 本文が不正か、この環境では添付ファイルを使えない */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 送った本人でない */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Detail"];
+                };
+            };
+            /** @description ルームのメンバーでないか、メッセージがない */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Detail"];
                 };
             };
         };

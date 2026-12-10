@@ -59,6 +59,10 @@ def load_deployed(monkeypatch: pytest.MonkeyPatch) -> Callable[..., ModuleType]:
             "DB_PORT",
             "CSRF_TRUSTED_ORIGINS",
             "CHANNEL_LAYER_URL",
+            "ATTACHMENTS_BUCKET",
+            "ATTACHMENTS_STATE_MACHINE_ARN",
+            "AWS_REGION",
+            "INTERNAL_API_TOKEN",
         ]:
             monkeypatch.delenv(name, raising=False)
         for name, value in env.items():
@@ -147,6 +151,40 @@ def test_channel_layers_are_empty_without_channel_layer_url(load_deployed, value
     settings = load_deployed(**REQUIRED_ENV, **env)
 
     assert settings.CHANNEL_LAYERS == {}
+
+
+def test_reads_attachments_settings_from_env(load_deployed):
+    arn = "arn:aws:states:ap-northeast-1:123456789012:stateMachine:rc-attachments-stg"
+    settings = load_deployed(
+        **REQUIRED_ENV,
+        ATTACHMENTS_BUCKET=" rc-attachments-stg ",
+        ATTACHMENTS_STATE_MACHINE_ARN=arn,
+        AWS_REGION="ap-northeast-1",
+    )
+
+    assert settings.ATTACHMENTS_BUCKET == "rc-attachments-stg"
+    assert arn == settings.ATTACHMENTS_STATE_MACHINE_ARN
+    assert settings.AWS_REGION == "ap-northeast-1"
+
+
+def test_attachments_settings_are_empty_without_env(load_deployed):
+    settings = load_deployed(**REQUIRED_ENV)
+
+    assert settings.ATTACHMENTS_BUCKET == ""
+    assert settings.ATTACHMENTS_STATE_MACHINE_ARN == ""
+    assert settings.AWS_REGION is None
+
+
+def test_reads_internal_api_token_from_env(load_deployed):
+    settings = load_deployed(**REQUIRED_ENV, INTERNAL_API_TOKEN=" test-internal-token ")
+
+    assert settings.INTERNAL_API_TOKEN == "test-internal-token"
+
+
+def test_internal_api_token_is_empty_without_env(load_deployed):
+    settings = load_deployed(**REQUIRED_ENV)
+
+    assert settings.INTERNAL_API_TOKEN == ""
 
 
 def test_channel_layer_url_without_tls_fails(load_deployed):

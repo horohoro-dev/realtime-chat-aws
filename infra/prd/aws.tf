@@ -4,13 +4,8 @@ module "vpc" {
 }
 
 module "iam_role" {
-  source           = "../modules/aws/iam_role"
-  env              = local.env
-  hcp_organization = local.hcp_organization
-  hcp_project      = local.hcp_project
-  hcp_workspace    = local.hcp_workspace
-  # aws_cognito_user_pool_client が作る値を secret_string で書くので、plan の refresh で読む
-  hcp_plan_readable_secret_arns = [module.secrets_manager.arn_cognito_client_secret]
+  source = "../modules/aws/iam_role"
+  env    = local.env
   ecs = {
     ecr_repository_arns          = [module.ecr.arn_backend]
     api_task_secret_arns         = [module.secrets_manager.arn_django_secret_key, module.secrets_manager.arn_cognito_client_secret]
@@ -38,6 +33,9 @@ module "iam_role" {
     frontend_bucket_arn                     = module.s3.arn_frontend
     cloudfront_distribution_arn             = module.cloudfront.distribution_arn
     frontend_parameter_prefix               = module.parameter_store.frontend_prefix
+    # 関数を作る前から、stg のイメージを写せるようにする
+    step_functions_ecr_repository_arns   = values(module.ecr.arns_step_functions)
+    step_functions_lambda_function_names = values(local.step_functions_lambda_function_names)
   }
   scheduler = {
     ecs_service_arns  = ["${replace(module.ecs.cluster_arn, ":cluster/", ":service/")}/${local.ecs.service_name_api}"]
@@ -204,6 +202,7 @@ module "ecr" {
   env                       = local.env
   keep_image_count          = local.ecr.keep_image_count
   keep_deployed_image_count = local.ecr.keep_deployed_image_count
+  step_functions            = local.ecr.step_functions
 }
 
 module "alb" {

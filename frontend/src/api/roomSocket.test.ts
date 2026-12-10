@@ -13,6 +13,7 @@ const message = {
   sender: { id: 1, username: "alice" },
   body: "おはようございます",
   created_at: "2026-11-03T09:00:00Z",
+  attachments: [],
 };
 
 function pingsSent() {
@@ -31,8 +32,16 @@ describe("roomSocketUrl", () => {
 });
 
 describe("parseRoomEvent", () => {
-  it("message の種類からメッセージを取り出し、pong と読めないものは無視する", () => {
-    expect(parseRoomEvent(JSON.stringify({ type: "message", message }))).toEqual(message);
+  it("message と message.updated の種類からメッセージを取り出し、pong と読めないものは無視する", () => {
+    expect(parseRoomEvent(JSON.stringify({ type: "message", message }))).toEqual({
+      type: "message",
+      message,
+    });
+    expect(parseRoomEvent(JSON.stringify({ type: "message.updated", message }))).toEqual({
+      type: "message.updated",
+      message,
+    });
+    expect(parseRoomEvent(JSON.stringify({ type: "other", message }))).toBeUndefined();
     expect(parseRoomEvent(JSON.stringify({ type: "pong" }))).toBeUndefined();
     expect(parseRoomEvent(JSON.stringify({ type: "message", message: { id: 1 } }))).toBeUndefined();
     expect(parseRoomEvent("{")).toBeUndefined();
@@ -59,9 +68,10 @@ describe("openRoomSocket", () => {
   function open(roomId = 3) {
     const onOpen = vi.fn();
     const onMessage = vi.fn();
+    const onMessageUpdated = vi.fn();
     const onClose = vi.fn();
-    const close = openRoomSocket(roomId, { onOpen, onMessage, onClose });
-    return { onOpen, onMessage, onClose, close };
+    const close = openRoomSocket(roomId, { onOpen, onMessage, onMessageUpdated, onClose });
+    return { onOpen, onMessage, onMessageUpdated, onClose, close };
   }
 
   it("ルームの URL につなぎ、つながったら onOpen を呼ぶ", () => {
@@ -82,6 +92,16 @@ describe("openRoomSocket", () => {
     receiveOnSocket(latestSocket(), { type: "message", message });
 
     expect(onMessage).toHaveBeenCalledExactlyOnceWith(message);
+  });
+
+  it("message.updated で届いたメッセージは onMessageUpdated に渡す", () => {
+    const { onMessage, onMessageUpdated } = open();
+    openSocket(latestSocket());
+
+    receiveOnSocket(latestSocket(), { type: "message.updated", message });
+
+    expect(onMessageUpdated).toHaveBeenCalledExactlyOnceWith(message);
+    expect(onMessage).not.toHaveBeenCalled();
   });
 
   it("つながっている間、30秒ごとに ping を送る", () => {

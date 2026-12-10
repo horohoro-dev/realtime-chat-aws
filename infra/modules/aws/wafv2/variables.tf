@@ -14,3 +14,9 @@ variable "log_retention_in_days" {
   type        = number
   description = "WAF のログ（CloudWatch Logs）を残す日数"
 }
+
+variable "blocked_path_prefixes" {
+  type        = list(string)
+  description = "CloudFront で止めるパスの接頭辞（例：/api/internal/）。VPC の中からだけ呼ぶ入口に使う"
+  default     = []
+}

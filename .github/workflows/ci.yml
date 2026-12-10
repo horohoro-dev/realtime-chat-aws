@@ -20,6 +20,7 @@ jobs:
     outputs:
       backend: ${{ steps.filter.outputs.backend }}
       frontend: ${{ steps.filter.outputs.frontend }}
+      step-functions: ${{ steps.filter.outputs.step-functions }}
     steps:
       - uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
         id: filter
@@ -34,6 +35,11 @@ jobs:
             frontend:
               - 'frontend/**'
               - 'api/openapi.yaml'
+              - '.github/workflows/ci.yml'
+            step-functions:
+              - 'backend/ops/step-functions/**'
+              - 'backend/pyproject.toml'
+              - 'mk/**'
               - '.github/workflows/ci.yml'
 
   backend-lint:
@@ -212,6 +218,86 @@ jobs:
           fi
           echo "GET /admin/login/ が 404 を返しました"
 
+  # 添付の処理の Lambda の関数（backend/ops/step-functions/ のフォルダ）ごとに、lint、テスト、イメージのビルドを確かめる。
+  # イメージはどこにも push しない。レイヤーのキャッシュは deploy-step-functions-stg と同じ scope を読み書きする
+  step-functions:
+    needs: changes
+    if: needs.changes.outputs.step-functions == 'true'
+    name: step-functions (${{ matrix.function }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        function: [compress-image, thumbnail-pdf, notify-result, compress-video, scan-result]
+    env:
+      IMAGE: rc-${{ matrix.function }}:ci
+    defaults:
+      run:
+        working-directory: backend/ops/step-functions/${{ matrix.function }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+        with:
+          working-directory: backend/ops/step-functions/${{ matrix.function }}
+          enable-cache: true
+      - run: uv sync --frozen
+      - run: uv run ruff check .
+      - run: uv run ruff format --check .
+      - if: matrix.function != 'compress-video'
+        run: uv run pytest --junitxml=test-results/pytest-junit.xml
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      # 動画のテストは、OpenH264 のエンコーダーを持つ ffmpeg が要る。ubuntu の ffmpeg は OpenH264 を持たないので、
+      # イメージの ffmpeg でテストする（Dockerfile の test の段）
+      - name: テストのイメージをビルドする
+        if: matrix.function == 'compress-video'
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: backend/ops/step-functions/${{ matrix.function }}
+          target: test
+          platforms: linux/amd64
+          load: true
+          push: false
+          provenance: false
+          tags: rc-compress-video:test
+          cache-from: type=gha,scope=step-functions-${{ matrix.function }}
+      - name: イメージの中でテストを動かす
+        if: matrix.function == 'compress-video'
+        run: |
+          mkdir -p test-results
+          docker run --rm --user "$(id -u):$(id -g)" -v "$PWD/test-results:/app/test-results" \
+            rc-compress-video:test pytest -p no:cacheprovider --junitxml=test-results/pytest-junit.xml
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: step-functions-${{ matrix.function }}-test-results
+          path: backend/ops/step-functions/${{ matrix.function }}/test-results/
+          if-no-files-found: ignore
+          retention-days: 14
+      - name: イメージをビルドする
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: backend/ops/step-functions/${{ matrix.function }}
+          platforms: linux/amd64
+          load: true
+          push: false
+          provenance: false
+          tags: ${{ env.IMAGE }}
+          cache-from: type=gha,scope=step-functions-${{ matrix.function }}
+          cache-to: type=gha,scope=step-functions-${{ matrix.function }},mode=max
+      - name: イメージの中で関数のコードと依存を読み込めることを確かめる
+        run: docker run --rm --entrypoint python "$IMAGE" -c "import handler"
+      - name: イメージの ffmpeg が LGPL のビルドで、OpenH264 と PNG のエンコーダーを持つことを確かめる
+        if: matrix.function == 'compress-video'
+        run: |
+          ffmpeg=(docker run --rm --entrypoint /opt/ffmpeg/bin/ffmpeg "$IMAGE" -hide_banner)
+          # LGPL-2.1 のビルドの -L は、ライセンスの名前を行の途中で折り返す
+          "${ffmpeg[@]}" -L | tr '\n' ' ' | grep 'GNU Lesser General Public License'
+          "${ffmpeg[@]}" -encoders | grep -E '^ V\S* +libopenh264 '
+          "${ffmpeg[@]}" -encoders | grep -E '^ V\S* +png '
+
   frontend:
     needs: changes
     if: needs.changes.outputs.frontend == 'true'
@@ -381,6 +467,7 @@ jobs:
       - backend-test
       - backend-schema
       - backend-image
+      - step-functions
       - frontend
       - e2e
       - security-scan

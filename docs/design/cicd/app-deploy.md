@@ -64,7 +64,7 @@ ecspresso の定義は、デプロイするイメージを作るアプリのフ�
 | `backend/ecspresso/api/prd/` | `ecspresso deploy` | API のサービス `rc-api-prd`。stg との違いは、FARGATE（Spot を使わない）、タスク数 2、ホスト名（`horohoro-dev-rc.com`）、Parameter Store のパス（`/realtime-chat/prd/`）。Fargate のサービスは、タスクを AZ に散らして置くので、2つのタスクは 1a と 1c のプライベートサブネットに分かれる |
 | `backend/ecspresso/db-migrator/prd/` | `ecspresso run` | タスク定義 `rc-db-migrator-prd`。stg と同じ形で、値を `/realtime-chat/prd/` から読む |
 
-どちらも同じイメージを使います。Django の `SECRET_KEY` は、Terraform が作った Secrets Manager のシークレットから入れます。
+API とマイグレーションのタスクは、同じイメージを使います。Django の `SECRET_KEY` は、Terraform が作った Secrets Manager のシークレットから入れます。
 
 API のタスクには、Cognito のログインの設定も入れます（マイグレーションのタスクには入れません）。
 
@@ -109,9 +109,10 @@ deploy-stg と deploy-prd に共通の手順は、composite action とスクリ�
 | `.github/actions/backend-deploy` | 手順2〜6 |
 | `.github/actions/frontend-plan` | 画面を配置するかを決める（同じフォルダの `plan.sh`、「7. フロントエンドのデプロイ」の手順1） |
 | `.github/actions/frontend-publish` | 画面を S3 に置き、CloudFront のキャッシュを消す（「7. フロントエンドのデプロイ」の手順3〜10） |
+| `.github/actions/setup-ecspresso` | 版とチェックサムを固定した ecspresso を入れる |
 | `.github/scripts/get-optional-parameter.sh` | Parameter Store の値を読む。パラメーターがないときは空にする |
 
-環境ごとの値（クラスター、サービス、Parameter Store の名前、ecspresso の設定のファイル）は、ワークフローが action の inputs で渡します。ecspresso の版とチェックサムは `backend-deploy` にあります。
+環境ごとの値（クラスター、サービス、Parameter Store の名前、ecspresso の設定のファイル）は、ワークフローが action の inputs で渡します。ecspresso の版とチェックサムは `setup-ecspresso` にあります。
 
 `backend`（下の1〜6）と、画面の `frontend`、`frontend-build`、`frontend-publish`（「7. フロントエンドのデプロイ」）のジョブが、毎回この順に動きます。画面のジョブは `backend` が成功したときだけ動くので、新しい画面が、まだ配置されていない API を呼ぶことはありません。`backend` が失敗したときは、画面も前の版のままです。どちらのジョブも、前に配置し終えた commit と今の commit の差分を見て、変わっていなければ配置を省きます。
 
@@ -175,7 +176,7 @@ push で動いたときは、サービスが今動かしているイメージの
 
 ## 4. デプロイ用のロール
 
-ワークフローは GitHub Actions の OIDC で、ロール `github-deploy-<env>` を引き受けます。Terraform の apply 用のロール（`hcp-terraform-apply-<env>`）とは分け、アプリのデプロイに要る権限だけを付けます。
+ワークフローは GitHub Actions の OIDC で、ロール `github-deploy-<env>` を引き受けます。Terraform の権限は付けず、アプリのデプロイに要る権限だけを付けます。
 
 | 項目 | 内容 |
 |---|---|
@@ -339,8 +340,9 @@ stg と prd は別の AWS アカウントです。prd のジョブは、stg の�
 | 項目 | `github-image-source-stg` |
 |---|---|
 | 引き受けられるジョブ | `repo:horohoro-dev@<オーナーの ID>/realtime-chat-aws@<リポジトリの ID>:environment:prd`（完全一致）。Environment `prd` を付けたジョブだけ |
-| ECR | ログインと、`rc-backend-stg` のイメージの読み取り（リポジトリの URL、イメージのダイジェスト、イメージの取得）。書き込みはできない |
+| ECR | ログインと、`rc-backend-stg` と添付の処理の関数の `rc-<フォルダ名>-stg` のイメージの読み取り（リポジトリの URL、イメージのダイジェスト、イメージの取得）。書き込みはできない |
 | Parameter Store | `/realtime-chat/stg/backend/verified-image-tag` の読み取り |
+| Lambda | 添付の処理の関数 `rc-<フォルダ名>-stg` の `lambda:GetFunction`（動かしているイメージを読む） |
 
 ### prd のデプロイ用のロール
 
@@ -349,7 +351,8 @@ stg と prd は別の AWS アカウントです。prd のジョブは、stg の�
 | 項目 | `github-deploy-prd` |
 |---|---|
 | 引き受けられるジョブ | `repo:horohoro-dev@<オーナーの ID>/realtime-chat-aws@<リポジトリの ID>:environment:prd`（完全一致）。ジョブに Environment を付けると、`sub` の最後はブランチではなく Environment の名前になる。main だけから動かすことは、Environment の保護のルールで決める |
-| ECR | ログインと、`rc-backend-prd` への push（イメージを写す）、`deployed-` のタグの追加 |
+| ECR | ログインと、`rc-backend-prd` と添付の処理の関数の `rc-<フォルダ名>-prd` への push（イメージを写す）、`deployed-` のタグの追加 |
+| Lambda | 添付の処理の関数 `rc-<フォルダ名>-prd` の `lambda:UpdateFunctionCode` と `lambda:GetFunction` |
 
 ECR の push の権限があるので、このロールは prd の ECR に、stg を通らないイメージも push できます。このロールを引き受けられるのは、承認された `deploy` のジョブだけです。
 
@@ -361,3 +364,21 @@ ECR の push の権限があるので、このロールは prd の ECR に、stg
 4. output の2つのロールの ARN を、Environment `prd` の Secrets に入れる
 5. Actions の画面で deploy-prd を main で動かし（Run workflow）、承認する
 6. ターゲットグループのターゲットが2つ healthy で、1a と 1c に分かれていることを確かめる
+
+### 添付の処理の Lambda の関数
+
+`.github/workflows/deploy-step-functions-prd.yml` は、main への push で `backend/ops/step-functions/` かこのワークフローが変わったときに動き、stg の添付の処理の関数（`rc-<フォルダ名>-stg`）が動かしているイメージを、同じダイジェストのまま prd の ECR（`rc-<フォルダ名>-prd`）に写して、prd の関数（`rc-<フォルダ名>-prd`）を更新します。prd でイメージを作り直しません。ジョブは deploy-prd と同じ Environment `prd` を付けた1つで、承認は run ごとに1回です。ロールも deploy-prd と同じものを使います。
+
+stg の関数のイメージのタグは、deploy-step-functions-stg が付ける `deployed-<commit の SHA の先頭12文字>` です。関数ごとに、次をすべて満たせば写します。
+
+- stg の関数のイメージのタグが `deployed-` で始まる
+- タグの commit が、main の今の commit に含まれる
+- タグの commit から main の今の commit までに、関数のフォルダ（`backend/ops/step-functions/<フォルダ名>`）が変わっていない
+
+満たさない関数は写さず、ほかの関数を写した後に、理由を出して失敗で終えます。写す元は、stg の関数の `ResolvedImageUri`（ダイジェスト）で指します。写し方は「イメージの写し方」と同じで、prd の ECR には同じタグ `deployed-<SHA>` で置きます。
+
+prd の関数は Terraform（infra/prd の `module.lambda`）が作り、作るときは ECR にあるいちばん新しいイメージを使います。そのため、最初は次の順で置きます。関数がまだないときは、このワークフローはイメージを写すだけにします。
+
+1. ECR のリポジトリと、2つのロールの権限を prd と stg に apply する
+2. deploy-step-functions-prd を main で動かし、prd の ECR にイメージを写す
+3. Lambda の関数、ステートマシンなどを prd に apply する

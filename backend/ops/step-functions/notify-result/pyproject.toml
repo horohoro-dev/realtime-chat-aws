@@ -1,0 +1,27 @@
+[project]
+name = "rc-notify-result"
+version = "0.1.0"
+description = "添付の処理の結果を、API の内部向けの入口に送る Lambda"
+requires-python = ">=3.13"
+dependencies = [
+    "boto3>=1.44.19",
+    "urllib3>=2.8.0",
+]
+
+[dependency-groups]
+dev = [
+    "pytest>=9.2.0",
+    "ruff>=0.17.6",
+]
+
+[tool.ruff]
+extend = "../../../pyproject.toml"
+
+# backend/pyproject.toml の per-file-ignores のパスは backend/ からの相対で、このフォルダの tests/ に当たらない。
+# backend/tests/ と同じルールを外す
+[tool.ruff.lint.extend-per-file-ignores]
+"tests/**" = ["S101", "S105", "S106", "PLR2004", "ARG001"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]

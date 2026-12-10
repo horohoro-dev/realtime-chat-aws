@@ -44,7 +44,8 @@ def test_list_returns_latest_50_messages_oldest_first(client, alice, bob):
     assert [m["id"] for m in body] == [m.id for m in messages[1:]]
     assert body[0]["body"] == "m1"
     assert body[-1]["body"] == "m50"
-    assert set(body[0]) == {"id", "sender", "body", "created_at"}
+    assert set(body[0]) == {"id", "sender", "body", "attachments", "created_at"}
+    assert body[0]["attachments"] == []
     assert body[0]["sender"] == {"id": alice.id, "username": "alice"}
 
 
@@ -72,8 +73,9 @@ def test_create_returns_201_and_sets_sender_to_logged_in_user(client, alice, bob
 
     assert response.status_code == 201
     body = response.json()
-    assert set(body) == {"id", "sender", "body", "created_at"}
+    assert set(body) == {"id", "sender", "body", "attachments", "created_at"}
     assert body["body"] == "hello"
+    assert body["attachments"] == []
     assert body["sender"] == {"id": alice.id, "username": "alice"}
     message = Message.objects.get(id=body["id"])
     assert message.room_id == room.id

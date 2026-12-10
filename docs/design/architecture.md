@@ -1,7 +1,7 @@
 # 構成の全体像
 
 作成日：2026-11-25
-更新日：2026-12-06
+更新日：2026-12-10
 
 この文書は、AWS 構成の全体像と、主な論点に対する方針をまとめたものです。決めた方針は [ADR](../adr/README.md) に理由を残します。「方針（未決定）」と書いた項目は、まだ ADR がない現時点の案です。料金に関する記述は確かめていない見込みで、作る段階で AWS の料金ページで確かめます。
 
@@ -9,8 +9,8 @@
 
 - アプリは ECS on Fargate で動かし、プライベートサブネットに置きます。外への通信は NAT インスタンスが中継します。
 - チャットのリアルタイム通信は WebSocket で行います。ALB が WebSocket をそのまま ECS に通し、複数のタスクの間のメッセージの配信は ElastiCache（Valkey）の Pub/Sub で行います（[ADR-0001](../adr/0001-realtime-websocket-elasticache.md)）。
-- 添付ファイルは、ブラウザから S3 に直接アップロードします。アップロードを合図に Step Functions が動き、ファイルの種類ごとに Lambda でサムネイルを作ります。
-- API Gateway は使いません。Lambda は Step Functions の中の処理にだけ使います。
+- 添付ファイルは、ブラウザから S3 に直接アップロードします。アップロードの完了と GuardDuty の検査の結果がそろったら、API が添付ごとに Step Functions の実行を始め、ファイルの種類ごとに Lambda で表示用のファイルとサムネイルを作ります（[ADR-0009](../adr/0009-attachment-processing-step-functions.md)）。
+- API Gateway は使いません。Lambda は、Step Functions の中の処理と、GuardDuty の検査の結果を API に知らせることにだけ使います。
 
 ## 2. 構成図（目標の形）
 
@@ -30,19 +30,24 @@ Route 53 → CloudFront ＋ WAF
                       v            v              v
               RDS PostgreSQL   ElastiCache    S3（添付ファイル）
               （メッセージの保存）（Pub/Sub）      |
-                                                  | アップロード完了のイベント
+                                                  | アップロードしたファイル
                                                   v
                                    GuardDuty のマルウェア検査（S3）
                                                   |
+                                                  | 検査の結果のイベント
                                                   v
-                                   EventBridge → Step Functions
+                                   EventBridge → 検査の結果の Lambda → API が記録
                                                   |
-                                    ファイルの種類で分岐（Choice）
+                                   アップロードの完了と検査の結果がそろったら、
+                                   API が添付ごとに Step Functions の実行を始める
+                                                  |
+                                    検査の結果と種類で分岐（Choice）
                                     /             |            \
                               画像の Lambda   動画の Lambda   PDF の Lambda
-                              （縮小）        （1コマ切り出し） （1ページ目の画像化）
+                              （表示用と       （圧縮と        （サムネイル。元の
+                               サムネイル）     サムネイル）     PDF を写す）
                                     \             |            /
-                                     結果を API に通知 → WebSocket で画面に反映
+                           元のファイルを消す → 結果を API に通知 → WebSocket で画面に反映
 
 失敗したとき：Step Functions の失敗 → EventBridge → SNS → Slack
 監視：CloudWatch のアラーム → SNS → Slack
@@ -88,9 +93,9 @@ Route 53 → CloudFront ＋ WAF
 
 ### 3.3 添付ファイルの処理
 
-方針（未決定）：Step Functions を使います。理由は次のとおりです。
+方針（決定）：Step Functions の標準のワークフローを使い、添付ごとに1回実行します（[ADR-0009](../adr/0009-attachment-processing-step-functions.md)）。実行を始めるのは API で、アップロードの完了と GuardDuty の検査の結果がそろった時点で始めます。1つのメッセージの複数の添付は、添付ごとの実行が並んで動きます。詳しい流れは [Step 6 の添付ファイルの設計](step6-attachments.md)の 2 と 6.3 にあります。理由は次のとおりです。
 
-- ファイルの種類による分岐（Choice）、複数ファイルの並列処理（Map）、失敗時の再試行（Retry）、失敗の通知（Catch）を、コードではなく定義として書けます。
+- 検査の結果とファイルの種類による分岐（Choice）、失敗時の再試行（Retry）、失敗の扱い（Catch）を、コードではなく定義として書けます。
 - 処理の流れが AWS のコンソールで図として見えます。どこで失敗したかを説明しやすくなります。
 - ECS のタスクを処理に使わないので、チャットの応答と重い処理（動画）が互いに影響しません。
 
@@ -101,9 +106,10 @@ Route 53 → CloudFront ＋ WAF
 
 ### 3.4 Lambda と API Gateway
 
-方針（未決定）：
+方針（決定）：
 
-- Lambda は、Step Functions の中のサムネイル作りに使います。動画の処理は ffmpeg が要るため、コンテナイメージの Lambda にします。動画の大きさには上限（例：100MB）を付けます。
+- Lambda は、Step Functions の中のサムネイル作りと、表示用の画像と動画の作成、結果を API に知らせる処理に使います。どれもコンテナイメージの Lambda にします。動画の圧縮は ffmpeg が要り、1回の上限は Lambda の上限の15分です。添付できる動画の大きさは 100 MB までにします。
+- GuardDuty の検査の結果のイベント（EventBridge）を受けて API に知らせる処理にも、Lambda を使います（[ADR-0009](../adr/0009-attachment-processing-step-functions.md)）。
 - API Gateway は使いません。API は ALB と ECS で受けます。入口を2つにすると、認証と WAF の設定が2か所に分かれるためです。
 
 ### 3.5 ネットワーク
@@ -124,10 +130,14 @@ Route 53 → CloudFront ＋ WAF
 - 料金：AWS Backup で取った RDS のスナップショットは、RDS のバックアップの保存として請求されます。東京リージョンでは、DB のストレージ（prd は 20 GB）と同じ量までは自動バックアップと合わせて無料で、超えた分が 1 GB 月あたり 0.095 USD です（AWS の料金の一覧で 2026-12-06 に確かめた）。スナップショットは2つ目から増分なので、今のデータの量では無料の範囲に収まる見込みです。AWS Backup の料金の一覧には、RDS を普通のボールトに置く料金と、RDS の復元の料金の項目はありません。ボールトのロックは無料です。
 - 復元の手順と試した結果は、[RDS の復元の Runbook](../operations/rds-restore.md) にあります。
 
+方針（決定）：添付ファイルの S3 のバケット（`rc-attachments-<env>`）は、バックアップを取らず、バージョニングもしません（[Step 6 の設計](step6-attachments.md)の 6.1）。
+
+- オブジェクトは作ってから90日で消える一時的なデータで、添付を消す機能も、上書きもありません（キーは毎回新しい UUID）。
+- 誤って消しうるのは Terraform の操作だけなので、バケットに `prevent_destroy` を付けて防ぎます。
+
 方針（未決定）：
 
 - ECS のタスクと NAT インスタンスは、prd では2つの AZ に置きます。
-- S3 のバックアップは、添付ファイルを作るとき（Step 6）に決めます。
 
 ### 3.7 認証
 
@@ -246,7 +256,7 @@ Route 53 → CloudFront ＋ WAF
 - ワークフローを変えた PR で、pinact でアクションが SHA で固定され、版のコメントがその SHA と合っているかを確かめる
 - コンテナイメージと Lambda のビルド、ECR への登録、stg への自動デプロイ、prd への承認付きのデプロイ
 
-方針（決定）：Terraform の plan と apply は、GitHub Actions ではなく HCP Terraform の VCS 連携で動かします。develop 向けの PR で stg の plan、develop へのマージで stg の plan、承認、apply を動かします。main 向けの PR で prd の plan、main へのマージで prd の plan、承認、apply を動かします。ワークスペースの設定と認証は [Terraform の CI/CD](cicd/terraform.md) に、この形を選んだ理由は [ADR-0003](../adr/0003-terraform-hcp-terraform.md) にあります。
+方針（決定）：Terraform の state は環境ごとのアカウントの S3 に置き、plan と apply は手元から動かします。GitHub Actions では Terraform を動かしません。PR を作る人が手元で plan を確かめ、stg は develop へ、prd は main へのマージの後に apply します。仕組みは [Terraform の CI/CD](cicd/terraform.md) に、この形を選んだ理由は [ADR-0010](../adr/0010-terraform-local-s3-backend.md) にあります。
 
 方針（決定）：アプリは、develop への push で stg に自動でデプロイし、main への push で prd に承認付きでデプロイします。prd のデプロイは、GitHub の Environment `prd` の承認の後に動き、stg で DB への接続を確かめたイメージを、同じダイジェストのまま prd の ECR に写して使います。main からイメージを作り直しません。詳しくは [アプリのデプロイ](cicd/app-deploy.md) の「8. prd へのデプロイ」にあります。
 

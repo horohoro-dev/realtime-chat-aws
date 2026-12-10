@@ -17,6 +17,36 @@ updates:
       backend-minor-and-patch:
         update-types: [minor, patch]
 
+  # Step Functions から呼ぶ関数は、フォルダごとに pyproject.toml と uv.lock を持つ
+  - package-ecosystem: uv
+    directories:
+      - /backend/ops/step-functions/*
+    schedule:
+      interval: weekly
+      day: monday
+      time: "09:00"
+      timezone: Asia/Tokyo
+    cooldown:
+      default-days: 14
+    groups:
+      step-functions-minor-and-patch:
+        update-types: [minor, patch]
+
+  # Step Functions から呼ぶ関数の Dockerfile の FROM のタグとダイジェストを更新する
+  - package-ecosystem: docker
+    directories:
+      - /backend/ops/step-functions/*
+    schedule:
+      interval: weekly
+      day: monday
+      time: "09:00"
+      timezone: Asia/Tokyo
+    cooldown:
+      default-days: 14
+    groups:
+      step-functions-docker-minor-and-patch:
+        update-types: [minor, patch]
+
   # pnpm の pnpm-lock.yaml も npm として扱われる
   - package-ecosystem: npm
     directory: /frontend

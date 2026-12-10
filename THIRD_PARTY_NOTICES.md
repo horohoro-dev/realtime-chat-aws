@@ -18,3 +18,7 @@
   - `reference/ios.md` と `reference/android.md` は、impeccable の上流が platform-design-skills をもとに書き直したものです。ライセンスの全文は `reference/platform-design-skills.LICENSE` にあります。
 - [kayac/ecspresso](https://github.com/kayac/ecspresso)（MIT、KAYAC Inc.）は CI とデプロイでコマンドとして使い、ファイルはこのリポジトリに含めていません。
 - [suzuki-shunsuke/pinact](https://github.com/suzuki-shunsuke/pinact)（MIT、Shunsuke Suzuki）は CI でコマンドとして使い、ファイルはこのリポジトリに含めていません。
+- [FFmpeg](https://ffmpeg.org/)（LGPL-2.1-or-later、the FFmpeg developers）は、動画の圧縮とサムネイルの Lambda（`backend/ops/step-functions/compress-video/`）でコマンドとして使い、ファイルはこのリポジトリに含めていません。コンテナイメージのビルドのときに公式のソースの tar を取ってきて（版とチェックサムは `Dockerfile` に固定）、GPL と nonfree の機能を付けずにビルドします。OpenSSL を使わず、`--enable-version3` を付けないので、LGPL-2.1-or-later のビルドになります。H.264 のエンコーダーは、GPL の libx264 ではなく、下の OpenH264 を組み込みます。
+- [OpenH264](https://github.com/cisco/openh264)（BSD-2-Clause、Cisco Systems, Inc.）は、動画の圧縮とサムネイルの Lambda（`backend/ops/step-functions/compress-video/`）の ffmpeg に、H.264 のエンコーダーとして静的にリンクします。ファイルはこのリポジトリに含めていません。コンテナイメージのビルドのときに GitHub のリポジトリのタグを取ってきて（版とコミットの SHA は `Dockerfile` に固定）、ソースからビルドします。
+  - ソースからビルドした OpenH264 は、Cisco が配るバイナリと違い、Cisco が費用を負担する H.264 の特許のライセンスの対象になりません。特許のライセンスが要るかどうかは、使い方と配り方によるので、利用者が判断します。
+- [pypdfium2](https://github.com/pypdfium2-team/pypdfium2)（Apache-2.0 か BSD-3-Clause。中の PDFium は BSD-3-Clause と Apache-2.0）は、PDF のサムネイルの Lambda（`backend/ops/step-functions/thumbnail-pdf/`）の Python の依存として、イメージのビルドのときに PyPI から入れます。ファイルはこのリポジトリに含めていません。

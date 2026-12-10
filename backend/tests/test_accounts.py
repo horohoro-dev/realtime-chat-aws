@@ -12,7 +12,7 @@ def test_me_returns_logged_in_user(client, django_user_model):
     response = client.get("/api/me/")
 
     assert response.status_code == 200
-    assert response.json() == {"id": user.id, "username": "alice"}
+    assert response.json() == {"id": user.id, "username": "alice", "attachments_enabled": False}
 
 
 @pytest.mark.django_db

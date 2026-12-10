@@ -14,24 +14,35 @@ export function DialogTrigger(props: AriaDialogTriggerProps) {
   return <AriaDialogTrigger {...props} />;
 }
 
+const sizes = {
+  md: "sm:max-w-md",
+  lg: "sm:max-w-3xl",
+} as const;
+
 type DialogProps = {
   title: string;
   description?: string;
+  size?: keyof typeof sizes;
   children: ReactNode;
 };
 
 // 外側を押すか Esc で閉じる。閉じるとフォーカスは開いたボタンに戻る
-export function Dialog({ title, description, children }: DialogProps) {
+export function Dialog({ title, description, size = "md", children }: DialogProps) {
   return (
     <ModalOverlay
       isDismissable
       className="bg-kachi/45 entering:animate-overlay-in fixed inset-0 z-50 flex items-end justify-center motion-reduce:animate-none sm:items-start sm:p-6 sm:pt-[12vh]"
     >
-      <Modal className="entering:animate-dialog-in w-full motion-reduce:animate-none sm:max-w-md">
+      <Modal
+        className={`entering:animate-dialog-in w-full motion-reduce:animate-none ${sizes[size]}`}
+      >
         <AriaDialog className="border-rule bg-paper relative max-h-[85dvh] overflow-y-auto rounded-t-xl border px-5 pt-5 pb-6 shadow-[0_24px_48px_-12px_oklch(0.23_0.045_266/0.35)] outline-none sm:rounded-xl sm:px-6">
           <div className="mb-5 flex items-start justify-between gap-4">
             <div className="space-y-1">
-              <Heading slot="title" className="text-kachi text-lg font-bold">
+              <Heading
+                slot="title"
+                className="text-kachi text-lg font-bold [overflow-wrap:anywhere]"
+              >
                 {title}
               </Heading>
               {description === undefined ? null : (

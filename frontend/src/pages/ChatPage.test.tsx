@@ -19,12 +19,14 @@ const firstMessage = {
   sender: alice,
   body: "おはようございます",
   created_at: "2026-11-03T09:00:00Z",
+  attachments: [],
 };
 const secondMessage = {
   id: 11,
   sender: bob,
   body: "今日もよろしく",
   created_at: "2026-11-03T09:05:00Z",
+  attachments: [],
 };
 
 const carol = { id: 4, username: "carol" };
@@ -193,6 +195,40 @@ describe("チャット", () => {
     expect(receivePost).toHaveBeenCalledExactlyOnceWith({ body: "今日もよろしく" });
     expect(receiveGet).toHaveBeenCalledOnce();
     expect(input).toHaveValue("");
+  });
+
+  it.each([
+    ["空", ""],
+    ["空白と改行だけ", " \n　 "],
+  ])("本文が%sで添付もないまま送信すると、POST を呼ばず、誤りも出さない", async (_, body) => {
+    const receivePost = vi.fn();
+    server.use(
+      http.get("/api/rooms/3/messages/", () => HttpResponse.json([firstMessage])),
+      http.post("/api/rooms/3/messages/", async ({ request }) => {
+        receivePost(await request.json());
+        return HttpResponse.json({ ...secondMessage, sender: alice }, { status: 201 });
+      }),
+    );
+
+    renderRoute("/rooms/3");
+    await screen.findByText("おはようございます");
+    const input = await screen.findByRole("textbox", { name: "メッセージ" });
+    fireEvent.change(input, { target: { value: body } });
+    const form = input.closest("form") as HTMLFormElement;
+    fireEvent.submit(form);
+
+    expect(input).not.toBeRequired();
+    expect(input).not.toHaveAttribute("aria-invalid");
+    expect(input).toHaveValue(body);
+
+    // POST は非同期に呼ばれるので、続けて本文を送り、届いた POST がその1回だけかを見る
+    fireEvent.change(input, { target: { value: "今日もよろしく" } });
+    fireEvent.submit(form);
+    await vi.waitFor(() => {
+      expect(receivePost).toHaveBeenCalled();
+    });
+    await screen.findByText("今日もよろしく");
+    expect(receivePost).toHaveBeenCalledExactlyOnceWith({ body: "今日もよろしく" });
   });
 
   it("送信の途中にもう一度送っても POST は1回で、途中で打った次の本文は残す", async () => {
@@ -510,6 +546,7 @@ describe("新しいメッセージの受信", () => {
     sender: bob,
     body: "お昼にしましょう",
     created_at: "2026-11-03T09:10:00Z",
+    attachments: [],
   };
 
   function serveMessages(messages: unknown[]) {

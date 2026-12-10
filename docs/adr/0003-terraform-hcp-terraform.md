@@ -1,6 +1,6 @@
 # ADR-0003 Terraform の plan と apply を HCP Terraform の VCS 連携で動かす
 
-- 状態：決定
+- 状態：置き換え（[ADR-0010](0010-terraform-local-s3-backend.md)）
 - 日付：2026-12-04
 - 置き換えるもの：[ADR-0002](0002-terraform-cicd-github-actions.md)
 

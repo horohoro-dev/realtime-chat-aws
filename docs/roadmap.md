@@ -61,9 +61,9 @@
 ### Step 3：stg 環境と CD
 
 - AWS Organizations と5つのアカウント、SCP、IAM Identity Center、組織の CloudTrail
-- Terraform の土台（HCP Terraform のワークスペース、HCP Terraform の OIDC の IAM ロール）
+- Terraform の土台（当時は HCP Terraform のワークスペースと OIDC の IAM ロール。今は S3 の state と手元からの apply。[ADR-0010](adr/0010-terraform-local-s3-backend.md)）
 - VPC、NAT インスタンス、ECS on Fargate、ALB、RDS、CloudFront と S3（画面の配信）、Cognito、Route 53 と ACM
-- CD：develop 向けの PR で stg の terraform plan、develop へのマージで stg の plan、承認、apply（[Terraform の CI/CD](design/cicd/terraform.md)）
+- CD：develop 向けの PR で stg の terraform plan、develop へのマージの後に stg の apply（[Terraform の CI/CD](design/cicd/terraform.md)）
 - 夜間と休日の停止
 
 完了条件：stg のドメインで Cognito でログインし、チャットができる。インフラの変更が PR から plan と apply まで流れる。
@@ -73,7 +73,7 @@
 - prd 環境。同じモジュールを設定値だけ変えて使う
 - マルチ AZ（ECS、NAT インスタンス。RDS をマルチ AZ にするかは Step 4 の前に決める）
 - WAF、AWS Backup、CloudTrail、GuardDuty、Security Hub
-- CD：main 向けの PR で prd の terraform plan、main へのマージで prd の plan、承認、apply（[Terraform の CI/CD](design/cicd/terraform.md)）
+- CD：main 向けの PR で prd の terraform plan、main へのマージの後に prd の apply（[Terraform の CI/CD](design/cicd/terraform.md)）
 
 完了条件：prd で動く。バックアップから復元を1回試し、手順を Runbook に書いた。
 
@@ -91,6 +91,7 @@
 - GuardDuty のマルウェア検査
 - Step Functions：ファイルの種類で分岐し、複数ファイルを並列に処理し、失敗したら再試行と通知
 - Lambda：画像の縮小、動画の1コマの切り出し、PDF の1ページ目の画像化
+- ECS のタスク：動画の圧縮
 - 画面にサムネイルを表示
 - ADR：Step Functions を選んだ理由
 
@@ -130,7 +131,16 @@
 | WAF の rate-limit の根拠を直す | 4 | `infra/stg/variables.tf` と `infra/prd/variables.tf` のコメントが、画面が3秒ごとにメッセージを取り直す前提のまま。Step 5 でポーリングをやめた。上限の値を見直す判断が要る | #196 と一緒に WAF を見直すとき |
 | デプロイの後の WebSocket のつなぎ直しの確認 | 5 | Step 5 の完了条件には入らない。画面を開いたままデプロイする機会を待つ | 次に deploy-stg か deploy-prd を動かすとき |
 
+### HashiCorp の CI の侵害への対応
+
+2026-12-05 に HashiCorp の CI が侵害され、リリースの署名鍵と Terraform Registry の同期のトークンが流出した疑いがあります（[HCSEC-2026-64](https://discuss.hashicorp.com/t/hcsec-2026-64-security-update-regarding-hashicorp-ci-systems/78844)）。盗まれた鍵で正規の署名を付けた、改ざんされた新しいリリースが出るおそれがあります。2026-12-09 には、HCP Terraform の環境への不正アクセスが確認され、HCP Terraform が全面停止しました。
+
+HCP Terraform はやめ、state を S3 に置いて plan と apply を手元から動かす形にしました（[ADR-0010](adr/0010-terraform-local-s3-backend.md)、#274、#275）。stg と prd の import は 2026-12-10 に終え、Terraform を動かす作業は再開しています。
+
+- Terraform と provider は、2026-12-05 より前に公開された今の版のまま使います。`hashicorp/aws` 6.44.0 と `hashicorp/random` 3.8.1 は `.terraform.lock.hcl` で、Terraform 1.17.2 は `infra/.terraform-version` と `mise.toml` で固定しています
+- 版を上げるのは、HashiCorp が調査と署名の資格情報の入れ替えを終えたと公式に発表した後にします。上げるときは、新しい版を公式の告知と照らして確かめます
+- Dependabot に Terraform の provider を足すのも、新しい版を確かめられるようになってからにします
+
 ## 5. 余力があればやること
 
 - プロフィールのアイコン画像（Step 6 の仕組みを使う）
-- 動画の変換（AWS Elemental MediaConvert）

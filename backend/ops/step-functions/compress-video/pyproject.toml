@@ -1,0 +1,27 @@
+[project]
+name = "rc-compress-video"
+version = "0.1.0"
+description = "添付の動画を、画面で再生する表示用の MP4 に圧縮し、1コマからサムネイルの WebP を作る Lambda"
+requires-python = ">=3.13"
+dependencies = [
+    "boto3>=1.44.19",
+    "pillow>=13.0.0",
+]
+
+[dependency-groups]
+dev = [
+    "pytest>=9.2.0",
+    "ruff>=0.17.6",
+]
+
+[tool.ruff]
+extend = "../../../pyproject.toml"
+
+# backend/pyproject.toml の per-file-ignores のパスは backend/ からの相対で、このフォルダの tests/ に当たらない。
+# backend/tests/ と同じルールを外す
+[tool.ruff.lint.extend-per-file-ignores]
+"tests/**" = ["S101", "S105", "S106", "PLR2004", "ARG001"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]

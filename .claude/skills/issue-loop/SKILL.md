@@ -27,6 +27,7 @@ PR は develop に向けます。ループの作業は、PR が develop にマ�
 | `loop:in-progress` | issue | ループが作業中、または PR が develop へのマージ待ち。PR が develop にマージされたら外す |
 | `loop:needs-human` | issue | ループでは進められない。人の判断が要る |
 | `loop:awaiting-merge` | PR | レビュー対応が済み、人のマージを待つ |
+| `awaiting-main` | issue | 作業が済み、develop にマージ済み。main へのマージ待ち。PR が develop にマージされたら付ける（手順1） |
 
 ## 並列で進める
 
@@ -73,11 +74,13 @@ gh pr list --state merged --base develop --label loop:awaiting-merge --json numb
 gh pr list --state open --label loop:awaiting-merge --json number,title,mergeable,headRefName,url
 ```
 
-develop にマージされた PR の issue から、ループのラベルを外す。PR の本文の `Fixes #<番号>` の issue に `loop:in-progress` が付いていれば、次を行う。`loop:ready` も外すのは、次の回にもう一度着手しないため。
+develop にマージされた PR の issue から、ループのラベルを外し、main へのマージ待ちのラベルを付ける。PR の本文の `Fixes #<番号>` の issue に `loop:in-progress` が付いていれば、次を行う。`loop:ready` も外すのは、次の回にもう一度着手しないため。
 
 ```bash
-gh issue edit <番号> --remove-label loop:in-progress --remove-label loop:ready
+gh issue edit <番号> --remove-label loop:in-progress --remove-label loop:ready --add-label awaiting-main
 ```
+
+PR の本文に、マージの後に人がすること（apply やデプロイの後の確認、コンソールでの作業）が書いてあれば、`awaiting-main` は付けない。人が確かめ終えてから付けるので、「終わったとき」の報告で、その issue と人がすることを挙げる。
 
 マージ待ちの PR が `CONFLICTING` なら、次のように直す。
 
@@ -281,3 +284,4 @@ gh pr checks <PR番号> --required --watch --interval 60
 - 依存の待ちで着手できない issue と、待っている issue
 - Codex の使用量の上限でレビューを待っている PR（ループを止めたときに残っていれば）
 - `loop:needs-human` を付けた issue と理由
+- develop にマージ済みで、マージの後に人がすることが残っているため `awaiting-main` を付けなかった issue と、人がすること

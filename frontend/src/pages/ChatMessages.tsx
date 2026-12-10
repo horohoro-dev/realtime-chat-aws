@@ -5,6 +5,7 @@ import { Alert } from "../components/ui/Alert.tsx";
 import { Avatar } from "../components/ui/Avatar.tsx";
 import { Skeleton } from "../components/ui/Skeleton.tsx";
 import { useSignedInUser } from "../hooks/useSignedInUser.ts";
+import { MessageAttachments } from "./MessageAttachments.tsx";
 
 type Message = components["schemas"]["Message"];
 
@@ -75,9 +76,14 @@ function MineRow({ row }: { row: MessageRow }) {
     <div className="flex justify-end gap-2 pl-12">
       <span className="sr-only">あなた</span>
       <MessageTime iso={row.message.created_at} />
-      <p className="bg-kamenozoki text-kachi max-w-[36rem] min-w-0 rounded-2xl rounded-br-md px-3.5 py-2 text-[0.9375rem] leading-relaxed break-words whitespace-pre-wrap">
-        {row.message.body}
-      </p>
+      <div className="flex max-w-[36rem] min-w-0 flex-col items-end gap-1.5">
+        {row.message.body === "" ? null : (
+          <p className="bg-kamenozoki text-kachi max-w-full min-w-0 rounded-2xl rounded-br-md px-3.5 py-2 text-[0.9375rem] leading-relaxed break-words whitespace-pre-wrap">
+            {row.message.body}
+          </p>
+        )}
+        <MessageAttachments attachments={row.message.attachments} align="end" />
+      </div>
     </div>
   );
 }
@@ -98,9 +104,14 @@ function OtherRow({ row }: { row: MessageRow }) {
           <span className="sr-only">{sender.username}</span>
         )}
         <div className="flex gap-2">
-          <p className="border-rule bg-paper text-sumi max-w-[36rem] min-w-0 rounded-2xl rounded-tl-md border px-3.5 py-2 text-[0.9375rem] leading-relaxed break-words whitespace-pre-wrap">
-            {row.message.body}
-          </p>
+          <div className="flex max-w-[36rem] min-w-0 flex-col items-start gap-1.5">
+            {row.message.body === "" ? null : (
+              <p className="border-rule bg-paper text-sumi max-w-full min-w-0 rounded-2xl rounded-tl-md border px-3.5 py-2 text-[0.9375rem] leading-relaxed break-words whitespace-pre-wrap">
+                {row.message.body}
+              </p>
+            )}
+            <MessageAttachments attachments={row.message.attachments} align="start" />
+          </div>
           <MessageTime iso={row.message.created_at} />
         </div>
       </div>
@@ -171,8 +182,14 @@ export function ChatMessages({ roomId }: { roomId: number }) {
       scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight < FOLLOW_THRESHOLD_PX;
   }
 
+  // メッセージの中の sr-only は absolute なので、relative でこの要素を包含ブロックにして、
+  // スクロールの中に収める。収めないと、ページ全体が縦にはみ出してスクロールする
   return (
-    <div ref={scrollerRef} onScroll={handleScroll} className="min-h-0 flex-1 overflow-y-auto">
+    <div
+      ref={scrollerRef}
+      onScroll={handleScroll}
+      className="relative min-h-0 flex-1 overflow-y-auto"
+    >
       {messages.isPending ? (
         <div className="mx-auto max-w-3xl px-6 py-6">
           <Skeleton label="メッセージを読み込んでいます…" rows={4} />

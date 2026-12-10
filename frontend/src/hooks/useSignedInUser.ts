@@ -1,9 +1,11 @@
 import { useOutletContext } from "react-router";
 import type { components } from "../api/schema.d.ts";
 
-type User = components["schemas"]["User"];
+type Me = components["schemas"]["Me"];
 
-// RootLayout はログインを確かめてから、その利用者を Outlet の context に渡して子の画面を描く
-export function useSignedInUser(): User {
-  return useOutletContext<User>();
+export type SignedInUser = Me & { username: string };
+
+// RootLayout はログインを確かめてから、利用者名を決めたその利用者を Outlet の context に渡して子の画面を描く
+export function useSignedInUser(): SignedInUser {
+  return useOutletContext<SignedInUser>();
 }
