@@ -21,7 +21,7 @@ locals {
 GitHub Actions のデプロイ用のロール
 ************************************************************/
 # アプリのデプロイ（イメージの push、ecspresso での ECS の更新、画面のファイルの S3 への配置と CloudFront のキャッシュの削除）にだけ使う。
-# Terraform の apply は HCP Terraform のロールで行い、このロールには Terraform の権限を付けない。
+# このロールには Terraform の apply の権限を付けない。
 # タスク定義に渡す ECS のロール（main.tf の ECS のタスクの実行ロールと API のタスクロール）が要るので、github_deploy を渡すときは ecs も渡す
 
 resource "aws_iam_openid_connect_provider" "github_actions" {

@@ -1,7 +1,0 @@
-# HCP Terraform のワークスペースの作業フォルダは infra/ の下にあるので、手元の terraform plan はリポジトリ全体を上げる。
-# 上げるのは直下の infra/ だけにし、手元だけのファイル（.env、node_modules など）を上げない。
-# 先頭の / が無いパターンは、どの深さのフォルダにも当たる
-*
-!/infra/
-!/infra/**
-/infra/**/.terraform/

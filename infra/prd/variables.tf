@@ -7,11 +7,6 @@ locals {
   auth_host = "auth.${local.base_host}"
   alb_host  = "alb.${local.base_host}"
 
-  # HCP Terraform の組織、プロジェクト、ワークスペース
-  hcp_organization = "horohoro-dev"
-  hcp_project      = "realtime-chat"
-  hcp_workspace    = "realtime-chat-${local.env}"
-
   # 1c の NAT インスタンスの AMI。1a から作った AMI で、NAT の設定（IP 転送、iptables）を含む
   nat_1c_ami_id = "ami-0fcea072e58e324c4"
 

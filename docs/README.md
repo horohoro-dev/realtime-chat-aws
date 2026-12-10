@@ -15,12 +15,12 @@
 | [design/step1-app.md](design/step1-app.md) | Step 1 のアプリのモデル、API、画面、仮のログイン |
 | [design/step6-attachments.md](design/step6-attachments.md) | Step 6 の添付ファイルのアップロード、検査、サムネイル、失敗の通知 |
 | [adr/](adr/README.md) | 設計の判断の記録（ADR） |
-| [design/cicd/terraform.md](design/cicd/terraform.md) | Terraform の plan と apply の仕組み（HCP Terraform と、HCP Terraform が使えない間の運用） |
+| [design/cicd/terraform.md](design/cicd/terraform.md) | Terraform の plan と apply の仕組み（state を S3 に置き、手元から動かす） |
 | [design/cicd/app-deploy.md](design/cicd/app-deploy.md) | バックエンドを ECS にデプロイする仕組み（ecspresso、GitHub Actions） |
 | [operations/nat-instance-ami.md](operations/nat-instance-ami.md) | NAT インスタンスの AMI の作り方と、NAT インスタンスを作り直す手順 |
 | [operations/rds-restore.md](operations/rds-restore.md) | prd の RDS を AWS Backup の復旧ポイントから復元する手順と、試した結果 |
 | [operations/slack-alerts.md](operations/slack-alerts.md) | AWS からの通知を Slack のチャンネルに届ける設定と、人が先に行う作業 |
-| [operations/terraform-local.md](operations/terraform-local.md) | HCP Terraform が使えない間に、state を S3 に置き、手元から plan と apply をする手順 |
+| [operations/terraform-local.md](operations/terraform-local.md) | Terraform を手元から動かす手順（最初の import と、普段の plan と apply） |
 
 作業が進んだら、次のフォルダを足します。
 

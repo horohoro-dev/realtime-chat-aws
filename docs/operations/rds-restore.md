@@ -6,7 +6,7 @@ prd の RDS（`rc-db-prd`）を、AWS Backup の復旧ポイントから復元�
 
 バックアップの方針は、[構成の全体像](../design/architecture.md)の 3.6 にあります。
 
-> HCP Terraform が使えない間（[ADR-0010](../adr/0010-terraform-local-s3-backend.md)）は、この手順の HCP Terraform の操作を、[Terraform を手元から動かす手順](terraform-local.md)の操作に読み替えます。state の版を控えて戻す操作は、S3 のバケットのバージョンで行います（手元から動かす手順の 4.4）。
+> Terraform の plan と apply は、[Terraform を手元から動かす手順](terraform-local.md)に沿って手元から動かします。state の版を控えて戻す操作は、S3 のバケットのバージョンで行います（手元から動かす手順の 4.4）。
 
 ## 1. バックアップの設定
 
@@ -130,7 +130,7 @@ CloudShell は、psql を入れるときと Secrets Manager を呼ぶときに�
    - スナップショットには、スナップショットを取った後にログアウトしたセッションも入っている。消さないと、期限内なら使えるようになる
    - `rc-db-prd-restore` は、書き込みを戻すまでアプリから使われないので、ここで消せば新しいセッションは混ざらない
 3. 手順 10 の `import` ブロックを足す PR を作っておく（まだマージしない）。
-4. HCP Terraform の prd のワークスペースの「States」で、今の state の版を控える。途中でやめるときに、この版に戻す。
+4. S3 のバケット `rc-tfstate-prd` の `prd/terraform.tfstate` の「バージョン」で、今の版のバージョン ID を控える。途中でやめるときに、この版に戻す。
 
 #### 書き込みを止める
 
@@ -151,35 +151,30 @@ API のタスクとマイグレーションのタスクを起動するのは、�
    - 元のインスタンスの状態が「停止済み」なら、先に「開始」し、「利用可能」になるまで待つ。止まっているインスタンスは、名前を変えられない。起動には数分から数十分かかる
    - 元のインスタンスがもうないときは、この手順を飛ばす。手順 8 と手順 9 は、そのまま進める
 8. `rc-db-prd-restore` の名前を `rc-db-prd` に変える（「すぐに適用」）。状態が「利用可能」に戻るまで待つ。
-9. Terraform の state は、元のインスタンス（`rc-db-prd-old`）を `module.rds.aws_db_instance.main` として持っている。手元から、prd のワークスペースの state からだけ外す（AWS の DB は消えない）。
+9. Terraform の state は、元のインスタンス（`rc-db-prd-old`）を `module.rds.aws_db_instance.main` として持っている。手元から、prd の state からだけ外す（AWS の DB は消えない）。
    - `removed` ブロックは使えない。`module.rds` の中に同じアドレスの `resource` が残っていると、plan がエラーになる。`resource` を消すには、`module.rds` の出力を使うすべての所（IAM、Parameter Store、バックアップなど）も直す必要がある
-   - HCP Terraform の prd のワークスペースの「Runs」で、動いている run と、apply の確認を待っている run がないことを確かめる。あれば、終わるのを待つか、Discard する
-   - ワークスペースを画面でロックしない。HCP Terraform では、ワークスペースのロックが state のロックを兼ねる。`state rm` は自分でロックを取り、終わると外すので、先にロックしてあると `state rm` が失敗する
-   - 次を動かす
+   - prd で plan や apply を動かしている人がいないことを確かめる。`state rm` は S3 のロックファイル（`prd/terraform.tfstate.tflock`）を取るので、ほかの人が動かしていると失敗する
+   - prd のプロファイル（[Terraform を手元から動かす手順](terraform-local.md)の 1.3）にしてから、次を動かす
 
    ```bash
-   terraform login
-   ```
-
-   ```bash
-   terraform -chdir=infra/prd init
+   terraform -chdir=infra/prd init -lockfile=readonly
    ```
 
    ```bash
    terraform -chdir=infra/prd state rm 'module.rds.aws_db_instance.main'
    ```
 
-   - ここから手順 11 の apply が終わるまで、ほかの PR を main にマージしない。state に `module.rds.aws_db_instance.main` がない間に別の run を apply すると、DB を新しく作ろうとする
+   - ここから手順 11 の apply が終わるまで、prd でほかの apply をしない。state に `module.rds.aws_db_instance.main` がない間に別の apply をすると、DB を新しく作ろうとする
 
 #### Terraform に取り込む
 
-10. 準備の PR（`infra/prd` の `import` ブロック。`to = module.rds.aws_db_instance.main`、`id = "rc-db-prd"`）の plan をやり直し、次の変更が出ることを確かめる。
+10. 準備の PR（`infra/prd` の `import` ブロック。`to = module.rds.aws_db_instance.main`、`id = "rc-db-prd"`）のブランチで、手元から prd の plan をやり直し、次の変更が出ることを確かめる。
     - 復元したインスタンスの設定を、コードの値（マルチ AZ、削除保護、拡張モニタリング、Performance Insights）に合わせる
     - API のタスクロールの `rds-db:connect` の権限が、新しい ID（DbiResourceId）を指す
     - マスターのシークレットの ARN が変わり、マイグレーションの実行ロールの権限と Parameter Store の `db-master-user-secret-arn` が新しい ARN を指す
     - 手順 5 で無効にしたスケジュール（`module.eventbridge_scheduler.aws_scheduler_schedule.main`）の `state` が `DISABLED` から `ENABLED` に戻る。Terraform のコードは、スケジュールを有効にしておく形で書いてあるため
     - インスタンスの作り直し（`-/+`）が出ないこと。出たら apply せず、下の「途中でやめるとき」に進む
-11. マージして apply する。apply が終わったら、PR で `import` のブロックを消す。
+11. PR をマージし、main で手元から apply する。apply が終わったら、PR で `import` のブロックを消す。
     - apply でスケジュールが有効に戻る。apply が終わったらすぐに、手順 5 と同じにすべて無効にし直す。apply が途中で失敗したときも、すぐに無効にし直す
     - 3:00 と 12:00 の前後には apply しない。apply の途中でスケジュールが動き、API のタスクが起動することがある
     - 無効にし直したら、ECS のサービス `rc-api-prd` の実行中のタスクが 0 であることを確かめる。タスクが起動していたら、手順 6 と同じに 0 に戻す。セッションは手順 2 で消してあるので、古いセッションは使えない
@@ -206,7 +201,7 @@ API のタスクとマイグレーションのタスクを起動するのは、�
 |---|---|
 | 手順 7 の後 | `rc-db-prd-old` の名前を `rc-db-prd` に戻す |
 | 手順 8 の後 | `rc-db-prd`（復元したもの）の名前を `rc-db-prd-restore` に戻し、`rc-db-prd-old` の名前を `rc-db-prd` に戻す |
-| 手順 9 の後（apply の前） | 上の手順 8 の後と同じに名前を戻す。HCP Terraform の「States」で、準備の手順 4 で控えた state の版に戻す（「Rollback to this state version」）。スケジュールを有効に戻してから plan を動かし、No changes になることを確かめる |
+| 手順 9 の後（apply の前） | 上の手順 8 の後と同じに名前を戻す。準備の手順 4 で控えた state の版に戻す（[Terraform を手元から動かす手順](terraform-local.md)の 4.4）。スケジュールを有効に戻してから plan を動かし、No changes になることを確かめる |
 | 手順 11 の apply の後 | 戻さない。apply の結果を直す PR を出して進める |
 
 **元のインスタンスがない、または使えないとき**
