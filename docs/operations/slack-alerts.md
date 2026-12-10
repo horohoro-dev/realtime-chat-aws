@@ -30,8 +30,8 @@ Slack のワークスペースとチャンネルの ID が SSM パラメータ�
 
    | 名前 | 種類 | 値 |
    |---|---|---|
-   | `/chat/terraform/slack-team-id` | String | 4 のワークスペース ID |
-   | `/chat/terraform/slack-channel-id` | String | 5 のチャンネル ID |
+   | `/realtime-chat/terraform/slack-team-id` | String | 4 のワークスペース ID |
+   | `/realtime-chat/terraform/slack-channel-id` | String | 5 のチャンネル ID |
 
    ID は秘密の値ではありませんが、公開のリポジトリには書きません。
 
