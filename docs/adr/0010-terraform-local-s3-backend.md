@@ -21,7 +21,7 @@ ADR-0003 では、plan と apply を HCP Terraform の VCS 連携で動かし、
 
 HCP Terraform が使えない間、次のようにします。
 
-- state は、それぞれの環境のアカウントの S3 のバケット（`horohoro-dev-rc-tfstate-<環境>`）に置きます。ロックは S3 のロックファイル（`use_lockfile = true`）で行い、DynamoDB は使いません。
+- state は、それぞれの環境のアカウントの S3 のバケット（`rc-tfstate-<環境>`）に置きます。ロックは S3 のロックファイル（`use_lockfile = true`）で行い、DynamoDB は使いません。
 - バケットは人がコンソールで作り、ほかのリソースと一緒に、その環境のルート（`infra/stg`、`infra/prd`）に import します。その後は、そのバケットに state を置くルート自身が、バケットの設定を管理します。消せないように `prevent_destroy` を付けます。
 - 今あるリソースは、import で新しい state に取り込みます。import ブロックは、空の state の plan から `scripts/terraform_import/generate_imports.py` が作ります。
 - plan と apply は、手元から、その環境のアカウントの IAM Identity Center の認証情報で動かします。

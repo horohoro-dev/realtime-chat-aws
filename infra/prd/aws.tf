@@ -326,5 +326,5 @@ module "parameter_store" {
 # この環境の state を置くバケット。名前は backend.tf の bucket と同じにする
 module "tfstate_bucket" {
   source = "../modules/aws/tfstate_bucket"
-  bucket = "horohoro-dev-rc-tfstate-${local.env}"
+  bucket = "rc-tfstate-${local.env}"
 }

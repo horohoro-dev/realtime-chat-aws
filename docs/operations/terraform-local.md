@@ -6,8 +6,8 @@ HCP Terraform が使えない間（[ADR-0010](../adr/0010-terraform-local-s3-bac
 
 | 環境 | ルート | state のバケット | キー |
 |---|---|---|---|
-| stg | `infra/stg` | `horohoro-dev-rc-tfstate-stg` | `stg/terraform.tfstate` |
-| prd | `infra/prd` | `horohoro-dev-rc-tfstate-prd` | `prd/terraform.tfstate` |
+| stg | `infra/stg` | `rc-tfstate-stg` | `stg/terraform.tfstate` |
+| prd | `infra/prd` | `rc-tfstate-prd` | `prd/terraform.tfstate` |
 
 最初の1回だけ、2章でバケットをコンソールで作り、3章で今あるリソースを新しい state に取り込みます。その後の変更は4章の手順で行います。
 
@@ -57,7 +57,7 @@ state を置くバケットは、S3 のコンソールで作ります。Terrafor
 |---|---|
 | リージョン | アジアパシフィック（東京）`ap-northeast-1` |
 | バケットタイプ | 汎用 |
-| バケット名 | `horohoro-dev-rc-tfstate-stg`（prd は `horohoro-dev-rc-tfstate-prd`）。`backend.tf` の `bucket` と同じにする |
+| バケット名 | `rc-tfstate-stg`（prd は `rc-tfstate-prd`）。`backend.tf` の `bucket` と同じにする |
 | オブジェクト所有者 | ACL 無効（既定のまま） |
 | パブリックアクセスをすべてブロック | オン（既定のまま） |
 | バケットのバージョニング | **有効にする** |
