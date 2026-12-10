@@ -141,6 +141,8 @@ HCP Terraform で plan と apply を動かす作業は、次の条件を満た�
 - 再開するときに決めること：Terraform と provider を、今の版のままにするか、新しい版を公式の告知と照らして確かめてから上げるか
 - 今の版は、どれも 2026-12-05 より前に公開されたものです。`hashicorp/aws` 6.44.0 と `hashicorp/random` 3.8.1 は `.terraform.lock.hcl` で、Terraform 1.17.2 は `infra/.terraform-version`、`mise.toml`、HCP Terraform のワークスペースの設定で固定しています
 
+2026-12-09 には、HCP Terraform の環境への不正アクセスが確認され、HCP Terraform が全面停止しました。再開を待たずに作業を進めるため、state を S3 に移し、plan と apply を手元から動かすことにしました（[ADR-0010](adr/0010-terraform-local-s3-backend.md)、#275）。下の表の作業は、#275 で stg と prd の import を終えた後に、手元からの apply で再開します。Terraform と provider は、上の今の版のまま使います。
+
 | 作業 | Step | 止める理由 |
 |---|---|---|
 | develop から main への反映 | 6 | develop には、Terraform を変える #225、#228、#235、#239、#242、#251 がマージ済み。main にマージすると、HCP Terraform で prd の plan と apply が動く |

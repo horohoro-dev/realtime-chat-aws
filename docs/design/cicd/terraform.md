@@ -1,10 +1,28 @@
 # Terraform の CI/CD
 
 作成日：2026-12-01
+更新日：2026-12-10
 
 Terraform の plan と apply を動かす仕組みの方針です。環境は stg と prd の2つで、それぞれ別の AWS アカウントにあります（[構成の全体像](../architecture.md)の 3.10）。
 
 plan と apply は、どちらの環境も HCP Terraform の VCS 連携で動かします。GitHub Actions では Terraform を動かしません。この形を選んだ理由は [ADR-0003](../../adr/0003-terraform-hcp-terraform.md) にあります。
+
+## 0. HCP Terraform が使えない間の運用
+
+2026-12-09 から、HCP Terraform はセキュリティインシデントで止まっています。その間は、1章から5章の仕組みを使いません。代わりに次のようにします（[ADR-0010](../../adr/0010-terraform-local-s3-backend.md)）。
+
+| 項目 | HCP Terraform が使えない間 |
+|---|---|
+| state | 環境ごとのアカウントの S3 のバケット（`rc-tfstate-<環境>`）。人がコンソールで作り、`infra/modules/aws/s3` の `aws_s3_bucket.tfstate` として取り込む |
+| ロック | S3 のロックファイル（`use_lockfile = true`） |
+| plan | 手元から。PR を作る人が動かし、PR に `Plan:` の行と変わるリソースのアドレスを書く |
+| apply | 手元から。stg は develop へ、prd は main へのマージの後に、そのブランチで動かす |
+| AWS の認証 | IAM Identity Center の、その環境のアカウントの認証情報 |
+| 版 | Terraform 1.17.2 と、lock ファイルの provider に固定する |
+
+- 手順は [Terraform を手元から動かす手順](../../operations/terraform-local.md) にあります。
+- HCP 用の IAM ロール（4章）は残していますが、全部を拒否するインラインポリシーを付けて止めています（#274）。
+- 1章から5章は、HCP Terraform に戻すときの設定として残します。
 
 ## 1. 対象
 

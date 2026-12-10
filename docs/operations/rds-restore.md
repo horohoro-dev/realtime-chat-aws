@@ -6,6 +6,8 @@ prd の RDS（`rc-db-prd`）を、AWS Backup の復旧ポイントから復元�
 
 バックアップの方針は、[構成の全体像](../design/architecture.md)の 3.6 にあります。
 
+> HCP Terraform が使えない間（[ADR-0010](../adr/0010-terraform-local-s3-backend.md)）は、この手順の HCP Terraform の操作を、[Terraform を手元から動かす手順](terraform-local.md)の操作に読み替えます。state の版を控えて戻す操作は、S3 のバケットのバージョンで行います（手元から動かす手順の 4.4）。
+
 ## 1. バックアップの設定
 
 | 項目 | 値 |
