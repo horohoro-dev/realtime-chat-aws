@@ -88,7 +88,9 @@ def aws(*args: str, region: str | None = None) -> dict[str, Any]:
     cmd = ["aws", *args, "--output", "json"]
     if region:
         cmd += ["--region", region]
-    result = subprocess.run(cmd, capture_output=True, text=True, check=False)  # noqa: S603
+    result = subprocess.run(  # noqa: S603  実行するのは aws コマンドだけ。引数はリストで渡し、シェルを通さない
+        cmd, capture_output=True, text=True, check=False
+    )
     if result.returncode != 0:
         stderr = result.stderr.strip()
         if any(marker in stderr for marker in NOT_FOUND_MARKERS):
@@ -166,8 +168,8 @@ class Generator:
                 continue
             rtype, rname, rindex = m.groups()
             base = f"{prefix}{rtype}.{rname}"
-            # 添字が定数でない参照（private[each.key] など）は、plan の JSON では添字のない形になる。
-            # そのときは、自分と同じ添字のインスタンスを探す
+            # 添字が定数でない参照（private[each.key] など）は、plan の JSON では
+            # 添字のない形になる。そのときは、自分と同じ添字のインスタンスを探す
             if rindex is None or rindex == "each.key":
                 candidates = [base, f"{base}[{json.dumps(change.index)}]"]
             else:
