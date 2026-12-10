@@ -7,6 +7,7 @@ locals {
   github_oidc_enabled         = local.github_deploy_enabled || local.github_image_source_enabled
   malware_protection_enabled  = var.malware_protection != null
   attachments_lambda_enabled  = var.attachments_lambda != null
+  attachments_sfn_enabled     = var.attachments_state_machine != null
   compress_video_enabled      = var.compress_video != null
   api_attachments_enabled     = local.ecs_enabled && try(var.ecs.api_attachments, null) != null
 
@@ -404,6 +405,61 @@ resource "aws_iam_role_policy" "ecs_task_api_attachments" {
         Effect   = "Allow"
         Action   = "states:StartExecution"
         Resource = var.ecs.api_attachments.state_machine_arn
+      },
+    ]
+  })
+}
+
+/************************************************************
+添付ファイルの処理のステートマシンの実行ロール
+************************************************************/
+resource "aws_iam_role" "attachments_state_machine" {
+  count       = local.attachments_sfn_enabled ? 1 : 0
+  name        = "rc-attachments-state-machine-${var.env}"
+  description = "Execution role for the Step Functions state machine that processes attachments."
+  assume_role_policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [
+      {
+        Action    = "sts:AssumeRole"
+        Effect    = "Allow"
+        Principal = { Service = "states.amazonaws.com" }
+        Condition = {
+          StringEquals = { "aws:SourceAccount" = data.aws_caller_identity.current.account_id }
+        }
+      }
+    ]
+  })
+}
+
+resource "aws_iam_role_policy" "attachments_state_machine" {
+  count = local.attachments_sfn_enabled ? 1 : 0
+  name  = "process-attachments"
+  role  = aws_iam_role.attachments_state_machine[0].id
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [
+      {
+        # 定義は関数を :$LATEST を付けた ARN で呼ぶ
+        Sid    = "InvokeFunctions"
+        Effect = "Allow"
+        Action = "lambda:InvokeFunction"
+        Resource = flatten([
+          for arn in var.attachments_state_machine.lambda_function_arns : [arn, "${arn}:$LATEST"]
+        ])
+      },
+      {
+        # GetObject は、元の PDF を display/ に写すときに要る
+        Sid      = "ReadAndDeleteOriginals"
+        Effect   = "Allow"
+        Action   = ["s3:GetObject", "s3:DeleteObject"]
+        Resource = "${var.attachments_state_machine.bucket_arn}/attachments/*"
+      },
+      {
+        Sid      = "WritePdfCopies"
+        Effect   = "Allow"
+        Action   = "s3:PutObject"
+        Resource = "${var.attachments_state_machine.bucket_arn}/display/*"
       },
     ]
   })

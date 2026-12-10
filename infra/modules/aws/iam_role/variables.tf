@@ -144,6 +144,17 @@ variable "attachments_lambda" {
   default = null
 }
 
+# null のときは、添付の処理のステートマシンの実行ロールを作らない
+variable "attachments_state_machine" {
+  type = object({
+    # 添付ファイルを置く S3 のバケット。ステートマシンは attachments/ を読んで消し、PDF の写しを display/ に置く
+    bucket_arn = string
+    # ステートマシンが呼ぶ Lambda の関数（版を付けない ARN）
+    lambda_function_arns = list(string)
+  })
+  default = null
+}
+
 # null のときは、添付の動画を圧縮し、サムネイルを作る Lambda の実行ロールを作らない
 variable "compress_video" {
   type = object({

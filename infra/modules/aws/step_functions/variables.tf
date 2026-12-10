@@ -2,6 +2,12 @@ variable "env" {
   type = string
 }
 
-variable "aws_account_id" {
+# 定義の中の Lambda の ARN を組み立てるのに使う
+variable "account_id" {
+  type = string
+}
+
+# ステートマシンの実行ロール
+variable "role_arn" {
   type = string
 }
