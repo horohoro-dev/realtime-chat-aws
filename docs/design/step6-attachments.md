@@ -1,6 +1,7 @@
 # Step 6 の添付ファイルの設計
 
 作成日：2026-12-07
+更新日：2026-12-10
 
 [作業計画](../roadmap.md)の Step 6（添付ファイル）で作るものの仕様です。メッセージに画像、動画、PDF を添付でき、サムネイルが画面に出るところまでを作ります。画像と動画は、画面で見るための小さいファイル（表示用）も作ります。処理の流れに Step Functions を使う理由は [ADR-0009](../adr/0009-attachment-processing-step-functions.md) にあります。
 
@@ -264,13 +265,22 @@ Choice：結果が failed、infected、または表示用が failed → Fail（�
 
 - Express ではなく Standard にするのは、動画の圧縮を待つ時間が5分を超えうることと、実行の履歴をコンソールで図として見せるため。料金は状態の遷移の数で決まり、毎月 4,000 回まで無料（期限なし）、超えると 1,000 回あたり 0.025 USD。検査の結果を待つループがないので、1つの添付で10回ほどになり、この使い方なら無料の範囲に収まる見込み。
 - 実行を始めるのは Django の API（アップロードの完了の API と、検査の結果を受ける API のうち、後に来た側）。ECS のタスクロールに、このステートマシンの `states:StartExecution` だけを許す。
-- ステートマシンの実行ロールには、S3 について、`attachments/` の `s3:DeleteObject`、PDF の写しのための `attachments/` の `s3:GetObject` と `display/` の `s3:PutObject` を許す。タグは読まないので、`s3:GetObjectTagging` は許さない。
+- ステートマシンの実行ロール（`rc-attachments-state-machine-<env>`。`infra/modules/aws/iam_role`）には、4つの関数の `lambda:InvokeFunction`（版を付けない ARN と `:$LATEST` の ARN）と、S3 について、`attachments/` の `s3:DeleteObject`、PDF の写しのための `attachments/` の `s3:GetObject` と `display/` の `s3:PutObject` を許す。タグは読まないので、`s3:GetObjectTagging` は許さない。
 
 ステートマシンの定義の持ち方：
 
-- 定義（ASL の JSON）は、コンソールの Workflow Studio で作って動かしたものを、そのまま `infra/modules/<モジュール>/` の JSON ファイルに貼る。Terraform は `templatefile()` で読み、変数は `env` とアカウント ID だけにする。アカウント ID はリポジトリに書かず、`data "aws_caller_identity"` から渡す。
-- Lambda の ARN などは、変数を埋めた文字列で書く（例：`arn:aws:lambda:ap-northeast-1:${account_id}:function:rc-compress-image-${env}:$LATEST`）。Terraform のリソースの参照にはしない。
-- 流れを変えるときは、コンソールで直して動かし、定義を JSON に貼り直す。
+- 定義（ASL の JSON）は `infra/modules/aws/step_functions/attachments.asl.json` に置く。Terraform は `templatefile()` で読み、変数は `env` と `account_id` だけにする。アカウント ID はリポジトリに書かず、`data "aws_caller_identity"` から渡す。
+- Lambda の ARN やバケットの名前は、変数を埋めた文字列で書く（例：`arn:aws:lambda:ap-northeast-1:${account_id}:function:rc-compress-image-${env}:$LATEST`）。Terraform のリソースの参照にはしない。
+- `templatefile()` は `${...}` と `%{...}` を変数と命令として読む。JSONata の `{% ... %}` はそのまま書ける。定義に `${` や `%{` をそのまま書くときは、`$${`、`%%{` と書く。
+
+流れを変えるときは、stg ではコンソールで直し、Terraform は prd への展開に使う。
+
+1. stg のコンソールの Workflow Studio で定義を直して保存し、画面から添付を送って確かめる。
+2. コンソールの定義をコピーして `attachments.asl.json` に上書きする。アカウント ID を `${account_id}` に、`stg` を `${env}` に置き換える（Lambda の関数名、バケットの名前、`CopySource` の式の中）。
+3. 手元で stg の plan を動かし、ステートマシンに差分が出ないことを確かめる。差分が出たら、置き換えの漏れか、写していない変更がある。
+4. PR を develop にマージする。prd には、main に入れた後に main から apply して展開する。
+
+1 で保存してから 4 で develop に入るまでの間に stg を apply すると、コンソールの変更がファイルの古い定義に戻る。stg の plan でステートマシンの `definition` に覚えのない差分が出たら、apply せずに 2 を先にする。
 
 ### 6.4 Lambda
 
@@ -384,21 +394,28 @@ mk/lambda.mk           Lambda のイメージを手元で動かす入口
 
 ## 10. 作業の分け方
 
-1つの PR で終わる大きさに分けた案です。issue にするときは `/tasks-to-issues` を使います。stg で動いたのを確かめてから、prd に広げます。
+1つの PR で終わる大きさに分けた issue です。stg で動いたのを確かめてから、prd に広げます。ステートマシンは、人が stg のコンソールで流れ全体を作って確かめ（#240）、その定義を Terraform に取り込みます（#241）。それより前の AWS の issue（#228、#235）は、ステートマシンの外のリソースだけを作ります。
 
-| # | 作業 | 依存 |
+| issue | 作業 | 依存 |
 |---|---|---|
-| 1 | `Attachment` のモデル（`display_status` を含む）、メッセージの送信の `attachments` と署名付き POST、アップロードの完了の API、一覧の `attachments`（署名付き GET、`display_url`、`expired`、`uploading` のまま1時間を過ぎた添付）、S3 と Step Functions の呼び出し（設定がなければ使わない） | なし |
-| 2 | 内部の結果の API（添付ごと、何回も受ける）、`message.updated` の配信、`processing` のまま1時間を過ぎた添付の扱い | 1 |
-| 3 | 画面：添付の選択、送信の後のアップロードと進み具合、送った本人への読み込み中と失敗（✕）のアイコン、サムネイルの表示、表示用の画像、動画の再生、保存のリンク | 1、2 |
-| 4 | Lambda の足場（`backend/ops/step-functions/`、`mk/lambda.mk`、CI の lint とテストとイメージのビルド）と、`compress-image`、`thumbnail-video`、`thumbnail-pdf`、`notify-result` | なし |
-| 5 | 動画の圧縮のコンテナ（`compress-video`。ffmpeg、Dockerfile、Makefile、テスト、CI） | 4 |
-| 6 | stg の S3 のバケット、CORS、90日のライフサイクル、S3 のゲートウェイエンドポイント、GuardDuty の S3 のマルウェア検査 | なし |
-| 7 | stg の Step Functions（動画の圧縮を除く）、Lambda の関数、結果を知らせる Lambda、Secrets Manager、ALB の SG、WAF の `/api/internal/` のルール、ECS のタスクロールの権限 | 4、6 |
-| 8 | stg の動画の圧縮のタスク（ECR、タスク定義、タスクロール、SG）と、Step Functions の流れへの追加 | 5、7 |
-| 9 | stg の失敗の通知（EventBridge、SNS、Amazon Q Developer、Slack）。Slack をつなぐ手順を人に書く | 7 |
-| 10 | stg での確認（画像、動画、PDF の同時の添付、圧縮した動画の再生、ほかの人の画面に処理の途中と失敗の添付が出ないこと、壊れたファイルでの Slack の通知、処理にかかる時間）と、prd への展開 | 3、8、9、11、12 |
-| 11 | API：見る人で添付を絞る（一覧と WebSocket の consumer）、本文が空のメッセージを出さない、`display_url` と `file_url` を表示用のファイルと PDF の写しにする、動画の `display_status` の `none` にも処理の上限を当てる | 1、2 |
-| 12 | stg の S3 のライフサイクルを `attachments/` の1日と、ほかの90日に分ける。Step Functions の流れに、元のファイルを消す手順、PDF の写し、動画の圧縮のやり直しを足し、実行ロールに権限を足す | 6、7 |
-
-11 と 12 は、4 の「出せる添付」と「元のファイルの扱い」を API と AWS に入れる作業。3（画面）と 8（ステートマシンへの動画の圧縮の追加）も、この扱いに合わせて作る。
+| #223 | `Attachment` のモデル、メッセージの送信の `attachments` と署名付き POST、アップロードの完了の API、一覧の `attachments`、S3 と Step Functions の呼び出し（設定がなければ使わない） | なし |
+| #226 | 内部の結果の API（添付ごと、何回も受ける）、`message.updated` の配信、処理の上限を過ぎた添付の扱い | #223 |
+| #248 | 元のファイルを利用者に渡さず、処理のあとに消す方針に設計文書を直す | なし |
+| #250 | API：ほかの人には処理の終わった添付だけを返し、元のファイルの URL を作らない | #223、#226、#248 |
+| #227 | 画面：添付の選択、アップロードと進み具合、読み込み中と失敗の表示、サムネイル、表示用の画像、動画の再生 | #223、#226、#248、#250 |
+| #259 | 画面：添付のボタンと本文の入力欄の不具合 | なし |
+| #224 | Lambda の足場（`backend/ops/step-functions/`、`mk/lambda.mk`、CI）と、画像、動画と PDF のサムネイル、結果を知らせる関数 | なし |
+| #234 | 動画の圧縮のコンテナ（`compress-video`） | #224 |
+| #225 | stg の S3 のバケット、CORS、S3 のゲートウェイエンドポイント、GuardDuty の S3 のマルウェア検査 | なし |
+| #239 | 検査を通っていない元のファイルを、バケットのポリシーで読めないようにする | #225 |
+| #251 | stg の S3 のライフサイクルを `attachments/` の1日と、ほかの90日に分ける | #248 |
+| #228 | stg の Lambda の関数、結果を知らせる Lambda、Secrets Manager、ALB の SG、WAF の `/api/internal/` のルール、ECS のタスクロールの権限（ステートマシンを除く） | #224、#225 |
+| #235 | stg の動画の圧縮の ECS のタスク定義と、動かすためのリソース（ステートマシンを除く） | #234、#228 |
+| #240 | 人が stg のコンソールでステートマシンの流れ全体を作って確かめる | #228、#235 |
+| #261 | GuardDuty の検査の完了のイベントで添付ごとに実行を始め、検査の結果を待つループをなくす | #240 |
+| #262 | 動画の圧縮を ECS のタスクから Lambda に変え、サムネイルも同じ関数で作る | #240 |
+| #241 | コンソールで作ったステートマシンの定義と実行ロールを Terraform に取り込む | #228、#235、#261、#262 |
+| #229 | stg の失敗の通知（EventBridge、SNS、Amazon Q Developer、Slack） | #228 |
+| #270 | 人が stg の画面から、添付の種類ごとの処理を確かめる | なし |
+| #230 | stg での流れ全体の確認と、prd への展開 | #227、#229、#270、#241 |
+| #263 | 添付の処理の速度の改善の記録 | なし |

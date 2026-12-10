@@ -6,3 +6,11 @@ output "function_names" {
     { (local.scan_result_function) = aws_lambda_function.scan_result.function_name },
   )
 }
+
+# 添付の処理のステートマシンが呼ぶ関数（サムネイルと表示用のファイルを作る関数と、結果を API に知らせる関数）
+output "arns_state_machine_functions" {
+  value = concat(
+    [for function in aws_lambda_function.processing : function.arn],
+    [aws_lambda_function.notify_result.arn],
+  )
+}

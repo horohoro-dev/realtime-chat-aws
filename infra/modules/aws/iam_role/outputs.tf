@@ -63,6 +63,14 @@ output "role_arn_malware_protection" {
 }
 
 /************************************************************
+添付の処理のステートマシン
+************************************************************/
+output "role_arn_attachments_state_machine" {
+  value      = try(aws_iam_role.attachments_state_machine[0].arn, null)
+  depends_on = [aws_iam_role_policy.attachments_state_machine]
+}
+
+/************************************************************
 Step Functions から呼ぶ添付の処理の Lambda
 ************************************************************/
 output "role_arn_attachments_processing" {

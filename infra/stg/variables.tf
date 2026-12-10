@@ -71,8 +71,6 @@ locals {
     }
     # GuardDuty がマルウェアを検査するキーの接頭辞。元のファイルを置く場所
     scan_prefixes = ["attachments/"]
-    # 添付ファイルを処理する Step Functions のステートマシン。ステートマシンは Terraform の外で作るので、ARN を名前から組み立てる
-    state_machine_arn = "arn:aws:states:${local.region}:${data.aws_caller_identity.current.account_id}:stateMachine:rc-attachments-${local.env}"
     # 結果を知らせる Lambda が呼ぶ、API の内部向けの入口。ALB の証明書と ALLOWED_HOSTS に合うホスト名で呼ぶ
     results_api_url = "https://${local.alb_host}/api/internal/attachments/results/"
     # GuardDuty の検査の結果を知らせる Lambda が呼ぶ、API の内部向けの入口

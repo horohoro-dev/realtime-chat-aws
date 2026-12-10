@@ -1,7 +1,7 @@
 # 構成の全体像
 
 作成日：2026-11-25
-更新日：2026-12-06
+更新日：2026-12-10
 
 この文書は、AWS 構成の全体像と、主な論点に対する方針をまとめたものです。決めた方針は [ADR](../adr/README.md) に理由を残します。「方針（未決定）」と書いた項目は、まだ ADR がない現時点の案です。料金に関する記述は確かめていない見込みで、作る段階で AWS の料金ページで確かめます。
 
@@ -9,7 +9,7 @@
 
 - アプリは ECS on Fargate で動かし、プライベートサブネットに置きます。外への通信は NAT インスタンスが中継します。
 - チャットのリアルタイム通信は WebSocket で行います。ALB が WebSocket をそのまま ECS に通し、複数のタスクの間のメッセージの配信は ElastiCache（Valkey）の Pub/Sub で行います（[ADR-0001](../adr/0001-realtime-websocket-elasticache.md)）。
-- 添付ファイルは、ブラウザから S3 に直接アップロードします。アップロードを合図に Step Functions が動き、ファイルの種類ごとに Lambda でサムネイルを作ります。
+- 添付ファイルは、ブラウザから S3 に直接アップロードします。アップロードの完了と GuardDuty の検査の結果がそろったら、API が添付ごとに Step Functions の実行を始め、ファイルの種類ごとに Lambda で表示用のファイルとサムネイルを作ります（[ADR-0009](../adr/0009-attachment-processing-step-functions.md)）。
 - API Gateway は使いません。Lambda は、Step Functions の中の処理と、GuardDuty の検査の結果を API に知らせることにだけ使います。
 
 ## 2. 構成図（目標の形）
@@ -30,19 +30,24 @@ Route 53 → CloudFront ＋ WAF
                       v            v              v
               RDS PostgreSQL   ElastiCache    S3（添付ファイル）
               （メッセージの保存）（Pub/Sub）      |
-                                                  | アップロード完了のイベント
+                                                  | アップロードしたファイル
                                                   v
                                    GuardDuty のマルウェア検査（S3）
                                                   |
+                                                  | 検査の結果のイベント
                                                   v
-                                   EventBridge → Step Functions
+                                   EventBridge → 検査の結果の Lambda → API が記録
                                                   |
-                                    ファイルの種類で分岐（Choice）
+                                   アップロードの完了と検査の結果がそろったら、
+                                   API が添付ごとに Step Functions の実行を始める
+                                                  |
+                                    検査の結果と種類で分岐（Choice）
                                     /             |            \
                               画像の Lambda   動画の Lambda   PDF の Lambda
-                              （縮小）        （圧縮、1コマ）   （1ページ目の画像化）
+                              （表示用と       （圧縮と        （サムネイル。元の
+                               サムネイル）     サムネイル）     PDF を写す）
                                     \             |            /
-                                     結果を API に通知 → WebSocket で画面に反映
+                           元のファイルを消す → 結果を API に通知 → WebSocket で画面に反映
 
 失敗したとき：Step Functions の失敗 → EventBridge → SNS → Slack
 監視：CloudWatch のアラーム → SNS → Slack
@@ -88,9 +93,9 @@ Route 53 → CloudFront ＋ WAF
 
 ### 3.3 添付ファイルの処理
 
-方針（未決定）：Step Functions を使います。理由は次のとおりです。
+方針（決定）：Step Functions の標準のワークフローを使い、添付ごとに1回実行します（[ADR-0009](../adr/0009-attachment-processing-step-functions.md)）。実行を始めるのは API で、アップロードの完了と GuardDuty の検査の結果がそろった時点で始めます。1つのメッセージの複数の添付は、添付ごとの実行が並んで動きます。詳しい流れは [Step 6 の添付ファイルの設計](step6-attachments.md)の 2 と 6.3 にあります。理由は次のとおりです。
 
-- ファイルの種類による分岐（Choice）、複数ファイルの並列処理（Map）、失敗時の再試行（Retry）、失敗の通知（Catch）を、コードではなく定義として書けます。
+- 検査の結果とファイルの種類による分岐（Choice）、失敗時の再試行（Retry）、失敗の扱い（Catch）を、コードではなく定義として書けます。
 - 処理の流れが AWS のコンソールで図として見えます。どこで失敗したかを説明しやすくなります。
 - ECS のタスクを処理に使わないので、チャットの応答と重い処理（動画）が互いに影響しません。
 
@@ -101,9 +106,9 @@ Route 53 → CloudFront ＋ WAF
 
 ### 3.4 Lambda と API Gateway
 
-方針（未決定）：
+方針（決定）：
 
-- Lambda は、Step Functions の中のサムネイル作りと、表示用の画像と動画の作成に使います。動画の処理は ffmpeg が要るため、コンテナイメージの Lambda にします。動画の大きさには上限（例：100MB）を付けます。
+- Lambda は、Step Functions の中のサムネイル作りと、表示用の画像と動画の作成、結果を API に知らせる処理に使います。どれもコンテナイメージの Lambda にします。動画の圧縮は ffmpeg が要り、1回の上限は Lambda の上限の15分です。添付できる動画の大きさは 100 MB までにします。
 - GuardDuty の検査の結果のイベント（EventBridge）を受けて API に知らせる処理にも、Lambda を使います（[ADR-0009](../adr/0009-attachment-processing-step-functions.md)）。
 - API Gateway は使いません。API は ALB と ECS で受けます。入口を2つにすると、認証と WAF の設定が2か所に分かれるためです。
 

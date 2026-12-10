@@ -21,7 +21,7 @@ module "iam_role" {
     api_db_users                 = [{ resource_id = module.rds.resource_id, username = local.rds.app_username }]
     api_attachments = {
       bucket_arn        = module.s3.arn_attachments
-      state_machine_arn = local.attachments.state_machine_arn
+      state_machine_arn = module.step_functions.arn_attachments
     }
   }
   github_deploy = {
@@ -71,6 +71,10 @@ module "iam_role" {
       module.cloudwatch_log_group.arns_lambda[local.step_functions_lambda_function_names[name]]
     ]
     internal_token_secret_arn = module.secrets_manager.arn_internal_token
+  }
+  attachments_state_machine = {
+    bucket_arn           = module.s3.arn_attachments
+    lambda_function_arns = module.lambda.arns_state_machine_functions
   }
   compress_video = {
     bucket_arn    = module.s3.arn_attachments
@@ -371,7 +375,7 @@ module "sns" {
 module "eventbridge" {
   source                        = "../modules/aws/eventbridge"
   env                           = local.env
-  attachments_state_machine_arn = local.attachments.state_machine_arn
+  attachments_state_machine_arn = module.step_functions.arn_attachments
   alerts_topic_arn              = module.sns.topic_arn_alerts
 }
 
@@ -428,11 +432,25 @@ module "parameter_store" {
     "cognito-client-secret-arn"           = module.secrets_manager.arn_cognito_client_secret
     "channel-layer-url"                   = module.elasticache.url
     "attachments-bucket"                  = module.s3.bucket_attachments
-    "attachments-state-machine-arn"       = local.attachments.state_machine_arn
+    "attachments-state-machine-arn"       = module.step_functions.arn_attachments
     "internal-token-secret-arn"           = module.secrets_manager.arn_internal_token
   }
   frontend = {
     "bucket-name"                = module.s3.bucket_frontend
     "cloudfront-distribution-id" = module.cloudfront.distribution_id
   }
+}
+
+# 添付ファイルを1つずつ、検査の結果と種類に合わせて処理するステートマシン
+module "step_functions" {
+  source     = "../modules/aws/step_functions"
+  env        = local.env
+  account_id = data.aws_caller_identity.current.account_id
+  role_arn   = module.iam_role.role_arn_attachments_state_machine
+}
+
+# コンソールで作って確かめたステートマシンを取り込む
+import {
+  to = module.step_functions.aws_sfn_state_machine.attachments
+  id = "arn:aws:states:${local.region}:${data.aws_caller_identity.current.account_id}:stateMachine:rc-attachments-${local.env}"
 }
