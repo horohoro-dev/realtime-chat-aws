@@ -9,7 +9,9 @@ locals {
   attachments_lambda_enabled  = var.attachments_lambda != null
   attachments_sfn_enabled     = var.attachments_state_machine != null
   compress_video_enabled      = var.compress_video != null
-  api_attachments_enabled     = local.ecs_enabled && try(var.ecs.api_attachments, null) != null
+  # count に使う。api_attachments の ARN は、バケットを同じ apply で作るときは plan では決まらないが、
+  # この式は api_attachments が null かどうかだけを見るので、plan で値が決まる
+  api_attachments_enabled = local.ecs_enabled ? var.ecs.api_attachments != null : false
 
   malware_protection_rule_arn              = "arn:aws:events:${data.aws_region.current.region}:${data.aws_caller_identity.current.account_id}:rule/DO-NOT-DELETE-AmazonGuardDutyMalwareProtectionS3*"
   malware_protection_validation_object_arn = local.malware_protection_enabled ? "${var.malware_protection.bucket_arn}/malware-protection-resource-validation-object" : null
