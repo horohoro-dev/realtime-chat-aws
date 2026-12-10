@@ -6,6 +6,8 @@ NAT インスタンスの AMI の作り方と使い方の手順です。NAT イ�
 
 NAT インスタンスを置く場所と台数は、[構成の全体像](../design/architecture.md)の 3.5 と 3.6 にあります。
 
+> HCP Terraform が使えない間（[ADR-0010](../adr/0010-terraform-local-s3-backend.md)）は、この手順の HCP Terraform の操作を、[Terraform を手元から動かす手順](terraform-local.md)の操作に読み替えます。
+
 ## 1. AMI に入るものと入らないもの
 
 AMI に入るのは、ルートボリュームの中身だけです。

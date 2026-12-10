@@ -27,6 +27,10 @@
 *.tfstate.*
 *.tfplan
 tfplan
+# scripts/terraform_import/generate_imports.py が読む plan と、書き出す import ブロック。
+# どちらもアカウント ID の入った ARN を含む
+infra/*/empty-plan.json
+infra/*/imports.tf
 crash.log
 crash.*.log
 override.tf
