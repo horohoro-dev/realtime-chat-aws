@@ -448,9 +448,3 @@ module "step_functions" {
   account_id = data.aws_caller_identity.current.account_id
   role_arn   = module.iam_role.role_arn_attachments_state_machine
 }
-
-# コンソールで作って確かめたステートマシンを取り込む
-import {
-  to = module.step_functions.aws_sfn_state_machine.attachments
-  id = "arn:aws:states:${local.region}:${data.aws_caller_identity.current.account_id}:stateMachine:rc-attachments-${local.env}"
-}
