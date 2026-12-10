@@ -1,3 +1,5 @@
+data "aws_caller_identity" "current" {}
+
 module "vpc" {
   source = "../modules/aws/vpc"
   env    = local.env
@@ -7,12 +9,20 @@ module "iam_role" {
   source = "../modules/aws/iam_role"
   env    = local.env
   ecs = {
-    ecr_repository_arns          = [module.ecr.arn_backend]
-    api_task_secret_arns         = [module.secrets_manager.arn_django_secret_key, module.secrets_manager.arn_cognito_client_secret]
+    ecr_repository_arns = [module.ecr.arn_backend]
+    api_task_secret_arns = [
+      module.secrets_manager.arn_django_secret_key,
+      module.secrets_manager.arn_cognito_client_secret,
+      module.secrets_manager.arn_internal_token,
+    ]
     api_log_group_arns           = [module.cloudwatch_log_group.arn_ecs_api]
     db_migrator_task_secret_arns = [module.rds.master_user_secret_arn, module.secrets_manager.arn_django_secret_key]
     db_migrator_log_group_arns   = [module.cloudwatch_log_group.arn_ecs_db_migrator]
     api_db_users                 = [{ resource_id = module.rds.resource_id, username = local.rds.app_username }]
+    api_attachments = {
+      bucket_arn        = module.s3.arn_attachments
+      state_machine_arn = module.step_functions.arn_attachments
+    }
   }
   github_deploy = {
     repository                              = local.github_repository
@@ -33,16 +43,37 @@ module "iam_role" {
     frontend_bucket_arn                     = module.s3.arn_frontend
     cloudfront_distribution_arn             = module.cloudfront.distribution_arn
     frontend_parameter_prefix               = module.parameter_store.frontend_prefix
-    # 関数を作る前から、stg のイメージを写せるようにする
-    step_functions_ecr_repository_arns   = values(module.ecr.arns_step_functions)
-    step_functions_lambda_function_names = values(local.step_functions_lambda_function_names)
+    step_functions_ecr_repository_arns      = values(module.ecr.arns_step_functions)
+    step_functions_lambda_function_names    = values(module.lambda.function_names)
+  }
+  malware_protection = {
+    bucket_arn      = module.s3.arn_attachments
+    object_prefixes = local.attachments.scan_prefixes
+  }
+  attachments_lambda = {
+    bucket_arn = module.s3.arn_attachments
+    # compress-video は自分の実行ロール（compress_video）を使う
+    processing_log_group_arns = [
+      for name in ["compress-image", "thumbnail-pdf"] :
+      module.cloudwatch_log_group.arns_lambda[local.step_functions_lambda_function_names[name]]
+    ]
+    internal_token_secret_arn = module.secrets_manager.arn_internal_token
+  }
+  attachments_state_machine = {
+    bucket_arn           = module.s3.arn_attachments
+    lambda_function_arns = module.lambda.arns_state_machine_functions
+  }
+  compress_video = {
+    bucket_arn    = module.s3.arn_attachments
+    log_group_arn = module.cloudwatch_log_group.arns_lambda[local.step_functions_lambda_function_names["compress-video"]]
   }
   scheduler = {
     ecs_service_arns  = ["${replace(module.ecs.cluster_arn, ":cluster/", ":service/")}/${local.ecs.service_name_api}"]
     rds_instance_arns = [module.rds.arn]
     ec2_instance_arns = [module.ec2.nat_1a_arn, module.ec2.nat_1c_arn]
   }
-  backup_enabled = true
+  backup_enabled  = true
+  chatbot_enabled = true
 }
 
 module "subnet" {
@@ -68,6 +99,14 @@ module "route_table" {
     "1a" = module.ec2.primary_network_interface_id_nat_1a
     "1c" = module.ec2.primary_network_interface_id_nat_1c
   }
+}
+
+# プライベートサブネットから S3 への通信を、NAT インスタンスを通さずにゲートウェイエンドポイントに通す
+module "vpc_endpoint" {
+  source             = "../modules/aws/vpc_endpoint"
+  env                = local.env
+  vpc_id             = module.vpc.realtime_chat_id
+  s3_route_table_ids = values(module.route_table.ids_private)
 }
 
 module "route53" {
@@ -140,6 +179,7 @@ module "security_group" {
   private_subnet_cidr_blocks              = local.private_subnet_cidr_blocks
   app_enabled                             = true
   elasticache_enabled                     = true
+  notify_result_enabled                   = true
   cloudfront_vpc_origin_security_group_id = module.cloudfront.vpc_origin_security_group_id
 }
 
@@ -218,6 +258,12 @@ module "s3" {
   source                               = "../modules/aws/s3"
   env                                  = local.env
   frontend_cloudfront_distribution_arn = module.cloudfront.distribution_arn
+  attachments = {
+    allowed_origins = ["https://${local.app_host}"]
+    expiration_days = local.attachments.expiration_days
+    scan_prefixes   = local.attachments.scan_prefixes
+  }
+  attachments_malware_protection_role_arn = module.iam_role.role_arn_malware_protection
 }
 
 # 画面（S3）と /api/*、/ws/*（ALB）を、app_host の1つのドメインで配信する
@@ -234,11 +280,25 @@ module "cloudfront" {
   websocket_enabled                    = true
 }
 
+# 添付ファイルの元のファイルだけを検査する。サムネイルと表示用のファイルは検査しない
+module "guardduty" {
+  source   = "../modules/aws/guardduty"
+  env      = local.env
+  role_arn = module.iam_role.role_arn_malware_protection
+  s3_buckets = {
+    attachments = {
+      bucket_name     = module.s3.bucket_attachments
+      object_prefixes = local.attachments.scan_prefixes
+    }
+  }
+}
+
 module "wafv2" {
   source                = "../modules/aws/wafv2"
   env                   = local.env
   rate_limit            = local.waf.rate_limit
   log_retention_in_days = local.waf.log_retention_in_days
+  blocked_path_prefixes = local.attachments.internal_path_prefixes
 }
 
 module "ecs" {
@@ -265,9 +325,11 @@ module "eventbridge_scheduler" {
 }
 
 module "cloudwatch_log_group" {
-  source                = "../modules/aws/cloudwatch_log_group"
-  env                   = local.env
-  ecs_retention_in_days = local.ecs.log_retention_in_days
+  source                   = "../modules/aws/cloudwatch_log_group"
+  env                      = local.env
+  ecs_retention_in_days    = local.ecs.log_retention_in_days
+  lambda_function_names    = values(local.step_functions_lambda_function_names)
+  lambda_retention_in_days = local.attachments.lambda_log_retention_in_days
 }
 
 # マネージドログインのカスタムドメインは、親のドメイン（app_host）の A レコードができてから作る
@@ -286,9 +348,78 @@ module "cognito" {
 }
 
 module "secrets_manager" {
-  source                = "../modules/aws/secrets_manager"
-  env                   = local.env
-  cognito_client_secret = module.cognito.client_secret_backend
+  source                 = "../modules/aws/secrets_manager"
+  env                    = local.env
+  cognito_client_secret  = module.cognito.client_secret_backend
+  internal_token_enabled = true
+}
+
+# Step Functions から呼ぶ、添付ファイルのサムネイルと表示用のファイルを作る関数と、結果を API に知らせる関数。
+# GuardDuty の検査の結果を EventBridge から受けて API に知らせる関数も置く
+module "lambda" {
+  source                  = "../modules/aws/lambda"
+  env                     = local.env
+  ecr_repository_names    = module.ecr.names_step_functions
+  bucket_name             = module.s3.bucket_attachments
+  processing_role_arn     = module.iam_role.role_arn_attachments_processing
+  compress_video_role_arn = module.iam_role.role_arn_compress_video
+  notify_result = {
+    role_arn                  = module.iam_role.role_arn_attachments_notify_result
+    subnet_ids                = values(local.private_subnet_ids)
+    security_group_ids        = [module.security_group.notify_result_id]
+    results_api_url           = local.attachments.results_api_url
+    internal_token_secret_arn = module.secrets_manager.arn_internal_token
+  }
+  # SG は結果を知らせる関数と同じものを使う。どちらも内部向けの ALB に HTTPS で送るだけ
+  scan_result = {
+    role_arn                  = module.iam_role.role_arn_attachments_scan_result
+    subnet_ids                = values(local.private_subnet_ids)
+    security_group_ids        = [module.security_group.notify_result_id]
+    scan_results_api_url      = local.attachments.scan_results_api_url
+    internal_token_secret_arn = module.secrets_manager.arn_internal_token
+    object_key_prefixes       = local.attachments.scan_prefixes
+  }
+}
+
+# 開発者への通知。添付の処理の失敗を SNS のトピックに送り、Slack のチャンネルに届ける
+module "sns" {
+  source = "../modules/aws/sns"
+  env    = local.env
+}
+
+module "eventbridge" {
+  source                        = "../modules/aws/eventbridge"
+  env                           = local.env
+  attachments_state_machine_arn = module.step_functions.arn_attachments
+  alerts_topic_arn              = module.sns.topic_arn_alerts
+}
+
+# 公開しない値。人が SSM パラメータストアに置く（docs/operations/slack-alerts.md）。
+# 置く前でも plan が通るよう、パスの下をまとめて読む
+data "aws_ssm_parameters_by_path" "terraform" {
+  path = "/realtime-chat/terraform/"
+}
+
+locals {
+  slack_parameter_names = {
+    team_id    = "/realtime-chat/terraform/slack-team-id"
+    channel_id = "/realtime-chat/terraform/slack-channel-id"
+  }
+  terraform_parameters = zipmap(data.aws_ssm_parameters_by_path.terraform.names, data.aws_ssm_parameters_by_path.terraform.values)
+}
+
+# Slack のワークスペースは、最初の1回だけ人が AWS のコンソールでつなぐ。
+# ワークスペースとチャンネルの ID をパラメータに置くまでは、チャンネルの設定を作らない
+module "chatbot" {
+  count = alltrue([
+    for name in values(local.slack_parameter_names) : contains(data.aws_ssm_parameters_by_path.terraform.names, name)
+  ]) ? 1 : 0
+  source           = "../modules/aws/chatbot"
+  env              = local.env
+  role_arn         = module.iam_role.role_arn_chatbot
+  slack_team_id    = local.terraform_parameters[local.slack_parameter_names.team_id]
+  slack_channel_id = local.terraform_parameters[local.slack_parameter_names.channel_id]
+  sns_topic_arns   = [module.sns.topic_arn_alerts]
 }
 
 module "parameter_store" {
@@ -315,9 +446,20 @@ module "parameter_store" {
     "cognito-client-id"                   = module.cognito.client_id_backend
     "cognito-client-secret-arn"           = module.secrets_manager.arn_cognito_client_secret
     "channel-layer-url"                   = module.elasticache.url
+    "attachments-bucket"                  = module.s3.bucket_attachments
+    "attachments-state-machine-arn"       = module.step_functions.arn_attachments
+    "internal-token-secret-arn"           = module.secrets_manager.arn_internal_token
   }
   frontend = {
     "bucket-name"                = module.s3.bucket_frontend
     "cloudfront-distribution-id" = module.cloudfront.distribution_id
   }
+}
+
+# 添付ファイルを1つずつ、検査の結果と種類に合わせて処理するステートマシン
+module "step_functions" {
+  source     = "../modules/aws/step_functions"
+  env        = local.env
+  account_id = data.aws_caller_identity.current.account_id
+  role_arn   = module.iam_role.role_arn_attachments_state_machine
 }
