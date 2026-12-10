@@ -70,6 +70,10 @@ variable "github_image_source" {
     ecr_repository_arn = string
     # DB への接続を確かめ終えたイメージのタグを置いた Parameter Store の名前（/ から始まる）
     verified_image_tag_parameter_name = string
+    # イメージを取得できる、Step Functions から呼ぶ関数の ECR のリポジトリ
+    step_functions_ecr_repository_arns = optional(list(string), [])
+    # 動かしているイメージを読める、Step Functions から呼ぶ Lambda の関数の名前
+    step_functions_lambda_function_names = optional(list(string), [])
   })
   default = null
 }

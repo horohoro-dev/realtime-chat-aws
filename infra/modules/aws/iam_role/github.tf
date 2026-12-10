@@ -285,7 +285,8 @@ resource "aws_iam_role_policy" "github_deploy" {
 GitHub Actions がイメージを読むロール
 ************************************************************/
 # 別のアカウントの環境にデプロイするジョブが、この環境で DB への接続を確かめたイメージのタグを読み、
-# そのイメージを取得する。書き込みの権限は付けない
+# そのイメージを取得する。Step Functions から呼ぶ関数は、この環境の関数が動かしているイメージを取得する。
+# 書き込みの権限は付けない
 
 resource "aws_iam_role" "github_image_source" {
   count       = local.github_image_source_enabled ? 1 : 0
@@ -320,7 +321,7 @@ resource "aws_iam_role_policy" "github_image_source" {
   role  = aws_iam_role.github_image_source[0].id
   policy = jsonencode({
     Version = "2012-10-17"
-    Statement = [
+    Statement = concat([
       {
         Sid      = "EcrLogin"
         Effect   = "Allow"
@@ -336,7 +337,7 @@ resource "aws_iam_role_policy" "github_image_source" {
           "ecr:DescribeRepositories",
           "ecr:GetDownloadUrlForLayer",
         ]
-        Resource = var.github_image_source.ecr_repository_arn
+        Resource = concat([var.github_image_source.ecr_repository_arn], var.github_image_source.step_functions_ecr_repository_arns)
       },
       {
         Sid      = "VerifiedImageTagParameter"
@@ -344,6 +345,17 @@ resource "aws_iam_role_policy" "github_image_source" {
         Action   = "ssm:GetParameter"
         Resource = "${format(local.github_deploy_arn_prefix, "ssm")}:parameter${var.github_image_source.verified_image_tag_parameter_name}"
       },
-    ]
+      ], length(var.github_image_source.step_functions_lambda_function_names) == 0 ? [] : [
+      # 別のアカウントにデプロイするジョブは、この環境の関数が動かしているイメージを写す
+      {
+        Sid    = "ReadStepFunctionsLambdaImage"
+        Effect = "Allow"
+        Action = "lambda:GetFunction"
+        Resource = [
+          for name in var.github_image_source.step_functions_lambda_function_names :
+          "${format(local.github_deploy_arn_prefix, "lambda")}:function:${name}"
+        ]
+      },
+    ])
   })
 }

@@ -50,14 +50,17 @@ module "iam_role" {
     step_functions_ecr_repository_arns   = values(module.ecr.arns_step_functions)
     step_functions_lambda_function_names = values(module.lambda.function_names)
   }
-  # prd には、stg で DB への接続を確かめたイメージを、同じダイジェストのまま写して使う
+  # prd には、stg で DB への接続を確かめたイメージと、stg の添付の処理の関数が動かしているイメージを、
+  # 同じダイジェストのまま写して使う
   github_image_source = {
-    repository                        = local.github_repository
-    owner_id                          = local.github_owner_id
-    repository_id                     = local.github_repository_id
-    environment                       = local.prd_deploy_environment
-    ecr_repository_arn                = module.ecr.arn_backend
-    verified_image_tag_parameter_name = local.verified_image_tag_parameter_name_backend
+    repository                           = local.github_repository
+    owner_id                             = local.github_owner_id
+    repository_id                        = local.github_repository_id
+    environment                          = local.prd_deploy_environment
+    ecr_repository_arn                   = module.ecr.arn_backend
+    verified_image_tag_parameter_name    = local.verified_image_tag_parameter_name_backend
+    step_functions_ecr_repository_arns   = values(module.ecr.arns_step_functions)
+    step_functions_lambda_function_names = values(module.lambda.function_names)
   }
   malware_protection = {
     bucket_arn      = module.s3.arn_attachments
