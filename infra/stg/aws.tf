@@ -436,3 +436,14 @@ module "parameter_store" {
     "cloudfront-distribution-id" = module.cloudfront.distribution_id
   }
 }
+
+module "step_functions" {
+  source         = "../modules/aws/step_functions"
+  env            = local.env
+  aws_account_id = data.aws_caller_identity.current.account_id
+}
+
+import {
+  to = module.step_functions.aws_sfn_state_machine.attachements
+  id = "arn:aws:states:ap-northeast-1:299773314201:stateMachine:rc-attachments-stg"
+}
