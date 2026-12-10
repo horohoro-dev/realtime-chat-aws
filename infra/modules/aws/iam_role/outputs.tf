@@ -101,3 +101,7 @@ output "role_arn_compress_video" {
   value      = try(aws_iam_role.compress_video[0].arn, null)
   depends_on = [aws_iam_role_policy.compress_video]
 }
+
+output "role_arn_chatbot" {
+  value = try(aws_iam_role.chatbot[0].arn, null)
+}

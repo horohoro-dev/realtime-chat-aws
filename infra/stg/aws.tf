@@ -86,6 +86,7 @@ module "iam_role" {
     rds_instance_arns = [module.rds.arn]
     ec2_instance_arns = [module.ec2.nat_1a_arn]
   }
+  chatbot_enabled = true
 }
 
 module "subnet" {
@@ -364,6 +365,47 @@ module "lambda" {
     internal_token_secret_arn = module.secrets_manager.arn_internal_token
     object_key_prefixes       = local.attachments.scan_prefixes
   }
+}
+
+# 開発者への通知。添付の処理の失敗を SNS のトピックに送り、Slack のチャンネルに届ける
+module "sns" {
+  source = "../modules/aws/sns"
+  env    = local.env
+}
+
+module "eventbridge" {
+  source                        = "../modules/aws/eventbridge"
+  env                           = local.env
+  attachments_state_machine_arn = local.attachments.state_machine_arn
+  alerts_topic_arn              = module.sns.topic_arn_alerts
+}
+
+# 公開しない値。人が SSM パラメータストアに置く（docs/operations/slack-alerts.md）。
+# 置く前でも plan が通るよう、パスの下をまとめて読む
+data "aws_ssm_parameters_by_path" "terraform" {
+  path = "/chat/terraform/"
+}
+
+locals {
+  slack_parameter_names = {
+    team_id    = "/chat/terraform/slack-team-id"
+    channel_id = "/chat/terraform/slack-channel-id"
+  }
+  terraform_parameters = zipmap(data.aws_ssm_parameters_by_path.terraform.names, data.aws_ssm_parameters_by_path.terraform.values)
+}
+
+# Slack のワークスペースは、最初の1回だけ人が AWS のコンソールでつなぐ。
+# ワークスペースとチャンネルの ID をパラメータに置くまでは、チャンネルの設定を作らない
+module "chatbot" {
+  count = alltrue([
+    for name in values(local.slack_parameter_names) : contains(data.aws_ssm_parameters_by_path.terraform.names, name)
+  ]) ? 1 : 0
+  source           = "../modules/aws/chatbot"
+  env              = local.env
+  role_arn         = module.iam_role.role_arn_chatbot
+  slack_team_id    = local.terraform_parameters[local.slack_parameter_names.team_id]
+  slack_channel_id = local.terraform_parameters[local.slack_parameter_names.channel_id]
+  sns_topic_arns   = [module.sns.topic_arn_alerts]
 }
 
 module "parameter_store" {

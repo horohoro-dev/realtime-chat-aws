@@ -19,6 +19,7 @@
 | [design/cicd/app-deploy.md](design/cicd/app-deploy.md) | バックエンドを ECS にデプロイする仕組み（ecspresso、GitHub Actions） |
 | [operations/nat-instance-ami.md](operations/nat-instance-ami.md) | NAT インスタンスの AMI の作り方と、NAT インスタンスを作り直す手順 |
 | [operations/rds-restore.md](operations/rds-restore.md) | prd の RDS を AWS Backup の復旧ポイントから復元する手順と、試した結果 |
+| [operations/slack-alerts.md](operations/slack-alerts.md) | AWS からの通知を Slack のチャンネルに届ける設定と、人が先に行う作業 |
 
 作業が進んだら、次のフォルダを足します。
 
