@@ -378,13 +378,13 @@ module "eventbridge" {
 # 公開しない値。人が SSM パラメータストアに置く（docs/operations/slack-alerts.md）。
 # 置く前でも plan が通るよう、パスの下をまとめて読む
 data "aws_ssm_parameters_by_path" "terraform" {
-  path = "/chat/terraform/"
+  path = "/realtime-chat/terraform/"
 }
 
 locals {
   slack_parameter_names = {
-    team_id    = "/chat/terraform/slack-team-id"
-    channel_id = "/chat/terraform/slack-channel-id"
+    team_id    = "/realtime-chat/terraform/slack-team-id"
+    channel_id = "/realtime-chat/terraform/slack-channel-id"
   }
   terraform_parameters = zipmap(data.aws_ssm_parameters_by_path.terraform.names, data.aws_ssm_parameters_by_path.terraform.values)
 }
