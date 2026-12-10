@@ -441,9 +441,3 @@ module "parameter_store" {
     "cloudfront-distribution-id" = module.cloudfront.distribution_id
   }
 }
-
-# この環境の state を置くバケット。名前は backend.tf の bucket と同じにする
-module "tfstate_bucket" {
-  source = "../modules/aws/tfstate_bucket"
-  bucket = "rc-tfstate-${local.env}"
-}

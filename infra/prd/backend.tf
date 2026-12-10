@@ -1,5 +1,5 @@
 # state は prd のアカウントの S3 のバケットに置く。バケットは人がコンソールで作り、
-# aws.tf の module.tfstate_bucket に import して管理する。
+# modules/aws/s3 の aws_s3_bucket.tfstate として import して管理する。
 # plan と apply は手元から、prd のアカウントの認証情報で動かす（docs/operations/terraform-local.md）
 terraform {
   backend "s3" {

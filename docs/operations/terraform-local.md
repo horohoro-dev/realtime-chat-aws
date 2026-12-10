@@ -49,7 +49,7 @@ aws sts get-caller-identity
 
 ## 2. state のバケットを作る（最初の1回）
 
-state を置くバケットは、S3 のコンソールで作ります。Terraform は state を置く場所がないと動かないので、バケットだけは Terraform より先に作ります。作ったバケットは、3章でほかのリソースと一緒に `infra/<環境>` の `module.tfstate_bucket`（`infra/modules/aws/tfstate_bucket`）に取り込み、その後は Terraform で管理します。
+state を置くバケットは、S3 のコンソールで作ります。Terraform は state を置く場所がないと動かないので、バケットだけは Terraform より先に作ります。作ったバケットは、3章でほかのリソースと一緒に `module.s3.aws_s3_bucket.tfstate`（`infra/modules/aws/s3`）として取り込み、その後は Terraform で管理します。
 
 その環境のアカウントにサインインし、「バケットを作成」で次のとおりに作ります。
 
@@ -122,7 +122,7 @@ rm empty.tfplan empty-plan.json
 |---|---|
 | `aws_acm_certificate_validation`（2つ） | import できない。作っても、検証が終わるのを待つだけで AWS は変わらない |
 | `aws_main_route_table_association`（1つ） | import できない。作っても、今のメインのルートテーブルを同じものに付け直すだけ |
-| `module.tfstate_bucket.aws_s3_bucket_policy.main`、`module.tfstate_bucket.aws_s3_bucket_lifecycle_configuration.main` | 2章でコンソールでは付けていない。apply で付く |
+| `module.s3.aws_s3_bucket_policy.tfstate`、`module.s3.aws_s3_bucket_lifecycle_configuration.tfstate` | 2章でコンソールでは付けていない。apply で付く |
 | stg だけ：PR #271 で足したリソース（`module.sns`、`module.eventbridge`、`module.iam_role.aws_iam_role.chatbot[0]`、`module.chatbot[0]`） | HCP Terraform が止まった後にマージしたので、まだ AWS にない。apply で作られる |
 
 ほかに「AWS に見つからない」「調べられない」が出たら、apply に進みません。コンソールでそのリソースを探し、スクリプトの調べ方か、コードと実物のずれを直します。
