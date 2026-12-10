@@ -176,7 +176,7 @@ push で動いたときは、サービスが今動かしているイメージの
 
 ## 4. デプロイ用のロール
 
-ワークフローは GitHub Actions の OIDC で、ロール `github-deploy-<env>` を引き受けます。Terraform の apply 用のロール（`hcp-terraform-apply-<env>`）とは分け、アプリのデプロイに要る権限だけを付けます。
+ワークフローは GitHub Actions の OIDC で、ロール `github-deploy-<env>` を引き受けます。Terraform の権限は付けず、アプリのデプロイに要る権限だけを付けます。
 
 | 項目 | 内容 |
 |---|---|

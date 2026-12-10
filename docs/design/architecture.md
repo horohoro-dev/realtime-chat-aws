@@ -251,7 +251,7 @@ Route 53 → CloudFront ＋ WAF
 - ワークフローを変えた PR で、pinact でアクションが SHA で固定され、版のコメントがその SHA と合っているかを確かめる
 - コンテナイメージと Lambda のビルド、ECR への登録、stg への自動デプロイ、prd への承認付きのデプロイ
 
-方針（決定）：Terraform の plan と apply は、GitHub Actions ではなく HCP Terraform の VCS 連携で動かします。develop 向けの PR で stg の plan、develop へのマージで stg の plan、承認、apply を動かします。main 向けの PR で prd の plan、main へのマージで prd の plan、承認、apply を動かします。ワークスペースの設定と認証は [Terraform の CI/CD](cicd/terraform.md) に、この形を選んだ理由は [ADR-0003](../adr/0003-terraform-hcp-terraform.md) にあります。HCP Terraform が使えない間は、state を S3 に置き、plan と apply を手元から動かします（[ADR-0010](../adr/0010-terraform-local-s3-backend.md)）。
+方針（決定）：Terraform の state は環境ごとのアカウントの S3 に置き、plan と apply は手元から動かします。GitHub Actions では Terraform を動かしません。PR を作る人が手元で plan を確かめ、stg は develop へ、prd は main へのマージの後に apply します。仕組みは [Terraform の CI/CD](cicd/terraform.md) に、この形を選んだ理由は [ADR-0010](../adr/0010-terraform-local-s3-backend.md) にあります。
 
 方針（決定）：アプリは、develop への push で stg に自動でデプロイし、main への push で prd に承認付きでデプロイします。prd のデプロイは、GitHub の Environment `prd` の承認の後に動き、stg で DB への接続を確かめたイメージを、同じダイジェストのまま prd の ECR に写して使います。main からイメージを作り直しません。詳しくは [アプリのデプロイ](cicd/app-deploy.md) の「8. prd へのデプロイ」にあります。
 

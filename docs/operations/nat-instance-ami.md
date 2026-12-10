@@ -6,7 +6,7 @@ NAT インスタンスの AMI の作り方と使い方の手順です。NAT イ�
 
 NAT インスタンスを置く場所と台数は、[構成の全体像](../design/architecture.md)の 3.5 と 3.6 にあります。
 
-> HCP Terraform が使えない間（[ADR-0010](../adr/0010-terraform-local-s3-backend.md)）は、この手順の HCP Terraform の操作を、[Terraform を手元から動かす手順](terraform-local.md)の操作に読み替えます。
+> Terraform の plan と apply は、[Terraform を手元から動かす手順](terraform-local.md)に沿って手元から動かします。
 
 ## 1. AMI に入るものと入らないもの
 
@@ -83,10 +83,10 @@ NAT インスタンスは Terraform（`infra/modules/aws/ec2`）で管理して�
 ### 5.2 手順
 
 1. 作り直すインスタンスの `ami_id` を、その環境の NAT の AMI の ID にする（5.1 の表）。
-2. PR を作り、HCP Terraform の plan で、そのインスタンスだけが作り直し（`-/+`）になることを確かめる。
+2. PR を作り、手元の plan で、そのインスタンスだけが作り直し（`-/+`）になることを確かめる。
    - プライベートのルートテーブルも、新しい ENI に向けるための変更（`~`）になる。
-3. マージし、ワークスペースの画面で plan を確かめてから「Confirm & Apply」を押す。
-   - stg は develop、prd は main へのマージで run が動く。
+3. マージし、マージ先のブランチで plan を確かめてから、手元で apply する。
+   - stg は develop、prd は main で動かす。
    - apply のあいだ、その AZ のプライベートサブネットは外に出られない。
 4. 新しいインスタンスに Session Manager で入り、4章の手順 1 のコマンドで NAT の設定を確かめる。
 5. VPC → ルートテーブルで、その AZ のプライベートのルートテーブル（`rc-rtb-private-<AZ>-<env>`）を開く。`0.0.0.0/0` の経路が新しいインスタンスの ENI に向き、状態が「アクティブ」になっていることを確かめる。

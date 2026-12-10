@@ -1,15 +1,16 @@
 # Terraform を手元から動かす手順
 
 作成日：2026-12-10
+更新日：2026-12-10
 
-HCP Terraform が使えない間（[ADR-0010](../adr/0010-terraform-local-s3-backend.md)）、stg と prd の plan と apply は手元から動かします。state は、それぞれの環境のアカウントの S3 のバケットに置きます。
+stg と prd の plan と apply は手元から動かします（[ADR-0010](../adr/0010-terraform-local-s3-backend.md)）。state は、それぞれの環境のアカウントの S3 のバケットに置きます。
 
 | 環境 | ルート | state のバケット | キー |
 |---|---|---|---|
 | stg | `infra/stg` | `rc-tfstate-stg` | `stg/terraform.tfstate` |
 | prd | `infra/prd` | `rc-tfstate-prd` | `prd/terraform.tfstate` |
 
-最初の1回だけ、2章でバケットをコンソールで作り、3章で今あるリソースを新しい state に取り込みます。その後の変更は4章の手順で行います。
+2章と3章は、HCP Terraform から移したときに stg と prd で1回ずつ行った手順です（2026-12-10、#275）。state を失って取り込み直すときにも使います。普段の変更は4章の手順で行います。
 
 ## 1. 準備
 
@@ -26,11 +27,7 @@ HCP Terraform が使えない間（[ADR-0010](../adr/0010-terraform-local-s3-bac
 
 ### 1.3 AWS の認証
 
-IAM Identity Center で、stg と prd のアカウントにそれぞれプロファイルを作ります。apply は、ネットワーク、IAM、データベースなどすべてのリソースを作り変えるので、当面は `AdministratorAccess` の permission set を使います。この文書では、プロファイルの名前を `rc-stg`、`rc-prd` とします。
-
-```bash
-aws sso login --profile rc-stg
-```
+stg と prd のアカウントに、それぞれ AWS CLI のプロファイルを作ります。IAM Identity Center のプロファイルでも、IAM ユーザーのアクセスキーでもかまいません。apply は、ネットワーク、IAM、データベースなどすべてのリソースを作り変えるので、`AdministratorAccess` の権限を使います。この文書では、プロファイルの名前を `rc-stg`、`rc-prd` とします。
 
 ```bash
 export AWS_PROFILE=rc-stg
@@ -40,7 +37,7 @@ export AWS_PROFILE=rc-stg
 aws sts get-caller-identity
 ```
 
-`AWS_PROFILE` を、作業する環境のプロファイルにしてから Terraform を動かします。違うアカウントの認証情報では、state のバケットを読めないので、`terraform init` が失敗します。
+`AWS_PROFILE` を、作業する環境のプロファイルにしてから Terraform を動かします。違うアカウントの認証情報では、state のバケットを読めないので、`terraform init` が失敗します。IAM Identity Center のプロファイルなら、先に `aws sso login --profile rc-stg` でログインします。`~/.aws/config` の同じ名前のプロファイルに `sso_` で始まる設定があると、`~/.aws/credentials` のアクセスキーより SSO が使われます。
 
 ### 1.4 ブランチ
 
@@ -123,9 +120,12 @@ rm empty.tfplan empty-plan.json
 | `aws_acm_certificate_validation`（2つ） | import できない。作っても、検証が終わるのを待つだけで AWS は変わらない |
 | `aws_main_route_table_association`（1つ） | import できない。作っても、今のメインのルートテーブルを同じものに付け直すだけ |
 | `module.s3.aws_s3_bucket_policy.tfstate`、`module.s3.aws_s3_bucket_lifecycle_configuration.tfstate` | 2章でコンソールでは付けていない。apply で付く |
-| stg だけ：PR #271 で足したリソース（`module.sns`、`module.eventbridge`、`module.iam_role.aws_iam_role.chatbot[0]`、`module.chatbot[0]`） | HCP Terraform が止まった後にマージしたので、まだ AWS にない。apply で作られる |
+| まだ apply していない変更で足したリソース | AWS にまだない。apply で作られる。2026-12-10 の stg では、PR #271 の `module.sns`、`module.eventbridge`、`module.iam_role.aws_iam_role.chatbot[0]` がこれだった |
 
 ほかに「AWS に見つからない」「調べられない」が出たら、apply に進みません。コンソールでそのリソースを探し、スクリプトの調べ方か、コードと実物のずれを直します。
+
+- 全部が「調べられない」になり、理由が `Token has expired` などの認証のエラーなら、AWS の認証が切れています。ログインし直してから、スクリプトだけを動かし直します（`empty-plan.json` は作り直さなくてよい）。
+- 空の plan に出てこないリソースは、スクリプトが import ブロックを作りません。`count` が、まだ分からない値（ほかのリソースの ARN など）に左右されるリソースがそうなることがあります。3.4 の plan の add に、AWS にあるはずのリソースが出たら、AWS にあることを確かめてから、`imports.tf` に import ブロックを手で足します。2026-12-10 の stg では、`module.iam_role.aws_iam_role_policy.ecs_task_api_attachments[0]`（ID は `rc-api-task-stg:attachments`）がこれだった
 
 `imports.tf` と `empty-plan.json` には、アカウント ID の入った ARN が入ります。`.gitignore` に入っているので、コミットされません。
 
@@ -135,24 +135,47 @@ rm empty.tfplan empty-plan.json
 terraform plan -out=import.tfplan
 ```
 
-最後の行の `Plan: <n> to import, <n> to add, <n> to change, 0 to destroy.` を見ます。
+最後の行の `Plan: <n> to import, <n> to add, <n> to change, <n> to destroy.` を見ます。DNS の名前解決が一時的に失敗する（`dial tcp: lookup ...: no such host`）ときは、`-parallelism=5` を付けて同時のリクエストを減らします。
 
-- **destroy が 0 で、`must be replaced`（`-/+`）が1つもないこと。** 1つでもあれば apply しません。コードと実物がずれています。
-- **add は、3.3 の一覧のものだけであること。**
-- **change は、次のものだけであること。** `terraform show import.tfplan` で、1つずつ中身を見ます。
+import 以外の変更は、次のコマンドで一覧にします。
 
-| change | 内容 |
+```bash
+terraform show -json import.tfplan | jq -r '.resource_changes[] | select(.change.actions != ["no-op"]) | "\(.change.actions | join(","))\t\(.address)"'
+```
+
+update で変わる属性の名前は、次のコマンドで出します。値は出しません。
+
+```bash
+terraform show -json import.tfplan | jq -r '.resource_changes[] | select(.change.actions == ["update"]) | .address as $a | (.change.before // {}) as $b | (.change.after // {}) as $f | [(($b + $f) | keys[]) | select($b[.] != $f[.])] | "\($a)\t\(join(","))"'
+```
+
+**置き換え（`delete,create`）は、次のものだけであること。** ほかに1つでもあれば apply しません。コードと実物がずれています。
+
+| 置き換え | 理由と影響 |
 |---|---|
-| `aws_secretsmanager_secret_version` の `django_secret_key`（stg と prd）と `internal_token`（stg） | `secret_string_wo_version` が `null` から `1` になる。値を write-only の引数で書くので、import では版の番号が state に入らない。apply すると、新しい値を作って書き込む（3.6） |
-| Terraform だけが持つ引数 | AWS から読めない引数が、`null` から既定の値になる。たとえば `aws_db_instance` の `skip_final_snapshot`、`final_snapshot_identifier`、`aws_s3_bucket` の `force_destroy`、`aws_secretsmanager_secret` の `recovery_window_in_days` |
-| stg だけ：PR #271 で変えたリソース | `module.iam_role` などの、まだ apply していない変更 |
+| `module.secrets_manager.aws_secretsmanager_secret_version.django_secret_key`、`internal_token[0]`（stg） | 値を write-only の引数で書くので、import した `secret_string` と合わない。apply すると新しい値になる（3.6） |
+| `module.cognito.aws_cognito_user_pool_client.backend` | import では `generate_secret` が state に入らないので、作り直しになる。クライアント ID とシークレットが新しくなる（3.6）。ユーザープールと利用者はそのまま |
+| `module.cognito.aws_cognito_managed_login_branding.backend`、`module.secrets_manager.aws_secretsmanager_secret_version.cognito_client_secret` | 上のクライアントの作り直しに伴うもの |
 
-ほかの change は、AWS が Terraform の外で変えられたか、コードが実物と違うことを示します。apply せずに、どちらに合わせるかを決めます。
+**作る（`create`）は、3.3 の一覧のものだけであること。**
+
+**update は、次のものだけであること。**
+
+| update | 内容 |
+|---|---|
+| Terraform だけが持つ引数 | AWS から読めない引数が、`null` から既定の値になる。`aws_route53_record` の `allow_overwrite`、`aws_cloudfront_function` の `publish`、`aws_db_instance` の `apply_immediately`、`skip_final_snapshot`、`final_snapshot_identifier`、`manage_master_user_password`、`aws_secretsmanager_secret` の `recovery_window_in_days`、`force_overwrite_replica_secret` |
+| `aws_db_instance` の `engine_version` | AWS の値（例：`17.9`）から、コードの `17` になる。メジャーバージョンだけを送ると、RDS は今のマイナーバージョンが既定より古いときだけ上げるので、版は変わらない |
+| `aws_db_parameter_group` の `parameter` | `rds.force_ssl = 1` を書き直す。PostgreSQL 17 の既定の値と同じなので、動きは変わらない |
+| `aws_lb_listener` の `default_action` | 転送先のターゲットグループは同じ。AWS が返す `forward` の形と、コードの書き方が違うだけ |
+| `module.s3.aws_s3_bucket.tfstate` の `tags` | コンソールで作ったバケットに `Name` のタグが付く |
+| `module.parameter_store.aws_ssm_parameter.ecspresso["cognito-client-id"]` | Cognito のクライアントの作り直しで、新しい ID になる |
+
+ほかの update は、AWS が Terraform の外で変えられたか、コードが実物と違うことを示します。apply せずに、どちらに合わせるかを決めます。
 
 ### 3.5 apply する
 
 ```bash
-terraform apply import.tfplan
+terraform apply -parallelism=5 import.tfplan
 ```
 
 ```bash
@@ -165,13 +188,13 @@ terraform plan
 
 最後の plan が `No changes.` になることを確かめます。
 
-### 3.6 作り直したシークレットに合わせる
+### 3.6 作り直したシークレットとクライアントに合わせる
 
-3.4 のとおり、apply で Django の `SECRET_KEY`（stg と prd）と、内部向けのトークン（stg）が新しい値になります。
+3.4 のとおり、apply で Django の `SECRET_KEY`（stg と prd）、内部向けのトークン（stg）、Cognito のアプリのクライアントの ID とシークレットが新しくなります。
 
+- **API のデプロイのワークフローを動かし直すまで、ログインできません。** API のタスクは、クライアント ID をデプロイのときに、シークレットを起動のときに読むためです。stg は deploy-stg を develop で、prd は deploy-prd を main で動かします。
 - `SECRET_KEY` が変わると、ログインしている利用者のセッションが切れます。もう一度ログインすれば使えます。
-- API のタスクは、起動したときにシークレットを読みます。夜間の停止の後の起動（12:00）で、新しい値を読みます。すぐに切り替えるときは、API のデプロイのワークフローを動かし直します。
-- 結果を知らせる Lambda（`rc-notify-result-stg`、`rc-scan-result-stg`）は、実行環境が続く間、前のトークンを使い続けます（`backend/ops/step-functions/*/handler.py`）。古い実行環境が残っている間は、API がその通知を拒みます。Lambda のデプロイのワークフローを動かし直すと、新しい実行環境に切り替わります。
+- 結果を知らせる Lambda（`rc-notify-result-stg`、`rc-scan-result-stg`）は、実行環境が続く間、前のトークンを使い続けます（`backend/ops/step-functions/*/handler.py`）。deploy-step-functions-stg を develop で動かし直すと、新しい実行環境に切り替わります。このワークフローは main にないので、GitHub の画面に「Run workflow」が出ません。`gh workflow run deploy-step-functions-stg.yml --ref develop` で動かします。
 
 ## 4. 普段の plan と apply
 
@@ -197,7 +220,7 @@ rm tfplan
 ```
 
 - plan を確かめてから、その plan ファイルを apply します。`terraform apply` を plan ファイルなしで動かしません。
-- apply したら、PR に「apply した」と、`Apply complete!` の行を書き残します。手元から動かすと、HCP Terraform の run のような記録が残らないためです。
+- apply したら、PR に「apply した」と、`Apply complete!` の行を書き残します。手元から動かした apply は、ほかに記録が残らないためです。
 
 ### 4.3 ロック
 
@@ -212,7 +235,3 @@ terraform force-unlock <ロックの ID>
 ### 4.4 state を前の版に戻す
 
 バケットはバージョニングを有効にしています。apply が state を壊したときは、S3 のコンソールで `<環境>/terraform.tfstate` の「バージョン」から、前の版をダウンロードして上げ直します。戻した後は、`terraform plan` で、state と実物のずれを確かめます。古い版は 90 日で消えます。
-
-## 5. HCP Terraform に戻すとき
-
-HCP Terraform を使い続けるかは #274 で決めます。戻すときは、`backend.tf` を `cloud {}` に戻し、`terraform init -migrate-state` で S3 の state をワークスペースに移します。HCP 用の IAM ロールに付けた拒否のポリシーを外すのは、移した後にします。

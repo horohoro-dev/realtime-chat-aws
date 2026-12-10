@@ -7,11 +7,6 @@ locals {
   auth_host = "auth.${local.base_host}"
   alb_host  = "alb.${local.base_host}"
 
-  # HCP Terraform の組織、プロジェクト、ワークスペース
-  hcp_organization = "horohoro-dev"
-  hcp_project      = "realtime-chat"
-  hcp_workspace    = "realtime-chat-${local.env}"
-
   # GitHub Actions のデプロイ（.github/workflows/deploy-stg.yml）は、このブランチへの push で動く
   github_repository = "horohoro-dev/realtime-chat-aws"
   # GitHub の API（GET /repos/<owner>/<name>）の owner.id と id
