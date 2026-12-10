@@ -28,6 +28,14 @@ locals {
     keep_image_count = 5
     # デプロイが成功したイメージ（deployed- のタグ）を残す数
     keep_deployed_image_count = 5
+    # 添付の処理の Lambda の関数の、backend/ops/step-functions/ のフォルダの名前。
+    # リポジトリは rc-<フォルダの名前>-prd。.github/workflows/deploy-step-functions-prd.yml の matrix と合わせる
+    step_functions = ["compress-image", "thumbnail-pdf", "notify-result", "compress-video", "scan-result"]
+  }
+
+  # 添付の処理の Lambda の関数の名前。modules/aws/lambda が作る関数の名前（rc-<フォルダの名前>-<env>）と合わせる
+  step_functions_lambda_function_names = {
+    for name in local.ecr.step_functions : name => "rc-${name}-${local.env}"
   }
 
   ecs = {

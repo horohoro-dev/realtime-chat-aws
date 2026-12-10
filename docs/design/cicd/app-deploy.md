@@ -340,8 +340,9 @@ stg と prd は別の AWS アカウントです。prd のジョブは、stg の�
 | 項目 | `github-image-source-stg` |
 |---|---|
 | 引き受けられるジョブ | `repo:horohoro-dev@<オーナーの ID>/realtime-chat-aws@<リポジトリの ID>:environment:prd`（完全一致）。Environment `prd` を付けたジョブだけ |
-| ECR | ログインと、`rc-backend-stg` のイメージの読み取り（リポジトリの URL、イメージのダイジェスト、イメージの取得）。書き込みはできない |
+| ECR | ログインと、`rc-backend-stg` と添付の処理の関数の `rc-<フォルダ名>-stg` のイメージの読み取り（リポジトリの URL、イメージのダイジェスト、イメージの取得）。書き込みはできない |
 | Parameter Store | `/realtime-chat/stg/backend/verified-image-tag` の読み取り |
+| Lambda | 添付の処理の関数 `rc-<フォルダ名>-stg` の `lambda:GetFunction`（動かしているイメージを読む） |
 
 ### prd のデプロイ用のロール
 
@@ -350,7 +351,8 @@ stg と prd は別の AWS アカウントです。prd のジョブは、stg の�
 | 項目 | `github-deploy-prd` |
 |---|---|
 | 引き受けられるジョブ | `repo:horohoro-dev@<オーナーの ID>/realtime-chat-aws@<リポジトリの ID>:environment:prd`（完全一致）。ジョブに Environment を付けると、`sub` の最後はブランチではなく Environment の名前になる。main だけから動かすことは、Environment の保護のルールで決める |
-| ECR | ログインと、`rc-backend-prd` への push（イメージを写す）、`deployed-` のタグの追加 |
+| ECR | ログインと、`rc-backend-prd` と添付の処理の関数の `rc-<フォルダ名>-prd` への push（イメージを写す）、`deployed-` のタグの追加 |
+| Lambda | 添付の処理の関数 `rc-<フォルダ名>-prd` の `lambda:UpdateFunctionCode` と `lambda:GetFunction` |
 
 ECR の push の権限があるので、このロールは prd の ECR に、stg を通らないイメージも push できます。このロールを引き受けられるのは、承認された `deploy` のジョブだけです。
 
@@ -362,3 +364,21 @@ ECR の push の権限があるので、このロールは prd の ECR に、stg
 4. output の2つのロールの ARN を、Environment `prd` の Secrets に入れる
 5. Actions の画面で deploy-prd を main で動かし（Run workflow）、承認する
 6. ターゲットグループのターゲットが2つ healthy で、1a と 1c に分かれていることを確かめる
+
+### 添付の処理の Lambda の関数
+
+`.github/workflows/deploy-step-functions-prd.yml` は、main への push で `backend/ops/step-functions/` かこのワークフローが変わったときに動き、stg の添付の処理の関数（`rc-<フォルダ名>-stg`）が動かしているイメージを、同じダイジェストのまま prd の ECR（`rc-<フォルダ名>-prd`）に写して、prd の関数（`rc-<フォルダ名>-prd`）を更新します。prd でイメージを作り直しません。ジョブは deploy-prd と同じ Environment `prd` を付けた1つで、承認は run ごとに1回です。ロールも deploy-prd と同じものを使います。
+
+stg の関数のイメージのタグは、deploy-step-functions-stg が付ける `deployed-<commit の SHA の先頭12文字>` です。関数ごとに、次をすべて満たせば写します。
+
+- stg の関数のイメージのタグが `deployed-` で始まる
+- タグの commit が、main の今の commit に含まれる
+- タグの commit から main の今の commit までに、関数のフォルダ（`backend/ops/step-functions/<フォルダ名>`）が変わっていない
+
+満たさない関数は写さず、ほかの関数を写した後に、理由を出して失敗で終えます。写す元は、stg の関数の `ResolvedImageUri`（ダイジェスト）で指します。写し方は「イメージの写し方」と同じで、prd の ECR には同じタグ `deployed-<SHA>` で置きます。
+
+prd の関数は Terraform（infra/prd の `module.lambda`）が作り、作るときは ECR にあるいちばん新しいイメージを使います。そのため、最初は次の順で置きます。関数がまだないときは、このワークフローはイメージを写すだけにします。
+
+1. ECR のリポジトリと、2つのロールの権限を prd と stg に apply する
+2. deploy-step-functions-prd を main で動かし、prd の ECR にイメージを写す
+3. Lambda の関数、ステートマシンなどを prd に apply する

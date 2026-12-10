@@ -1,0 +1,149 @@
+# main への push で、stg の添付の処理の Lambda の関数（rc-<フォルダ名>-stg）が動かしているイメージを、
+# 同じダイジェストのまま prd の ECR（rc-<フォルダ名>-prd）に写し、prd の関数（rc-<フォルダ名>-prd）を更新する。
+# prd でイメージを作り直さない。
+#
+# 関数ごとに、次を確かめてから写す。確かめられない関数があれば、その関数は写さず、最後にジョブを失敗にする
+# - stg の関数のイメージのタグが deployed-<commit の SHA の先頭12文字>（deploy-step-functions-stg が付けるタグ）
+# - その commit が main に入っていて、その commit から main までに、関数のフォルダ（backend/ops/step-functions/<フォルダ名>）が
+#   変わっていない
+#
+# prd の関数は Terraform（infra/prd の module.lambda）が作る。関数を作るときは ECR にあるいちばん新しいイメージを使うので、
+# 関数がまだないときは、イメージを写すだけにする
+#
+# AWS に触れる手順は、GitHub の Environment prd を付けた1つのジョブにまとめる。
+# Environment の保護のルールで人が承認するまで、ジョブは始まらず、AWS のロールも引き受けない。
+# ロールの ARN は、GitHub の Environment prd の Secrets に置く（deploy-prd と同じもの）。
+#   AWS_IMAGE_SOURCE_ROLE_ARN_STG：infra/stg の output role_arn_github_image_source
+#   AWS_DEPLOY_ROLE_ARN_PRD：infra/prd の output role_arn_github_deploy
+name: deploy-step-functions-prd
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "backend/ops/step-functions/**"
+      - ".github/workflows/deploy-step-functions-prd.yml"
+  workflow_dispatch:
+
+concurrency:
+  group: deploy-step-functions-prd
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+env:
+  AWS_REGION: ap-northeast-1
+  # infra/prd/variables.tf の ecr.step_functions と合わせる
+  FUNCTIONS: compress-image thumbnail-pdf notify-result compress-video scan-result
+
+jobs:
+  deploy:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    environment:
+      name: prd
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      # stg のイメージの commit と main との差分を見るので、履歴をすべて取る
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      - uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
+        with:
+          role-to-assume: ${{ secrets.AWS_IMAGE_SOURCE_ROLE_ARN_STG }}
+          aws-region: ${{ env.AWS_REGION }}
+          # 公開リポジトリの Actions のログに、AWS のアカウント ID を出さない
+          mask-aws-account-id: true
+
+      - name: stg の関数が動かしているイメージを決める
+        env:
+          REGISTRY_AUTH_FILE: ${{ runner.temp }}/containers-auth.json
+        run: |
+          sources="$RUNNER_TEMP/sources.tsv"
+          problems="$RUNNER_TEMP/problems.txt"
+          : > "$sources"
+          : > "$problems"
+          registry=""
+          for function in $FUNCTIONS; do
+            code=$(aws lambda get-function --function-name "rc-${function}-stg" --query Code --output json)
+            image_uri=$(jq -r .ImageUri <<< "$code")
+            digest=$(jq -r .ResolvedImageUri <<< "$code")
+            digest=${digest##*@}
+            registry=${image_uri%%/*}
+            tag=${image_uri##*:}
+            echo "${function}: stg のタグ ${tag}、ダイジェスト ${digest}"
+            if [[ "$tag" != deployed-* ]]; then
+              echo "${function}: stg の関数のイメージのタグ ${tag} は deployed- で始まりません。deploy-step-functions-stg を develop で Run workflow してください" >> "$problems"
+              continue
+            fi
+            commit=${tag#deployed-}
+            if ! git rev-parse --verify --quiet "${commit}^{commit}" > /dev/null; then
+              echo "${function}: stg のイメージの commit ${commit} が見つかりません" >> "$problems"
+            elif ! git merge-base --is-ancestor "$commit" HEAD; then
+              echo "${function}: stg のイメージの commit ${commit} は、main に入っていません。その commit を含む develop を main にマージしてから Run workflow してください" >> "$problems"
+            elif ! git diff --quiet "$commit" HEAD -- "backend/ops/step-functions/${function}"; then
+              echo "${function}: stg のイメージ（${commit}）から main までに、backend/ops/step-functions/${function} が変わっています。deploy-step-functions-stg がこの変更を stg に配置し終えてから Run workflow してください" >> "$problems"
+            else
+              printf '%s\t%s\t%s\n' "$function" "$tag" "${image_uri%:*}@${digest}" >> "$sources"
+            fi
+          done
+          if [ -s "$sources" ]; then
+            aws ecr get-login-password | skopeo login --username AWS --password-stdin "$registry"
+          fi
+
+      - uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
+        with:
+          role-to-assume: ${{ secrets.AWS_DEPLOY_ROLE_ARN_PRD }}
+          aws-region: ${{ env.AWS_REGION }}
+          mask-aws-account-id: true
+
+      # --preserve-digests は、ダイジェストが変わる写し方（圧縮のし直しなど）になるときに失敗する。
+      # タグは書き換えられない（immutable）ので、同じタグがあれば写さず、ダイジェストだけを確かめる
+      - name: イメージを prd の ECR に写し、関数を更新する
+        env:
+          REGISTRY_AUTH_FILE: ${{ runner.temp }}/containers-auth.json
+        run: |
+          account=$(aws sts get-caller-identity --query Account --output text)
+          echo "::add-mask::${account}"
+          registry="${account}.dkr.ecr.${AWS_REGION}.amazonaws.com"
+          aws ecr get-login-password | skopeo login --username AWS --password-stdin "$registry"
+          while IFS=$'\t' read -r function tag source; do
+            repository="rc-${function}-prd"
+            if aws ecr describe-images --repository-name "$repository" \
+                --image-ids "imageTag=$tag" > /dev/null 2>&1; then
+              echo "${function}: タグ ${tag} のイメージは prd の ECR にあるので、写しません"
+            else
+              skopeo copy --preserve-digests "docker://$source" "docker://$registry/$repository:$tag"
+            fi
+            digest=$(aws ecr describe-images --repository-name "$repository" --image-ids "imageTag=$tag" \
+              --query 'imageDetails[0].imageDigest' --output text)
+            if [ "$digest" != "${source##*@}" ]; then
+              echo "::error::${function}: prd の ECR のタグ ${tag} のイメージは、stg の関数のイメージとダイジェストが違います"
+              exit 1
+            fi
+            if ! error=$(aws lambda get-function --function-name "$repository" 2>&1 > /dev/null); then
+              if grep -q ResourceNotFoundException <<< "$error"; then
+                echo "${function}: 関数 ${repository} がまだないので、イメージを写すだけにしました"
+                continue
+              fi
+              echo "$error"
+              exit 1
+            fi
+            aws lambda update-function-code --function-name "$repository" \
+              --image-uri "$registry/$repository:$tag" > /dev/null
+            aws lambda wait function-updated-v2 --function-name "$repository"
+            echo "${function}: ${repository} を ${tag} のイメージに更新しました"
+          done < "$RUNNER_TEMP/sources.tsv"
+
+      - name: 写せなかった関数を確かめる
+        run: |
+          if [ -s "$RUNNER_TEMP/problems.txt" ]; then
+            while read -r line; do echo "::error::$line"; done < "$RUNNER_TEMP/problems.txt"
+            exit 1
+          fi
