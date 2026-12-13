@@ -45,6 +45,7 @@ realtime-chat-aws/
 │   ├── overview.md               # 概要。初めて読む人向け
 │   ├── roadmap.md                # Step ごとの作業計画
 │   ├── adr/                      # ADR。README.md に一覧と書き方
+│   ├── ideas/                    # 作るかどうかを決めていない機能の案。README.md に一覧
 │   ├── design/
 │   │   ├── architecture.md       # AWS 構成の全体像と、論点ごとの方針
 │   │   ├── step1-app.md          # Step 1 のアプリのモデル、API、画面、仮のログイン

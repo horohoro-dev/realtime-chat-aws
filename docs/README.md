@@ -1,7 +1,7 @@
 # 文書の目次
 
 作成日：2026-11-25
-更新日：2026-12-10
+更新日：2026-12-13
 
 初めて読む場合は [overview.md](overview.md) から読んでください。
 
@@ -15,6 +15,7 @@
 | [design/step1-app.md](design/step1-app.md) | Step 1 のアプリのモデル、API、画面、仮のログイン |
 | [design/step6-attachments.md](design/step6-attachments.md) | Step 6 の添付ファイルのアップロード、検査、サムネイル、失敗の通知 |
 | [adr/](adr/README.md) | 設計の判断の記録（ADR） |
+| [ideas/](ideas/README.md) | 作るかどうかを決めていない機能の案と下調べ |
 | [design/cicd/terraform.md](design/cicd/terraform.md) | Terraform の plan と apply の仕組み（state を S3 に置き、手元から動かす） |
 | [design/cicd/app-deploy.md](design/cicd/app-deploy.md) | バックエンドを ECS にデプロイする仕組み（ecspresso、GitHub Actions） |
 | [operations/nat-instance-ami.md](operations/nat-instance-ami.md) | NAT インスタンスの AMI の作り方と、NAT インスタンスを作り直す手順 |
