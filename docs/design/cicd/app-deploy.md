@@ -197,7 +197,7 @@ push で動いたときは、サービスが今動かしているイメージの
 
 ## 5. 最初のデプロイ
 
-1. Terraform の変更を develop にマージし、stg のワークスペースで apply する
+1. Terraform の変更を develop にマージし、stg に手元から apply する（[Terraform を手元から動かす手順](../../operations/terraform-local.md)）
 2. output `role_arn_github_deploy` の値を、リポジトリの Secrets の `AWS_DEPLOY_ROLE_ARN_STG` に入れる
 3. Actions の画面で deploy-stg を develop で動かす（Run workflow）。マージのときに動いた run は、Secrets がないので失敗している
 4. ターゲットグループのターゲットが healthy になったことを確かめる
@@ -358,9 +358,9 @@ ECR の push の権限があるので、このロールは prd の ECR に、stg
 
 ### 最初のデプロイ
 
-1. Terraform の変更を develop にマージし、stg のワークスペースで apply する（`github-image-source-stg` ができる）
+1. Terraform の変更を develop にマージし、stg に手元から apply する（`github-image-source-stg` ができる）
 2. GitHub の Environment `prd` を作り、Required reviewers と Deployment branches を設定する。main にマージする前に作る。ワークフローが参照した Environment がないと、GitHub は保護のルールのない Environment を作り、承認なしでジョブを動かす
-3. develop から main への PR をマージし、prd のワークスペースで apply する（`github-deploy-prd` ができる）。main へのマージで動いた run は、承認しても、Environment の Secrets がないので AWS に入れずに失敗する
+3. develop から main への PR をマージし、prd に手元から apply する（`github-deploy-prd` ができる）。main へのマージで動いた run は、承認しても、Environment の Secrets がないので AWS に入れずに失敗する
 4. output の2つのロールの ARN を、Environment `prd` の Secrets に入れる
 5. Actions の画面で deploy-prd を main で動かし（Run workflow）、承認する
 6. ターゲットグループのターゲットが2つ healthy で、1a と 1c に分かれていることを確かめる

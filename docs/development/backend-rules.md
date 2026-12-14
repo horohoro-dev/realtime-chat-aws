@@ -39,6 +39,7 @@
 | `apps/**/views.py` | `ARG001` | Django のビュー関数は、使わなくても `request` を受け取る |
 | `config/settings/local.py`、`test.py` | `S105` | `SECRET_KEY` が、公開してよい固定の値 |
 | `**/migrations/` | `E501`、`RUF012` | Django が生成するファイル |
+| `manage.py` | `PLC0415` | Django が生成する `manage.py` は、関数の中で import する |
 
 ## 3. 抑止の書き方
 

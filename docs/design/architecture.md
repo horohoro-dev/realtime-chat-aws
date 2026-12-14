@@ -1,7 +1,7 @@
 # 構成の全体像
 
 作成日：2026-11-25
-更新日：2026-12-10
+更新日：2026-12-14
 
 この文書は、AWS 構成の全体像と、主な論点に対する方針をまとめたものです。決めた方針は [ADR](../adr/README.md) に理由を残します。「方針（未決定）」と書いた項目は、まだ ADR がない現時点の案です。料金に関する記述は確かめていない見込みで、作る段階で AWS の料金ページで確かめます。
 
@@ -59,7 +59,7 @@ Route 53 → CloudFront ＋ WAF
 
 方針（決定）：WebSocket を使い、ECS の Django（Django Channels）で受けます。複数のタスクの間の配信には ElastiCache を使います。理由とほかの案との比較は [ADR-0001](../adr/0001-realtime-websocket-elasticache.md) にあります。
 
-最初の段階ではメッセージを数秒ごとに取りに行く方式（ポーリング）で作り、[作業計画](../roadmap.md)の Step 5 で WebSocket に置き換えます。
+Step 1 ではメッセージを数秒ごとに取りに行く方式（ポーリング）で作り、[作業計画](../roadmap.md)の Step 5 で WebSocket に置き換えました。
 
 方針（決定）：Step 5 の作り方は [ADR-0007](../adr/0007-websocket-elasticache-serverless.md) にあります。
 
@@ -114,7 +114,7 @@ Route 53 → CloudFront ＋ WAF
 
 ### 3.5 ネットワーク
 
-方針（未決定）：ECS のタスクと RDS と ElastiCache はプライベートサブネットに置きます。外への通信は、パブリックサブネットの NAT インスタンスが中継します。NAT ゲートウェイより料金を抑えるためです。prd は AZ ごとに NAT インスタンスを1台置きます。
+方針（決定）：ECS のタスクと RDS と ElastiCache はプライベートサブネットに置きます。外への通信は、パブリックサブネットの NAT インスタンスが中継します。NAT ゲートウェイより料金を抑えるためです。prd は AZ ごとに NAT インスタンスを1台置きます。
 
 方針（決定）：ElastiCache は、1a と 1c のプライベートサブネットに置きます。SG（`rc-elasticache-<env>`）で、API のタスクの SG からの 6379 番だけを受けます。API のタスクの SG も、ElastiCache の SG への 6379 番だけを送信で許します。マイグレーションのタスクは ElastiCache を使わないので、許しません。通信は TLS（`rediss://`）で、Serverless では TLS が必須です。
 
@@ -135,9 +135,9 @@ Route 53 → CloudFront ＋ WAF
 - オブジェクトは作ってから90日で消える一時的なデータで、添付を消す機能も、上書きもありません（キーは毎回新しい UUID）。
 - 誤って消しうるのは Terraform の操作だけなので、バケットに `prevent_destroy` を付けて防ぎます。
 
-方針（未決定）：
+方針（決定）：
 
-- ECS のタスクと NAT インスタンスは、prd では2つの AZ に置きます。
+- ECS のタスクと NAT インスタンスは、prd では2つの AZ（1a と 1c）に置きます。stg は 1a に1つずつです。
 
 ### 3.7 認証
 
@@ -200,7 +200,7 @@ Route 53 → CloudFront ＋ WAF
 | 優先順 | ルール | 中身 |
 |---|---|---|
 | 0 | `ip-reputation` | AWS のマネージドルール `AWSManagedRulesAmazonIpReputationList`。攻撃や bot に使われている IP を止める |
-| 1 | `rate-limit` | 1つの IP から5分に2000件を超えたら、下回るまで止める。画面は3秒ごとにメッセージを取り直すので、1つの画面で5分に約100件になる |
+| 1 | `rate-limit` | 1つの IP から5分に2000件を超えたら、下回るまで止める。値は、画面が3秒ごとにメッセージを取り直していたとき（Step 1〜4）の見積もり（1つの画面で5分に約100件）から決めたもの。見直しは保留している（[作業計画](../roadmap.md)の4章） |
 | 2 | `common` | `AWSManagedRulesCommonRuleSet`。OWASP の上位の攻撃（XSS、大きすぎる本文など） |
 | 3 | `known-bad-inputs` | `AWSManagedRulesKnownBadInputsRuleSet`。Log4j などの既知の悪い入力 |
 | 4 | `sqli` | `AWSManagedRulesSQLiRuleSet`。SQL インジェクション。誤検知を確かめるまで、止めずに数えるだけにする |
@@ -240,7 +240,9 @@ Route 53 → CloudFront ＋ WAF
 - stg の操作の誤りや権限の漏れが、prd に及ばないようにします。
 - ログを別のアカウントに置くことで、stg や prd の権限を持つ人でも監査の記録を消せないようにします。
 
-方針（未決定）：Terraform は、共通のモジュール（infra/modules/aws）と環境ごとのルート（infra/stg、infra/prd）に分けます。
+security と log-archive のアカウントは、組織のアカウントの数の上限のため、まだ作れていません（[作業計画](../roadmap.md)の4章、#167）。
+
+方針（決定）：Terraform は、共通のモジュール（infra/modules/aws）と環境ごとのルート（infra/stg、infra/prd）に分けます。
 
 方針（決定）：独自ドメインには、Route 53 で登録したドメインを使います。Cognito のカスタムドメインと、ACM の証明書を使った HTTPS を見せるためです。CloudFront の既定のドメインでは、どちらも使えません。ドメイン名は DNS や証明書の公開ログで誰でも見られるため、秘密として扱わず、環境ごとのルートの locals に書きます。
 
@@ -248,10 +250,10 @@ Route 53 → CloudFront ＋ WAF
 
 ### 3.11 CI/CD
 
-方針（未決定）：GitHub Actions を使います。
+方針（決定）：GitHub Actions を使います（`.github/workflows/`）。
 
-- lint、型検査、テスト、ビルドを Matrix で並列に動かす
-- terraform fmt、tflint、Trivy（設定の検査）
+- lint、型検査、テスト、ビルドを並列のジョブで動かす。変更のあった側のジョブだけを動かす
+- Trivy（依存の脆弱性、秘密の値、Dockerfile と Terraform の設定の検査）。terraform fmt と tflint は CI では動かさず、手元の `make lint`（`lint-infra`）で動かす
 - Trivy の結果を Actions の Artifact に残す
 - ワークフローを変えた PR で、pinact でアクションが SHA で固定され、版のコメントがその SHA と合っているかを確かめる
 - コンテナイメージと Lambda のビルド、ECR への登録、stg への自動デプロイ、prd への承認付きのデプロイ

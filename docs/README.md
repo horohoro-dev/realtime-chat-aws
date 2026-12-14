@@ -1,7 +1,7 @@
 # 文書の目次
 
 作成日：2026-11-25
-更新日：2026-12-13
+更新日：2026-12-14
 
 初めて読む場合は [overview.md](overview.md) から読んでください。
 
@@ -22,12 +22,13 @@
 | [operations/rds-restore.md](operations/rds-restore.md) | prd の RDS を AWS Backup の復旧ポイントから復元する手順と、試した結果 |
 | [operations/slack-alerts.md](operations/slack-alerts.md) | AWS からの通知を Slack のチャンネルに届ける設定と、人が先に行う作業 |
 | [operations/terraform-local.md](operations/terraform-local.md) | Terraform を手元から動かす手順（最初の import と、普段の plan と apply） |
+| [development/local-setup.md](development/local-setup.md) | 開発者の PC での動かし方と、Makefile の分け方 |
+| [development/contributing.md](development/contributing.md) | ブランチの運用、PR とレビュー、人に見せる前の検査 |
+| [development/frontend-rules.md](development/frontend-rules.md) | React などの書き方の決まりと、Biome のルールの意図 |
+| [development/backend-rules.md](development/backend-rules.md) | Python の書き方の決まりと、ruff のルールの意図 |
+| [development/loop-engineering.md](development/loop-engineering.md) | issue から PR までを Claude Code に進めさせる仕組み |
 
-作業が進んだら、次のフォルダを足します。
-
-- `design/infra/`、`design/backend/`、`design/frontend/`、`design/cicd/`：それぞれの詳しい仕様
-- `operations/`：監視、Runbook、ポストモーテム
-- `development/`：開発の決まりと、ローカルでの動かし方
+作業が進んだら、`operations/` に監視の Runbook とポストモーテムを足します。
 
 ## 用語
 
