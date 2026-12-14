@@ -1,7 +1,7 @@
 # realtime-chat-aws
 
 作成日：2026-11-25
-更新日：2026-11-25
+更新日：2026-12-14
 
 ルーム（チャットの部屋）の中で、メッセージと画像・動画・PDF を送り合えるチャットサービスを、AWS 上に作るリポジトリです。主題はインフラ、CI/CD、セキュリティ、運用です。フロントエンドとバックエンドは、インフラの上で動かすための最小限にしています。
 
@@ -11,13 +11,15 @@
 
 ## 今の段階
 
-作業計画（[docs/roadmap.md](docs/roadmap.md)）の Step 1（アプリの最小限）の途中です。リポジトリにあるのは次のものです。
+作業計画（[docs/roadmap.md](docs/roadmap.md)）の Step 6（添付ファイル）までを終え、Step 7（監視と通知）を進めています。Step 3、4 の作業のうち、組織の CloudTrail、GuardDuty、Security Hub と、バックアップからの復元の試験などは保留しています（作業計画の4章）。リポジトリにあるのは次のものです。
 
-- バックエンド（Django）とフロントエンド（React、Vite）の雛形と、lint の設定（Ruff、Biome、TypeScript）。チャットの機能はまだありません
+- バックエンド（Django、Django Channels）とフロントエンド（React、Vite）。ルーム、メンバーの招待、WebSocket でのメッセージの送受信、画像・動画・PDF の添付、Cognito のログイン
+- 添付ファイルを処理する Lambda（`backend/ops/step-functions/`）
+- stg と prd の Terraform（`infra/`）
 - 検査とテストの入口（Makefile）
-- GitHub Actions の CI、Dependabot、issue と PR のテンプレート
+- GitHub Actions の CI と、stg と prd へのデプロイ。Dependabot、issue と PR のテンプレート
 - Claude Code の設定と skill
-- 構成の全体像、作業計画、ADR
+- 構成の全体像、作業計画、ADR、運用の手順
 
 ## 目標の構成
 
