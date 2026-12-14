@@ -9,9 +9,7 @@
 - AWS 構成の全体像は [docs/design/architecture.md](docs/design/architecture.md)、構成を選んだ理由は [docs/adr/](docs/adr/README.md) にあります。
 - 文書の一覧と用語表は [docs/README.md](docs/README.md)、リポジトリのフォルダ構成は [INDEX.md](INDEX.md) にあります。
 
-## 今の段階
-
-作業計画（[docs/roadmap.md](docs/roadmap.md)）の Step 6（添付ファイル）までを終え、Step 7（監視と通知）を進めています。Step 3、4 の作業のうち、組織の CloudTrail、GuardDuty、Security Hub と、バックアップからの復元の試験などは保留しています（作業計画の4章）。リポジトリにあるのは次のものです。
+## リポジトリにあるもの
 
 - バックエンド（Django、Django Channels）とフロントエンド（React、Vite）。ルーム、メンバーの招待、WebSocket でのメッセージの送受信、画像・動画・PDF の添付、Cognito のログイン
 - 添付ファイルを処理する Lambda（`backend/ops/step-functions/`）
@@ -21,7 +19,7 @@
 - Claude Code の設定と skill
 - 構成の全体像、作業計画、ADR、運用の手順
 
-## 目標の構成
+## 構成
 
 ```
 ブラウザ → CloudFront ＋ WAF → ALB → ECS on Fargate（Django、2つの AZ）
