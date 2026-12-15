@@ -44,7 +44,7 @@ class Migration(migrations.Migration):
         migrations.AddField(
             model_name="user",
             name="display_name",
-            field=models.CharField(blank=True, default="", max_length=30),
+            field=models.CharField(blank=True, db_default="", default="", max_length=30),
         ),
         # display_name を username に戻すと ID とぶつかりうるので、逆向きには戻せない
         migrations.RunPython(transfer_names),
