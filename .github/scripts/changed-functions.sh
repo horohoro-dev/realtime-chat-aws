@@ -2,20 +2,29 @@
 # まとまりのフォルダの中で、更新する Lambda の関数の名前を JSON の配列で標準出力に出す（例: ["avatar-image"]）。
 # 関数は、まとまりのフォルダの直下で Dockerfile のあるフォルダで、名前はそのフォルダの名前。
 #
-# 次のときは、まとまりの関数をすべて出す。
-# - すべてを更新するかどうかが true
-# - 前の commit が空か、すべて 0（ブランチを作った push など、前の commit がない）
-# - 前の commit から今の commit までに、ワークフローのファイルが変わった
-# それ以外は、前の commit から今の commit までにフォルダの中のファイルが変わった関数だけを出す。変わった関数がなければ [] を出す
+# 標準入力から、関数ごとに「関数の名前<TAB>その環境で今動いているイメージの commit」の行を読む。
+# commit が分からない関数は、commit を空にするか、行を渡さない。
 #
-# 使い方: changed-functions.sh <まとまりのフォルダ> <前の commit> <今の commit> <ワークフローのファイルのパス> <すべてを更新するか（true か false）>
+# 次のどれかに当たる関数を出す。どれにも当たらない関数は出さない。更新する関数がなければ [] を出す
+# - すべてを更新するかどうかが true
+# - 動いている commit が分からない（空、行がない、git にない）
+# - 動いている commit が今の commit の祖先でない
+# - 動いている commit から今の commit までに、関数のフォルダかワークフローのファイルが変わった
+#
+# 使い方: changed-functions.sh <まとまりのフォルダ> <今の commit> <ワークフローのファイルのパス> <すべてを更新するか（true か false）> < <関数と commit の行>
 set -euo pipefail
 
 group_dir="${1%/}"
-before="$2"
-after="$3"
-workflow_file="$4"
-update_all="$5"
+current="$2"
+workflow_file="$3"
+update_all="$4"
+
+declare -A running=()
+while IFS=$'\t' read -r name commit || [ -n "${name:-}" ]; do
+  if [ -n "$name" ]; then
+    running["$name"]="${commit:-}"
+  fi
+done
 
 functions=()
 for dockerfile in "$group_dir"/*/Dockerfile; do
@@ -24,30 +33,25 @@ for dockerfile in "$group_dir"/*/Dockerfile; do
   functions+=("${function_dir##*/}")
 done
 
-to_json() {
-  if [ "$#" -eq 0 ]; then
-    echo '[]'
-  else
-    printf '%s\n' "$@" | jq -R . | jq -cs .
-  fi
+needs_update() {
+  local function="$1"
+  local commit="${running[$function]:-}"
+  [ "$update_all" = "true" ] && return 0
+  [ -n "$commit" ] || return 0
+  git rev-parse --verify --quiet "${commit}^{commit}" > /dev/null || return 0
+  git merge-base --is-ancestor "$commit" "$current" || return 0
+  ! git diff --quiet "$commit" "$current" -- "$group_dir/$function" "$workflow_file"
 }
 
-if [ "$update_all" = "true" ] || [[ "$before" =~ ^0*$ ]]; then
-  to_json "${functions[@]}"
-  exit 0
-fi
-
-changed_files=$(git diff --name-only "$before" "$after")
-
-if grep -qxF "$workflow_file" <<< "$changed_files"; then
-  to_json "${functions[@]}"
-  exit 0
-fi
-
-changed=()
+selected=()
 for function in "${functions[@]}"; do
-  if ! git diff --quiet "$before" "$after" -- "$group_dir/$function"; then
-    changed+=("$function")
+  if needs_update "$function"; then
+    selected+=("$function")
   fi
 done
-to_json "${changed[@]}"
+
+if [ "${#selected[@]}" -eq 0 ]; then
+  echo '[]'
+else
+  printf '%s\n' "${selected[@]}" | jq -R . | jq -cs .
+fi

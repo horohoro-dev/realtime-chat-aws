@@ -1,11 +1,13 @@
 # develop への push で、プロフィール画像の Lambda の関数（backend/ops/avatar/ の、Dockerfile のあるフォルダ）のうち、
-# フォルダの中のファイルが変わった関数だけのイメージをビルドし、stg の ECR の rc-<フォルダ名>-stg に、
-# commit の SHA の先頭12文字をタグにして push する。
-# 次のときは、すべての関数を更新する。Run workflow（workflow_dispatch）で動かしたとき、このファイルが変わったとき、
-# push の前の commit がないとき（github.event.before がすべて 0）。
-# 更新する関数は、最初のジョブ（changes）が .github/scripts/changed-functions.sh で決める。変わった関数がなければ、更新のジョブを飛ばす。
-# 関数ごとに、その関数のフォルダが最後に変わった push の commit のタグのイメージが動くので、
-# 動いているイメージのタグの commit は関数によって違う。
+# 更新が要る関数だけのイメージをビルドし、stg の ECR の rc-<フォルダ名>-stg に、commit の SHA の先頭12文字をタグにして push する。
+# 更新が要るかは、最初のジョブ（changes）が、stg の関数（rc-<フォルダ名>-stg）が今動かしているイメージのタグ
+# deployed-<commit> の commit と、今の commit とを比べて、.github/scripts/changed-functions.sh で決める。
+# 次のどれかに当たる関数を更新する。更新する関数がなければ、更新のジョブを飛ばす。
+# - Run workflow（workflow_dispatch）で動かした
+# - 関数がない、動いているイメージのタグが deployed- で始まらない、その commit が git にないか今の commit の祖先でない
+# - 動いている commit から今の commit までに、関数のフォルダかこのファイルが変わった
+# 動いている版と比べるので、デプロイが失敗した関数や、取り消された run で配置されなかった関数も、次の run で更新する。
+# 動いているイメージのタグの commit は、関数によって違う。
 # ECR のリポジトリは infra/stg/variables.tf の ecr.avatar の名前で作るので、フォルダを足したらそこにも足す。
 # push したイメージに deployed-<タグ> のタグを足してから、同じ名前の Lambda の関数（rc-<フォルダ名>-stg）を
 # update-function-code で更新する。
@@ -43,23 +45,58 @@ jobs:
     if: github.ref == 'refs/heads/develop'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
+    permissions:
+      contents: read
+      id-token: write
     outputs:
       functions: ${{ steps.functions.outputs.functions }}
     steps:
-      # push の前の commit との差分を見るので、履歴をすべて取る
+      # 動いているイメージの commit との差分を見るので、履歴をすべて取る
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
           fetch-depth: 0
 
+      - uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
+        with:
+          role-to-assume: ${{ secrets.AWS_DEPLOY_ROLE_ARN_STG }}
+          aws-region: ${{ env.AWS_REGION }}
+          # 公開リポジトリの Actions のログに、AWS のアカウント ID を出さない
+          mask-aws-account-id: true
+
+      # 関数がないときは、commit を空にして更新の対象に入れる。更新の手順は関数がないので失敗する
+      - name: 関数が動かしているイメージの commit を調べる
+        run: |
+          running="$RUNNER_TEMP/running.tsv"
+          error_file="$RUNNER_TEMP/get-function-error.txt"
+          : > "$running"
+          for dockerfile in "$FUNCTIONS_DIR"/*/Dockerfile; do
+            function_dir=${dockerfile%/Dockerfile}
+            function=${function_dir##*/}
+            commit=""
+            if image_uri=$(aws lambda get-function --function-name "rc-${function}-stg" \
+                --query Code.ImageUri --output text 2> "$error_file"); then
+              tag=${image_uri##*:}
+              echo "${function}: 動いているイメージのタグ ${tag}"
+              if [[ "$tag" == deployed-* ]]; then
+                commit=${tag#deployed-}
+              fi
+            elif grep -q ResourceNotFoundException "$error_file"; then
+              echo "${function}: 関数 rc-${function}-stg がありません"
+            else
+              cat "$error_file"
+              exit 1
+            fi
+            printf '%s\t%s\n' "$function" "$commit" >> "$running"
+          done
+
       - name: 更新する関数を決める
         id: functions
         env:
-          BEFORE: ${{ github.event.before }}
           UPDATE_ALL: ${{ github.event_name == 'workflow_dispatch' }}
         run: |
-          functions=$(.github/scripts/changed-functions.sh "$FUNCTIONS_DIR" "$BEFORE" "$GITHUB_SHA" \
-            .github/workflows/deploy-avatar-stg.yml "$UPDATE_ALL")
+          functions=$(.github/scripts/changed-functions.sh "$FUNCTIONS_DIR" "$GITHUB_SHA" \
+            .github/workflows/deploy-avatar-stg.yml "$UPDATE_ALL" < "$RUNNER_TEMP/running.tsv")
           echo "更新する関数: ${functions}"
           echo "functions=${functions}" >> "$GITHUB_OUTPUT"
 

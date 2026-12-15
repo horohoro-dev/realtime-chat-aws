@@ -376,17 +376,21 @@ Lambdaの関数は、フォルダのまとまりごとに別のワークフロ�
 
 stgのワークフローはdevelopへのpushで、prdのワークフローはmainへのpushで、まとまりのフォルダか自分のワークフローのファイルが変わったときに動きます。まとまりの関数は、まとまりのフォルダの直下の`Dockerfile`のあるフォルダです。
 
-どのワークフローも、まとまりの中で変わった関数だけを更新します。最初のジョブ（`changes`）が、pushの前後のcommit（`github.event.before`と`github.sha`）の差分から、フォルダの中のファイルが変わった関数を`.github/scripts/changed-functions.sh`で求め、次のジョブのmatrixにします。変わった関数がなければ、更新のジョブを飛ばします。次のときは、まとまりの関数をすべて更新します。
+どのワークフローも、まとまりの中で更新が要る関数だけを更新します。関数ごとに、その環境の関数が今動かしているイメージのタグ`deployed-<commit>`のcommitを`aws lambda get-function`で読み、今のcommit（`github.sha`）と比べます。比べるのは`.github/scripts/changed-functions.sh`で、次のどれかに当たる関数を更新します。
 
-- Run workflow（`workflow_dispatch`）で動かしたとき
-- ワークフローのファイル自身が変わったとき
-- `github.event.before`がすべて0のとき（pushの前のcommitがない）
+- Run workflow（`workflow_dispatch`）で動かした
+- 関数がない
+- 動いているイメージのタグが`deployed-`で始まらない（Terraformが関数を作ったときのイメージなど）
+- タグのcommitがgitにないか、今のcommitの祖先でない
+- タグのcommitから今のcommitまでに、関数のフォルダかワークフローのファイル自身が変わった
 
-関数ごとに、その関数のフォルダが最後に変わったpushのcommitのイメージが動くので、動いているイメージのタグのcommitは関数によって違います。
+動いている版と比べるので、デプロイが失敗した関数や、concurrencyで待っている間に取り消されたrunで配置されなかった関数も、次のrunで更新します。動いているイメージのタグのcommitは関数によって違います。
 
-stgのワークフローは、変わった関数のイメージをビルドしてstgのECR（`rc-<フォルダ名>-stg`）にpushし、`deployed-<commit の SHA の先頭12文字>`のタグを足して、stgの関数（`rc-<フォルダ名>-stg`）を`update-function-code`で更新します。
+stgのワークフローは、最初のジョブ（`changes`）でstgの関数のタグを読んで更新する関数を決め、次のジョブのmatrixにします。更新する関数がなければ、更新のジョブを飛ばします。関数がないときは更新の対象に入れ、更新の手順で失敗します。prdのワークフローは、Environment `prd`を付けたジョブの中で、prdのデプロイ用のロールでprdの関数のタグを読んでから、決めた関数だけを写して更新します。更新する関数がなければ、何もせずに成功で終えます。
 
-prdのワークフローは、変わった関数について、stgの関数が動かしているイメージを同じダイジェストのままprdのECR（`rc-<フォルダ名>-prd`）に写して、prdの関数（`rc-<フォルダ名>-prd`）を更新します。prdでイメージを作り直しません。ジョブはdeploy-prdと同じEnvironment `prd`を付けた1つで、承認はrunごとに1回です。ロールもdeploy-prdと同じものを使います。
+stgのワークフローは、更新する関数のイメージをビルドしてstgのECR（`rc-<フォルダ名>-stg`）にpushし、`deployed-<commit の SHA の先頭12文字>`のタグを足して、stgの関数（`rc-<フォルダ名>-stg`）を`update-function-code`で更新します。
+
+prdのワークフローは、更新する関数について、stgの関数が動かしているイメージを同じダイジェストのままprdのECR（`rc-<フォルダ名>-prd`）に写して、prdの関数（`rc-<フォルダ名>-prd`）を更新します。prdでイメージを作り直しません。ジョブはdeploy-prdと同じEnvironment `prd`を付けた1つで、承認はrunごとに1回です。ロールもdeploy-prdと同じものを使います。
 
 stgの関数のイメージのタグは、stgのワークフローが付ける`deployed-<commit の SHA の先頭12文字>`です。関数ごとに次をすべて満たせば写します。
 
