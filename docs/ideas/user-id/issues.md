@@ -57,7 +57,7 @@ AとBは、同じ日に続けてdevelopにマージします。Aだけがdevelop
 - 表示名の変更をWebSocketで配ること
 - IDを変えるAPI
 
-### 依存する issue
+### 依存するissue
 
 なし
 
@@ -97,7 +97,7 @@ Aで、APIが利用者の`username`を返さなくなり、`public_id`と`displa
 
 - プロフィールの画面と、表示名を後から変える画面（[プロフィール](../profile/issues.md)）
 
-### 依存する issue
+### 依存するissue
 
 A
 

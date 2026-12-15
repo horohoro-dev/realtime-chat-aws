@@ -54,7 +54,7 @@ prdも、mainに入れてapplyした後に`ENV=prd`で同じことをします�
 - Lambdaの関数、権限、S3の設定（B）
 - デプロイのワークフローへの追加（B。関数がないと`update-function-code`が失敗するため）
 
-### 依存する issue
+### 依存するissue
 
 なし
 
@@ -92,7 +92,7 @@ Aのイメージを使うLambdaの関数と、プロフィール画像のS3の�
 
 - APIと画面（C、D）
 
-### 依存する issue
+### 依存するissue
 
 A（Aをapplyし、最初のイメージを登録した後にapplyする）
 
@@ -137,7 +137,7 @@ A（Aをapplyし、最初のイメージを登録した後にapplyする）
 - 画面（D）
 - 画像の変更をWebSocketで配ること
 
-### 依存する issue
+### 依存するissue
 
 [IDと表示名](../user-id/issues.md)のA
 
@@ -177,7 +177,7 @@ A（Aをapplyし、最初のイメージを登録した後にapplyする）
 - ほかの利用者のプロフィールの画面
 - 切り抜きの範囲を選ぶこと
 
-### 依存する issue
+### 依存するissue
 
 C、[IDと表示名](../user-id/issues.md)のB
 
@@ -210,7 +210,7 @@ GuardDutyの検査、Lambda、署名付きURLの流れは、本物のAWSでし�
 
 - 自動のテスト
 
-### 依存する issue
+### 依存するissue
 
 B、D
 
