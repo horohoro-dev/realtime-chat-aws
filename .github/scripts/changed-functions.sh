@@ -46,7 +46,7 @@ fi
 
 changed=()
 for function in "${functions[@]}"; do
-  if grep -q "^${group_dir}/${function}/" <<< "$changed_files"; then
+  if ! git diff --quiet "$before" "$after" -- "$group_dir/$function"; then
     changed+=("$function")
   fi
 done
