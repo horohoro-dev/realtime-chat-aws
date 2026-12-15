@@ -11,15 +11,8 @@ display_name_migration = importlib.import_module("apps.accounts.migrations.0003_
 
 @pytest.fixture
 def old_apps(db):
-    """0003 を適用した時点のモデル。テストの DB に、0004 で消す username_chosen の列を戻す。
-
-    PostgreSQL の DDL はトランザクションの中で動くので、戻した列はテストの終わりに消える。
-    """
-    state = MigrationLoader(connection).project_state(("accounts", "0003_user_display_name"))
-    user_model = state.apps.get_model("accounts", "User")
-    with connection.schema_editor() as editor:
-        editor.add_field(user_model, user_model._meta.get_field("username_chosen"))
-    return state.apps
+    """0003 を適用した時点のモデル。"""
+    return MigrationLoader(connection).project_state(("accounts", "0003_user_display_name")).apps
 
 
 def is_public_id(value):

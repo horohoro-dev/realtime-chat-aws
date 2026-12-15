@@ -3,7 +3,6 @@ from urllib.parse import parse_qs, urlparse
 
 import pytest
 from authlib.integrations.django_client import DjangoOAuth2App
-from django.db import IntegrityError
 from joserfc import jwt
 from joserfc.jwk import KeySet, RSAKey
 
@@ -123,7 +122,7 @@ def test_callback_regenerates_public_id_on_collision(client, cognito, monkeypatc
 
 
 @pytest.mark.django_db
-def test_callback_fails_after_repeated_public_id_collisions(cognito, monkeypatch):
+def test_callback_fails_after_repeated_public_id_collisions(client, cognito, monkeypatch):
     User.objects.create(username="takenid2", cognito_sub="other-sub")
     calls = []
 
@@ -132,10 +131,12 @@ def test_callback_fails_after_repeated_public_id_collisions(cognito, monkeypatch
         return "takenid2"
 
     monkeypatch.setattr(views, "new_public_id", taken_id)
+    state, nonce = start_login(client)
+    cognito["id_token"] = id_token(nonce)
 
-    with pytest.raises(IntegrityError):
-        views._user_for_cognito(SUB, "alice@example.com")
+    response = finish_login(client, state)
 
+    assert response.status_code == 400
     assert len(calls) == views.PUBLIC_ID_ATTEMPTS
     assert not User.objects.filter(cognito_sub=SUB).exists()
 

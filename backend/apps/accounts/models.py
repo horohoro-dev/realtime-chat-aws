@@ -11,3 +11,7 @@ class User(AbstractUser):
     cognito_sub = models.CharField(max_length=255, unique=True, null=True, blank=True)
     # 画面に出す名前。ほかの利用者と同じでもよい。空の間は表示名をまだ決めていない
     display_name = models.CharField(max_length=DISPLAY_NAME_MAX_LENGTH, blank=True, default="")
+    # アプリは使わない。デプロイはマイグレーションの後にタスクを入れ替えるので、
+    # 入れ替え前のタスクと戻し先のタスク定義がこの列を読む。
+    # 列を消すのは、この列を読まない版だけが動くようになってから
+    username_chosen = models.BooleanField(default=True)

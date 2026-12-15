@@ -119,7 +119,11 @@ def login_callback(request: HttpRequest) -> HttpResponse:
         logger.warning("Cognito のトークンに、検証した ID トークンがありません")
         return _login_failed()
 
-    user = _user_for_cognito(claims["sub"], claims.get("email", ""))
+    try:
+        user = _user_for_cognito(claims["sub"], claims.get("email", ""))
+    except IntegrityError:
+        logger.exception("新しい利用者の ID が重複し続けたので、ログインを受け付けませんでした")
+        return _login_failed()
     if not user.is_active:
         logger.warning("無効にされた利用者のログインを受け付けませんでした: id=%s", user.pk)
         return _login_failed()
