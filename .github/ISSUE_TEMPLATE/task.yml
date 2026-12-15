@@ -1,11 +1,11 @@
 name: タスク
-description: 1つの PR で終わる大きさの作業。issue ループ（docs/development/loop-engineering.md）の単位になる
+description: 1つのPRで終わる大きさの作業。issueループ（docs/development/loop-engineering.md）の単位になる
 body:
   - type: markdown
     attributes:
       value: |
-        公開リポジトリです。アカウント ID、メールアドレス、秘密の値は書かないでください。
-        ループに渡すときは `loop:ready` のラベルを付けます。
+        公開リポジトリです。アカウントID、メールアドレス、秘密の値は書かないでください。
+        ループに渡すときは `loop:ready`のラベルを付けます。
 
   - type: textarea
     id: background
@@ -19,7 +19,7 @@ body:
     id: requirements
     attributes:
       label: 要件
-      description: 作るもの、変えるもの。ファイルや API の名前が分かっていれば書く
+      description: 作るもの、変えるもの。ファイルやAPIの名前が分かっていれば書く
     validations:
       required: true
 
@@ -37,17 +37,17 @@ body:
     id: out-of-scope
     attributes:
       label: 対象外
-      description: この issue ではやらないこと。別の issue に回すもの
+      description: このissueではやらないこと。別のissueに回すもの
 
   - type: input
     id: depends-on
     attributes:
-      label: 依存する issue
-      description: 先にマージされている必要がある issue。「#12, #13」のように書く。なければ「なし」
+      label: 依存するissue
+      description: 先にマージされている必要があるissue。「#12, #13」のように書く。なければ「なし」
       placeholder: なし
 
   - type: textarea
     id: references
     attributes:
       label: 参照する設計文書
-      description: docs/design/ の文書と章
+      description: docs/design/の文書と章

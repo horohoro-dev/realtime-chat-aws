@@ -115,7 +115,7 @@ gh issue list --state open --label loop:ready --json number,title,labels,body --
 再開するissueがなければ、新しく着手するissueを選ぶ。
 
 - `loop:ready`のうち`loop:in-progress`と`loop:needs-human`が付いていないものを、番号の小さい順に見る。
-- issueの本文の「`### 依存する issue`」の欄にある番号ごとに、依存を解決するPRがdevelopかmainにマージ済みかを調べる。issueが`OPEN`でも、developにマージ済みなら済んでいる。`CLOSED`だけでは、PRなしで閉じられた（取りやめなど）場合と区別できない。
+- issueの本文の「`### 依存するissue`」の欄にある番号ごとに、依存を解決するPRがdevelopかmainにマージ済みかを調べる。issueが`OPEN`でも、developにマージ済みなら済んでいる。`CLOSED`だけでは、PRなしで閉じられた（取りやめなど）場合と区別できない。
 
   ```bash
   gh pr list --state merged --search "Fixes #<依存の番号> in:body" --json number,baseRefName,body
