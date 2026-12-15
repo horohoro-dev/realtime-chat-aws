@@ -55,6 +55,7 @@
 - lint、型検査、テスト、ビルドをMatrixで並列に動かす
 - TrivyとDependabotの脆弱性検査。結果をActionsのArtifactに残す
 - コンテナイメージのビルドの検査
+- Terraformの整形（`terraform fmt -check`）とtflintの検査（[TerraformのCI/CD](design/cicd/terraform.md)の6章）
 
 完了条件：PRを出すと全検査が動き、必須チェックが通らないとマージできない。
 
@@ -145,6 +146,6 @@ HCP Terraformはやめ、stateをS3に置いてplanとapplyを手元から動か
 
 ## 5. 余力があればやること
 
-- プロフィールのアイコン画像（Step 6の仕組みを使う）
+- プロフィールの画面とアイコン画像（Step 6のS3とGuardDutyを使う。案は[ideas/profile/](ideas/profile/README.md)）
 
-作るかどうかを決めていない機能の案は、[ideas/](ideas/README.md)にあります。
+作業計画にまだ入れていない機能の案は、[ideas/](ideas/README.md)にあります。

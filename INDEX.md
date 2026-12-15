@@ -30,9 +30,9 @@ realtime-chat-aws/
 ├── .claude/
 │   ├── settings.json             # 許可と拒否のコマンド、フック
 │   ├── hooks/
-│   │   ├── session-start.sh      # クラウドセッションで uv と pnpm の依存を入れる
+│   │   ├── session-start.sh      # クラウドセッションで uv と pnpm の依存、Terraform と tflint を入れる
 │   │   ├── check-history-comments.py  # 経緯を書いたコメントを指摘する
-│   │   ├── lint-edited-file.py   # 編集したファイルを整形し、残った lint の違反を返す
+│   │   ├── lint-edited-file.py   # 編集したファイルを整形し（Biome、ruff、terraform fmt）、残った lint の違反を返す
 │   │   └── check-before-stop.py  # 応答を終える前に lint と型検査を動かし、失敗なら直させる
 │   ├── rules/
 │   │   └── frontend.md           # フロントエンドの UI の決まり。frontend/ を読み書きするときに読み込む
@@ -46,7 +46,7 @@ realtime-chat-aws/
 │   ├── overview.md               # 概要。初めて読む人向け
 │   ├── roadmap.md                # Step ごとの作業計画
 │   ├── adr/                      # ADR。README.md に一覧と書き方
-│   ├── ideas/                    # 作るかどうかを決めていない機能の案。README.md に一覧
+│   ├── ideas/                    # 作業計画にまだ入れていない機能の案。機能ごとのフォルダ。README.md に一覧
 │   ├── design/
 │   │   ├── architecture.md       # AWS 構成の全体像と、論点ごとの方針
 │   │   ├── step1-app.md          # Step 1 のアプリのモデル、API、画面、仮のログイン

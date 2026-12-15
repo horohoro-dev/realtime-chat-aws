@@ -24,7 +24,7 @@ Claude Codeが実装したコードは、整形、リント、型検査を通し
 
 | 順 | いつ | 何が | すること |
 |---|---|---|---|
-| 1 | ファイルを編集するたび | hook `.claude/hooks/lint-edited-file.py` | 編集したファイルだけを整形し（Biomeかruff）、自動で直せない違反をClaude Codeに返す。Claude Codeはその場で直す |
+| 1 | ファイルを編集するたび | hook `.claude/hooks/lint-edited-file.py` | 編集したファイルだけを整形し（Biome、ruff、terraform fmt）、自動で直せない違反をClaude Codeに返す。Claude Codeはその場で直す |
 | 2 | Claude Codeが応答を終える前 | hook `.claude/hooks/check-before-stop.py` | 変更のある側の検査（フロントエンドは`biome ci`と`tsc --noEmit`、バックエンドは`ruff check`と`ruff format --check`）を動かす。失敗があれば終わらせずに結果を返し、Claude Codeが直す。同じセッションで5回続けて直らなければ、終了を許して人に知らせる |
 | 3 | PRを出す前 | Claude Code | `make lint`と`make test`を通す。issueループでは、続けて`code-review`スキルでレビューする（[loop-engineering.md](loop-engineering.md)） |
 | 4 | PRを出したあと | CIとCodex | CI（`.github/workflows/ci.yml`）が同じ検査とテストを動かし、Codexがレビューする（基準は`AGENTS.md`） |
