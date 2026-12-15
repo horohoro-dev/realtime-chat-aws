@@ -74,7 +74,7 @@ Step 1ではメッセージを数秒ごとに取りに行く方式（ポーリ�
 - メッセージの送信のAPI（`POST /api/rooms/<room_id>/messages/`）は、保存がコミットされた後に同じルームの接続へ次の形で配ります。`message`はメッセージの一覧のAPIが返す1件と同じJSONです。
 
   ```json
-  {"type": "message", "message": {"id": 1, "sender": {"id": 2, "username": "alice"}, "body": "こんにちは", "created_at": "2026-12-06T12:00:00+09:00"}}
+  {"type": "message", "message": {"id": 1, "sender": {"id": 2, "public_id": "k3x9p2mq", "display_name": "alice"}, "body": "こんにちは", "created_at": "2026-12-06T12:00:00+09:00"}}
   ```
 
 - 配信に失敗してもメッセージは保存済みなので、送信のAPIは201を返し、失敗をログに残します。画面はつなぎ直したときに一覧を取り直します。
@@ -148,7 +148,7 @@ Step 1ではメッセージを数秒ごとに取りに行く方式（ポーリ�
 - Originが画面のオリジン（環境変数`APP_ORIGIN`）でない接続と、Originのない接続。Django Channelsの`OriginValidator`を使い、許すOriginを設定`WEBSOCKET_ALLOWED_ORIGINS`の1か所で決めます。ワイルドカードは使いません。
   - `ALLOWED_HOSTS`はALBのホストです。CloudFrontからALBに送るときにHostがALBの名前に変わるためです。画面のオリジンとは一致しないので、`ALLOWED_HOSTS`でOriginを検査する`AllowedHostsOriginValidator`は使いません。
   - ローカルはViteの開発サーバー（`http://localhost:5173`）、`vite preview`（`http://localhost:4173`）、Django（`http://localhost:8000`、`http://127.0.0.1:8000`）を許します。
-- ログインしていない接続と、利用者名を決めていない利用者の接続。HTTPのAPIと同じ条件です。
+- ログインしていない接続と、表示名を決めていない利用者の接続。HTTPのAPIと同じ条件です。
 - ないルームと、ルームのメンバーでない接続。
 
 つないだ後は、次のときに接続を閉じます（`backend/apps/rooms/consumers.py`、`backend/apps/rooms/signals.py`）。

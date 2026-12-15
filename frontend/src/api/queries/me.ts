@@ -9,8 +9,8 @@ type DisplayNameRequest = components["schemas"]["PatchedMeUpdateRequest"];
 
 export type DisplayNameFieldErrors = Partial<Record<keyof DisplayNameRequest, string[]>>;
 
-export type ChooseUsernameResult =
-  | { status: "chosen"; me: Me }
+export type UpdateDisplayNameResult =
+  | { status: "saved"; me: Me }
   | { status: "invalid"; errors: DisplayNameFieldErrors };
 
 export const meKeys = {
@@ -36,10 +36,10 @@ export function useMe() {
 }
 
 // 決まりに合わない表示名は、400 の display_name の誤りとして返す
-export function useChooseUsername() {
+export function useUpdateDisplayName() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: async (body: DisplayNameRequest): Promise<ChooseUsernameResult> => {
+    mutationFn: async (body: DisplayNameRequest): Promise<UpdateDisplayNameResult> => {
       const { data, error, response } = await client.PATCH("/api/me/", { body });
       const messages =
         response.status === 400 ? fieldErrorMessages(error, "display_name") : undefined;
@@ -52,10 +52,10 @@ export function useChooseUsername() {
           response.status,
         );
       }
-      return { status: "chosen", me: data };
+      return { status: "saved", me: data };
     },
     onSuccess: async (result) => {
-      if (result.status === "chosen") {
+      if (result.status === "saved") {
         // 保存の前に始まった取得の応答が、保存した表示名を古い値で上書きしないようにする
         await queryClient.cancelQueries({ queryKey: meKeys.all });
         queryClient.setQueryData(meKeys.all, result.me);

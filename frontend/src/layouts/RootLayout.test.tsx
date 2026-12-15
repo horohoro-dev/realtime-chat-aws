@@ -19,10 +19,10 @@ describe("ログインの確認", () => {
     expect(screen.queryByRole("heading", { level: 2 })).not.toBeInTheDocument();
   });
 
-  it("ログイン済み（200）なら、利用者名と画面を出す", async () => {
+  it("ログイン済み（200）なら、表示名と画面を出す", async () => {
     server.use(
       http.get("/api/me/", () =>
-        HttpResponse.json({ id: 1, public_id: "alice", display_name: "alice" }),
+        HttpResponse.json({ id: 1, public_id: "k3x9p2mq", display_name: "alice" }),
       ),
     );
 
