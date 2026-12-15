@@ -30,9 +30,9 @@ realtime-chat-aws/
 ├── .claude/
 │   ├── settings.json             # 許可と拒否のコマンド、フック
 │   ├── hooks/
-│   │   ├── session-start.sh      # クラウドセッションで uv と pnpm の依存を入れる
+│   │   ├── session-start.sh      # クラウドセッションで uv と pnpm の依存、Terraform と tflint を入れる
 │   │   ├── check-history-comments.py  # 経緯を書いたコメントを指摘する
-│   │   ├── lint-edited-file.py   # 編集したファイルを整形し、残った lint の違反を返す
+│   │   ├── lint-edited-file.py   # 編集したファイルを整形し（Biome、ruff、terraform fmt）、残った lint の違反を返す
 │   │   └── check-before-stop.py  # 応答を終える前に lint と型検査を動かし、失敗なら直させる
 │   ├── rules/
 │   │   └── frontend.md           # フロントエンドの UI の決まり。frontend/ を読み書きするときに読み込む
