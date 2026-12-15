@@ -93,12 +93,21 @@ function AppBar({ me }: { me: Me | null | undefined }) {
       {me === undefined || me === null ? null : (
         <div className="flex min-w-0 items-center gap-3">
           {displayName === null ? null : (
-            <p className="flex min-w-0 items-center gap-2 text-sm text-white/85">
-              <Avatar displayName={displayName} publicId={me.public_id} size="sm" />
+            <Link
+              variant="account"
+              href="/profile"
+              aria-label={`プロフィール（${displayName} でログイン中）`}
+            >
+              <Avatar
+                displayName={displayName}
+                publicId={me.public_id}
+                avatarUrl={me.avatar_url}
+                size="sm"
+              />
               <span className="sr-only min-w-0 sm:not-sr-only">
                 <span className="block truncate">{displayName} でログイン中</span>
               </span>
-            </p>
+            </Link>
           )}
           <LogoutButton />
         </div>

@@ -1,3 +1,4 @@
+import type { Ref } from "react";
 import { Button as AriaButton, type ButtonProps as AriaButtonProps } from "react-aria-components";
 
 const variants = {
@@ -21,6 +22,7 @@ const sizes = {
 } as const;
 
 type ButtonProps = Omit<AriaButtonProps, "className"> & {
+  ref?: Ref<HTMLButtonElement>;
   variant?: keyof typeof variants;
   size?: keyof typeof sizes;
 };

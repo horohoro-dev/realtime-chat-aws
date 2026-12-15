@@ -37,7 +37,7 @@ describe("表示名を決める", () => {
       await screen.findByRole("heading", { level: 2, name: "表示名を決めてください" }),
     ).toBeInTheDocument();
     expect(
-      screen.getByText(/IDは自動で決まります。ルームのメンバーの一覧で確かめられます/),
+      screen.getByText(/IDは自動で決まります。プロフィールの画面で確かめられます/),
     ).toBeInTheDocument();
     expect(screen.queryByText(/でログイン中/)).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "ログアウト" })).toBeInTheDocument();

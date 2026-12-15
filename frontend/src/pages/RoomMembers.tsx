@@ -25,6 +25,7 @@ function MemberItems({ members }: { members: Member[] }) {
           <Avatar
             displayName={member.user.display_name}
             publicId={member.user.public_id}
+            avatarUrl={member.user.avatar_url}
             size="sm"
           />
           {/* 表示名はほかの人と同じでもよいので、見分けられるように ID を添える */}
@@ -104,6 +105,7 @@ function AvatarStack({ roomId }: { roomId: number }) {
           <Avatar
             displayName={member.user.display_name}
             publicId={member.user.public_id}
+            avatarUrl={member.user.avatar_url}
             size="sm"
           />
         </span>
