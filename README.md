@@ -3,20 +3,20 @@
 作成日：2026-11-25
 更新日：2026-12-14
 
-ルーム（チャットの部屋）の中で、メッセージと画像・動画・PDF を送り合えるチャットサービスを、AWS 上に作るリポジトリです。主題はインフラ、CI/CD、セキュリティ、運用です。フロントエンドとバックエンドは、インフラの上で動かすための最小限にしています。
+ルーム（チャットの部屋）の中で、メッセージや画像、動画、PDFを送り合えるチャットサービスをAWS上に作るリポジトリです。主題はインフラ、CI/CD、セキュリティ、運用です。フロントエンドとバックエンドはインフラの上で動かすための最小限にしています。
 
-- 初めて読む方は [docs/overview.md](docs/overview.md) から読んでください。何を作り、何を作らないかをまとめています。
-- AWS 構成の全体像は [docs/design/architecture.md](docs/design/architecture.md)、構成を選んだ理由は [docs/adr/](docs/adr/README.md) にあります。
-- 文書の一覧と用語表は [docs/README.md](docs/README.md)、リポジトリのフォルダ構成は [INDEX.md](INDEX.md) にあります。
+- 初めて読む方は[docs/overview.md](docs/overview.md)から読んでください。何を作り、何を作らないかをまとめています。
+- AWS構成の全体像は[docs/design/architecture.md](docs/design/architecture.md)、構成を選んだ理由は[docs/adr/](docs/adr/README.md)にあります。
+- 文書の一覧と用語表は[docs/README.md](docs/README.md)、リポジトリのフォルダ構成は[INDEX.md](INDEX.md)にあります。
 
 ## リポジトリにあるもの
 
-- バックエンド（Django、Django Channels）とフロントエンド（React、Vite）。ルーム、メンバーの招待、WebSocket でのメッセージの送受信、画像・動画・PDF の添付、Cognito のログイン
-- 添付ファイルを処理する Lambda（`backend/ops/step-functions/`）
-- stg と prd の Terraform（`infra/`）
+- バックエンド（Django、Django Channels）とフロントエンド（React、Vite）。ルーム、メンバーの招待、WebSocketでのメッセージの送受信、画像、動画、PDFの添付、Cognitoのログイン
+- 添付ファイルを処理するLambda（`backend/ops/step-functions/`）
+- stgとprdのTerraform（`infra/`）
 - 検査とテストの入口（Makefile）
-- GitHub Actions の CI と、stg と prd へのデプロイ。Dependabot、issue と PR のテンプレート
-- Claude Code の設定と skill
+- GitHub ActionsのCIと、stgとprdへのデプロイ。Dependabot、issueとPRのテンプレート
+- Claude Codeの設定とskill
 - 構成の全体像、作業計画、ADR、運用の手順
 
 ## 構成
@@ -28,14 +28,14 @@
                                           └─ S3（添付ファイル）→ Step Functions ＋ Lambda（サムネイル）
 ```
 
-詳しくは [docs/design/architecture.md](docs/design/architecture.md) にあります。
+詳しくは[docs/design/architecture.md](docs/design/architecture.md)にあります。
 
 ## 開発の始め方
 
-1. [docs/development/local-setup.md](docs/development/local-setup.md) の手順で、開発者の PC で動かします。
-2. `make help` で、検査とテストの入口の一覧を見られます。
+1. [docs/development/local-setup.md](docs/development/local-setup.md)の手順で開発者のPCで動かします。
+2. `make help`で検査とテストの入口の一覧を見られます。
 
-ブランチと PR の決まりは [docs/development/contributing.md](docs/development/contributing.md) にあります。
+ブランチとPRの決まりは[docs/development/contributing.md](docs/development/contributing.md)にあります。
 
 | 種類 | 使うもの |
 |---|---|
@@ -46,5 +46,5 @@
 
 ## ライセンス
 
-- コードと文書は [MIT](LICENSE) です。
-- ほかのリポジトリから取り込んだファイルは、それぞれ元のライセンスのままです。場所とライセンスは [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) にあります。
+- コードと文書は[MIT](LICENSE)です。
+- ほかのリポジトリから取り込んだファイルは、それぞれ元のライセンスのままです。場所とライセンスは[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)にあります。

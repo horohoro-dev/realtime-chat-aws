@@ -3,7 +3,7 @@
 作成日：2026-11-25
 更新日：2026-12-14
 
-このリポジトリのフォルダ構成です。文書の目次は [docs/README.md](docs/README.md) にあります。
+このリポジトリのフォルダ構成です。文書の目次は[docs/README.md](docs/README.md)にあります。
 
 （予定）はこれから作るものです。
 
@@ -113,10 +113,10 @@ realtime-chat-aws/
         └── deploy-step-functions-prd.yml  # main への push で、stg の Lambda のイメージを prd に写してデプロイする（承認付き）
 ```
 
-`planning/` は、まだ決めていない論点と、決めたことの記録です。固まった内容は `docs/` に移します。
+`planning/`はまだ決めていない論点と、決めたことの記録です。固まった内容は`docs/`に移します。
 
 ## 置き場所の決まり
 
-- 設計を変えるときは、`docs/design/` の該当するファイルを直します。決定の理由が変わるときは、`docs/adr/` に新しい ADR を足します。
-- 運用の手順は `docs/operations/`、開発の進め方は `docs/development/` に置きます。
-- コードを入れたら、この INDEX.md の（予定）の印を外します。
+- 設計を変えるときは、`docs/design/`の該当するファイルを直します。決定の理由が変わるときは、`docs/adr/`に新しいADRを足します。
+- 運用の手順は`docs/operations/`、開発の進め方は`docs/development/`に置きます。
+- コードを入れたら、このINDEX.mdの（予定）の印を外します。
