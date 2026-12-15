@@ -3,6 +3,7 @@
 
 - frontend/ の .ts、.tsx、.js、.jsx、.json、.jsonc、.css: biome check --write のあと biome check
 - backend/ の .py: ruff format、ruff check --fix のあと ruff check
+- infra/ の .tf、.tfvars: terraform fmt（構文の誤りで整形できなければ、その出力を返す）
 
 自動で直せない違反が残ると exit 2 で stderr に出し、Claude に直させる。
 未使用の import と変数は自動では消さない。import を書いた直後の、まだ使っていない状態を
@@ -11,12 +12,14 @@
 
 import json
 import os
+import shutil
 import subprocess
 import sys
 from pathlib import Path
 
 FRONTEND_SUFFIXES = {".ts", ".tsx", ".js", ".jsx", ".json", ".jsonc", ".css"}
 FRONTEND_SKIP = {"src/api/schema.d.ts", "pnpm-lock.yaml"}
+INFRA_SUFFIXES = {".tf", ".tfvars"}
 MAX_OUTPUT_CHARS = 6000
 TIMEOUT_SECONDS = 60
 
@@ -55,6 +58,16 @@ def check_backend(root: Path, rel: str):
     return (result.stdout + result.stderr).strip()
 
 
+def check_infra(root: Path, path: Path):
+    terraform = shutil.which("terraform")
+    if terraform is None:
+        return None
+    result = run([terraform, "fmt", "-no-color", str(path)], root)
+    if result.returncode == 0:
+        return None
+    return (result.stdout + result.stderr).strip()
+
+
 def check_file(root: Path, path: Path):
     """整形と lint を行い、残った違反の出力を返す。対象外のファイルなら None を返す。"""
     parts = path.relative_to(root).parts
@@ -65,6 +78,8 @@ def check_file(root: Path, path: Path):
         return check_frontend(root, rel)
     if parts[0] == "backend" and path.suffix == ".py" and ".venv" not in parts:
         return check_backend(root, rel)
+    if parts[0] == "infra" and path.suffix in INFRA_SUFFIXES and ".terraform" not in parts:
+        return check_infra(root, path)
     return None
 
 
