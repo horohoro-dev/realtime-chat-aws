@@ -145,6 +145,6 @@ HCP Terraformはやめ、stateをS3に置いてplanとapplyを手元から動か
 
 ## 5. 余力があればやること
 
-- プロフィールのアイコン画像（Step 6の仕組みを使う）
+- プロフィールの画面とアイコン画像（Step 6のS3とGuardDutyを使う。案は[ideas/profile/](ideas/profile/README.md)）
 
-作るかどうかを決めていない機能の案は、[ideas/](ideas/README.md)にあります。
+作業計画にまだ入れていない機能の案は、[ideas/](ideas/README.md)にあります。
