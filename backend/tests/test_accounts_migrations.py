@@ -77,12 +77,12 @@ def test_display_name_migration_is_irreversible():
 
 
 @pytest.mark.django_db
-def test_insert_without_display_name_uses_db_default():
+def test_display_name_has_db_default():
     with connection.cursor() as cursor:
         cursor.execute(
             "INSERT INTO accounts_user (password, is_superuser, username, first_name, last_name,"
             " email, is_staff, is_active, date_joined, cognito_sub)"
-            " VALUES ('!', false, 'oldver01', '', '', '', false, true, now(), 'sub-old')"
+            " VALUES ('!', false, 'rawuser1', '', '', '', false, true, now(), 'sub-raw')"
             " RETURNING display_name"
         )
         assert cursor.fetchone() == ("",)
