@@ -14,7 +14,3 @@ class User(AbstractUser):
     display_name = models.CharField(
         max_length=DISPLAY_NAME_MAX_LENGTH, blank=True, default="", db_default=""
     )
-    # アプリは使わない。デプロイはマイグレーションの後にタスクを入れ替えるので、
-    # 入れ替え前のタスクと戻し先のタスク定義がこの列を読む。
-    # 列を消すのは、この列を読まない版だけが動くようになってから
-    username_chosen = models.BooleanField(default=True)
