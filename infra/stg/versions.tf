@@ -1,5 +1,5 @@
 terraform {
-  required_version =   "~> 1.17.2" // 1.17.2 以上 1.18.0 未満 を許容
+  required_version = "~> 1.17.2" // 1.17.2 以上 1.18.0 未満 を許容
 
   required_providers {
     aws = {
