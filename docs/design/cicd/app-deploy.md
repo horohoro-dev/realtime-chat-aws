@@ -206,7 +206,7 @@ pushで動いたときは、サービスが今動かしているイメージの�
 
 ecspressoの定義の確かめやECS Execでタスクに入るときに使います。手元にecspressoとECS ExecのためのSession Manager pluginが要ります。
 
-AWSの認証はIAM Identity Centerで行います。プロファイル`realtime-chat-stg`は`aws configure sso --profile realtime-chat-stg`で、アカウント`realtime-chat-stg`とロール`rc-admin-stg`を選んで作ります。`aws-login`は`backend/Makefile`にあります。
+AWSの認証は、[Terraformを手元から動かす手順](../../operations/terraform-local.md)の1.3で作るプロファイル`rc-terraform-stg`を使います。`mk/aws.mk`と`scripts/aws_cost_cutter/`は、`AWS_PROFILE`がなければこの名前を使います。IAM Identity Centerのプロファイルなら、先にログインします。`aws-login`は`backend/Makefile`にあります。
 
 ```bash
 make -C backend aws-login ENV=stg
@@ -215,7 +215,7 @@ make -C backend aws-login ENV=stg
 ecspressoは環境変数`AWS_PROFILE`のプロファイルを使います。`make`の中で決めたプロファイルはシェルに残らないので、リポジトリの一番上のフォルダで指定してから動かします。
 
 ```bash
-export AWS_PROFILE=realtime-chat-stg AWS_REGION=ap-northeast-1
+export AWS_PROFILE=rc-terraform-stg AWS_REGION=ap-northeast-1
 ```
 
 ```bash

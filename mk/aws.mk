@@ -3,13 +3,13 @@
 #   ROOT_DIR := ../
 #   include $(ROOT_DIR)mk/aws.mk
 #
-# 人が手元で使う入口。AWS の認証は IAM Identity Center（aws sso login --profile $(AWS_PROFILE)）で行う。
+# 人が手元で使う入口。AWS の認証は AWS_PROFILE のプロファイルで行う。IAM Identity Center のプロファイルなら、先に make aws-login でログインする。
 # アカウント ID はリポジトリに書かず、ログイン中のプロファイルから引く。
 
 include $(dir $(lastword $(MAKEFILE_LIST)))common.mk
 
 AWS_REGION ?= ap-northeast-1
-AWS_PROFILE ?= realtime-chat-$(ENV)
+AWS_PROFILE ?= rc-terraform-$(ENV)
 export AWS_REGION AWS_PROFILE
 
 # 最初に使われたときに1回だけ aws sts を呼ぶ
