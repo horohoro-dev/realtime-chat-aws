@@ -17,3 +17,9 @@ variable "step_functions" {
   description = "Step Functions から呼ぶ関数とタスクのイメージのリポジトリを作る、backend/ops/step-functions/ のフォルダの名前"
   default     = []
 }
+
+variable "avatar" {
+  type        = list(string)
+  description = "プロフィール画像の関数のイメージのリポジトリを作る、backend/ops/avatar/ のフォルダの名前"
+  default     = []
+}

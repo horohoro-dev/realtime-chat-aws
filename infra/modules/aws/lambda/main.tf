@@ -2,7 +2,7 @@ data "aws_caller_identity" "current" {}
 data "aws_region" "current" {}
 
 locals {
-  # キーは backend/ops/step-functions/ のフォルダの名前。関数の名前は rc-<キー>-<env>
+  # キーは backend/ops/step-functions/ と backend/ops/avatar/ のフォルダの名前。関数の名前は rc-<キー>-<env>
   # ephemeral_storage は /tmp の大きさ（MB）
   processing_functions = {
     compress-image = {
@@ -53,7 +53,7 @@ locals {
 }
 
 # 関数を作るときだけ、ECR にある最も新しいイメージを使う。
-# その後のイメージの更新は、デプロイのワークフロー（.github/workflows/deploy-step-functions-stg.yml）が
+# その後のイメージの更新は、デプロイのワークフロー（.github/workflows/deploy-step-functions-stg.yml、deploy-avatar-stg.yml）が
 # update-function-code で行うので、関数の image_uri の変化は無視する
 data "aws_ecr_image" "initial" {
   for_each        = local.function_names

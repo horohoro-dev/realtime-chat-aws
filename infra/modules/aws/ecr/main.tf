@@ -13,3 +13,18 @@ module "step_functions" {
   keep_image_count          = var.keep_image_count
   keep_deployed_image_count = var.keep_deployed_image_count
 }
+
+module "avatar" {
+  source                    = "../ecr_unit"
+  for_each                  = toset(var.avatar)
+  name                      = "rc-${each.key}-${var.env}"
+  keep_image_count          = var.keep_image_count
+  keep_deployed_image_count = var.keep_deployed_image_count
+}
+
+# state の module.step_functions["avatar-image"] を、リポジトリを作り直さずに module.avatar["avatar-image"] に引き継ぐ。
+# stg と prd の両方で apply し終えるまで消さない
+moved {
+  from = module.step_functions["avatar-image"]
+  to   = module.avatar["avatar-image"]
+}

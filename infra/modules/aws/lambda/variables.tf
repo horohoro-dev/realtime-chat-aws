@@ -4,7 +4,7 @@ variable "env" {
 
 variable "ecr_repository_names" {
   type        = map(string)
-  description = "関数のイメージを置いた ECR のリポジトリの名前。キーは backend/ops/step-functions/ のフォルダの名前で、compress-image、thumbnail-pdf、compress-video、notify-result、scan-result、avatar-image が要る"
+  description = "関数のイメージを置いた ECR のリポジトリの名前。キーは backend/ops/step-functions/ と backend/ops/avatar/ のフォルダの名前で、compress-image、thumbnail-pdf、compress-video、notify-result、scan-result、avatar-image が要る"
 }
 
 variable "bucket_name" {

@@ -75,6 +75,7 @@ realtime-chat-aws/
 │   ├── apps/                     # 機能ごとの Django のアプリ（accounts、rooms、database、e2e）
 │   ├── ecspresso/                # ECS のタスク定義とサービス。<タスク>/<env>/ の下に置く（docs/design/cicd/app-deploy.md）
 │   ├── ops/step-functions/       # 添付ファイルを処理する Lambda。フォルダごとに依存、Makefile、Dockerfile を持つ
+│   ├── ops/avatar/               # プロフィール画像を作る Lambda。フォルダごとに依存、Makefile、Dockerfile を持つ
 │   └── tests/
 │
 ├── frontend/                     # React、TypeScript、Vite。pnpm で依存を管理する
@@ -111,7 +112,9 @@ realtime-chat-aws/
         ├── deploy-stg.yml        # develop への push で、stg のバックエンドとフロントエンドをデプロイする
         ├── deploy-prd.yml        # main への push で、stg で確かめたイメージと画面を prd にデプロイする（承認付き）
         ├── deploy-step-functions-stg.yml  # develop への push で、添付の処理の Lambda を stg にデプロイする
-        └── deploy-step-functions-prd.yml  # main への push で、stg の Lambda のイメージを prd に写してデプロイする（承認付き）
+        ├── deploy-step-functions-prd.yml  # main への push で、stg の Lambda のイメージを prd に写してデプロイする（承認付き）
+        ├── deploy-avatar-stg.yml          # develop への push で、プロフィール画像の Lambda を stg にデプロイする
+        └── deploy-avatar-prd.yml          # main への push で、stg の Lambda のイメージを prd に写してデプロイする（承認付き）
 ```
 
 `planning/`はまだ決めていない論点と、決めたことの記録です。固まった内容は`docs/`に移します。
