@@ -55,6 +55,7 @@
 - lint、型検査、テスト、ビルドをMatrixで並列に動かす
 - TrivyとDependabotの脆弱性検査。結果をActionsのArtifactに残す
 - コンテナイメージのビルドの検査
+- Terraformの整形（`terraform fmt -check`）とtflintの検査（[TerraformのCI/CD](design/cicd/terraform.md)の6章）
 
 完了条件：PRを出すと全検査が動き、必須チェックが通らないとマージできない。
 

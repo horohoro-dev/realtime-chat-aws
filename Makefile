@@ -47,7 +47,7 @@ TF_ROOTS := $(filter-out infra/modules,$(patsubst %/,%,$(wildcard infra/*/)))
 
 lint-infra: ## インフラの検査（terraform fmt、tflint）。AWS には接続しない
 	@if [ -d infra ]; then \
-		terraform fmt -check -recursive infra \
+		terraform fmt -check -diff -recursive infra \
 		&& for d in $(TF_ROOTS); do tflint --chdir=$$d || exit 1; done \
 		&& tflint --chdir=infra/modules --recursive --config=$(CURDIR)/infra/modules/.tflint.hcl; \
 	else echo "infra/ がないので lint-infra を飛ばします"; fi
