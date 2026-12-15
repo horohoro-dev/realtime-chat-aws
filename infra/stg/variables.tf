@@ -23,8 +23,11 @@ locals {
     # デプロイが成功したイメージ（deployed- のタグ）を残す数
     keep_deployed_image_count = 5
     # 添付の処理の Lambda の関数の、backend/ops/step-functions/ のフォルダの名前。
-    # リポジトリは rc-<フォルダの名前>-stg。.github/workflows/deploy-step-functions-stg.yml の matrix と合わせる
-    step_functions = ["compress-image", "thumbnail-pdf", "notify-result", "compress-video", "scan-result"]
+    # リポジトリは rc-<フォルダの名前>-stg。.github/workflows/deploy-step-functions-stg.yml の matrix は、step_functions から step_functions_without_function を除いたものと合わせる
+    step_functions = ["compress-image", "thumbnail-pdf", "notify-result", "compress-video", "scan-result", "avatar-image"]
+    # step_functions のうち、ECR のリポジトリだけを作り、Lambda の関数とロググループは作らないもの。
+    # デプロイのワークフローの対象にも入れない
+    step_functions_without_function = ["avatar-image"]
   }
 
   ecs = {
@@ -84,6 +87,7 @@ locals {
   # compress-image、thumbnail-pdf、compress-video が、サムネイルと表示用のファイルを作る
   step_functions_lambda_function_names = {
     for name in local.ecr.step_functions : name => "rc-${name}-${local.env}"
+    if !contains(local.ecr.step_functions_without_function, name)
   }
 
   # WebSocket の配信に使う ElastiCache Serverless の使用量の上限。

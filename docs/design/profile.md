@@ -1,9 +1,8 @@
-# プロフィールの画面
+# プロフィールの画面の設計
 
-- 状態：方式は決定、作業計画には未登録
-- 下調べの日付：2026-12-15
-- 作業の分け方：[issues.md](issues.md)
-- 前提：[IDと表示名](../../design/user-id.md)を先に作る
+作成日：2026-12-15
+
+自分のプロフィールの画面と、プロフィール画像の仕様です。[作業計画](../roadmap.md)の「5. 余力があればやること」に置いています。前提として、[IDと表示名](user-id.md)を先に作ります。
 
 ## 1. どんな機能か
 
@@ -39,15 +38,7 @@
 
 ### 3.1 Step Functionsを使わない理由
 
-添付ファイルはStep Functionsで処理しています（[ADR-0009](../../adr/0009-attachment-processing-step-functions.md)）。Step Functionsを選んだのは、種類ごとの分岐、15分かかりうる動画の圧縮、複数の添付の並列の処理、失敗のSlackへの通知が要るためです。
-
-プロフィール画像には、このどれも要りません。
-
-- 種類は画像だけで、分岐は検査の結果だけです。
-- 処理は1枚の画像を縮めるだけで、数秒で終わります。
-- 失敗は、画像を選んだ本人がその場で画面で見て、選び直せます。
-
-このため、APIがLambdaを直接呼び、結果をその場で受け取ります。
+APIがLambdaを直接、同期で呼び、結果をその場で受け取ります。添付ファイルのStep Functionsは使いません。理由は[ADR-0012](../adr/0012-avatar-without-step-functions.md)にあります。
 
 ### 3.2 マルウェアの検査
 
@@ -154,12 +145,12 @@ S3（avatar-uploads/）
 
 ### 4.1 自分の情報
 
-`GET /api/me/`と`PATCH /api/me/`（[IDと表示名](../../design/user-id.md)の7.2）の応答に、次の2つを足します。
+`GET /api/me/`と`PATCH /api/me/`（[IDと表示名](user-id.md)の7.2）の応答に、次の2つを足します。
 
 - `avatar_url`：今の画像の署名付きGETのURL。画像がなければ`null`
 - `avatar_enabled`：画像を変えられる環境なら`true`
 
-利用者の形（[IDと表示名](../../design/user-id.md)の7.1）にも`avatar_url`を足します。
+利用者の形（[IDと表示名](user-id.md)の7.1）にも`avatar_url`を足します。
 
 ### 4.2 画像の変更を始める
 
@@ -239,4 +230,4 @@ S3（avatar-uploads/）
 
 ## 9. 作業計画での置き場所
 
-[IDと表示名](../../design/user-id.md)のStepの次に、新しいStepとして足すことを勧めます。Step 6のS3、GuardDuty、scan-resultのLambdaを使います。
+[作業計画](../roadmap.md)の「5. 余力があればやること」に置き、Stepには入れません。Step 6のS3、GuardDuty、scan-resultのLambdaを使います。[IDと表示名](user-id.md)の後に作ります。
