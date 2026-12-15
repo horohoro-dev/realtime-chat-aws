@@ -42,10 +42,10 @@ prdも、mainに入れてapplyした後に`ENV=prd`で同じことをします�
 
 ### 完了要件
 
-- [ ]横長、縦長、正方形、256 pxより小さい画像で、出力が正方形で、長さが256 pxか元の短い辺になるテストがある
+- [ ] 横長、縦長、正方形、256 pxより小さい画像で、出力が正方形で、長さが256 pxか元の短い辺になるテストがある
 - [ ] EXIFの向きが反映され、出力にEXIFが残らないテストがある
-- [ ]壊れたファイルで`UnreadableFileError`になるテストがある
-- [ ]成功と失敗のどちらでも元のファイルを消すテストがある（S3はStubber）
+- [ ] 壊れたファイルで`UnreadableFileError`になるテストがある
+- [ ] 成功と失敗のどちらでも元のファイルを消すテストがある（S3はStubber）
 - [ ] `make -C backend/ops/step-functions/avatar-image lint test`と`make build-image ENV=stg`が通る
 - [ ] `make lint-infra`が通り、PRにstgのplanの要約（ECRのリポジトリが1つ増えるだけ）を書く
 
@@ -86,7 +86,7 @@ Aのイメージを使うLambdaの関数と、プロフィール画像のS3の�
 
 - [ ] `make lint-infra`が通る
 - [ ] PRにstgのplanの要約を書き、消すリソースがないことと、バケットのポリシーとGuardDutyの保護の計画が変更（作り直しでない）であることを書く
-- [ ]マージの後に人がstgをapplyし、`aws lambda invoke`で、検査を通った画像のキーを渡すと`avatars/`にWebPができることを確かめる
+- [ ] マージの後に人がstgをapplyし、`aws lambda invoke`で、検査を通った画像のキーを渡すと`avatars/`にWebPができることを確かめる
 
 ### 対象外
 
@@ -126,9 +126,9 @@ A（Aをapplyし、最初のイメージを登録した後にapplyする）
 
 - [ ] 4.3の表の行ごとに、状態と応答を確かめるテストがある（S3とLambdaはStubber）
 - [ ] 2つの完了の呼び出しが続けて来ても、Lambdaを1回だけ呼ぶテストがある
-- [ ]ほかの人の`Avatar`の完了が404になるテストがある
+- [ ] ほかの人の`Avatar`の完了が404になるテストがある
 - [ ] 6 MB、`image/svg+xml`、11回目の開始が、それぞれ400、400、429になるテストがある
-- [ ]画像を替えたときと外したときに、古い画像を消すテストがある
+- [ ] 画像を替えたときと外したときに、古い画像を消すテストがある
 - [ ] `avatar-uploads/`の検査の結果が記録され、`attachments/`の検査の結果の扱いが変わらないテストがある
 - [ ] `make lint`と`make test`が通る
 
@@ -165,9 +165,9 @@ A（Aをapplyし、最初のイメージを登録した後にapplyする）
 
 ### 完了要件
 
-- [ ]表示名を保存すると`PATCH /api/me/`を送り、上の帯の名前が変わるテストがある
-- [ ]コピーのボタンで`navigator.clipboard.writeText`にIDが渡り、「コピーしました」が出るテストがある
-- [ ]画像の変更で、202の後に200の`ready`を受けると画像が替わり、`failed`を受けると`Alert`が出るテストがある
+- [ ] 表示名を保存すると`PATCH /api/me/`を送り、上の帯の名前が変わるテストがある
+- [ ] コピーのボタンで`navigator.clipboard.writeText`にIDが渡り、「コピーしました」が出るテストがある
+- [ ] 画像の変更で、202の後に200の`ready`を受けると画像が替わり、`failed`を受けると`Alert`が出るテストがある
 - [ ] `avatar_enabled`がfalseのとき、画像のボタンが出ないテストがある
 - [ ] `Avatar`の画像を読めないときに頭文字に戻るテストがある
 - [ ] `make lint`、`make test`、`make e2e`が通る
@@ -204,7 +204,7 @@ GuardDutyの検査、Lambda、署名付きURLの流れは、本物のAWSでし�
 
 ### 完了要件
 
-- [ ]上の結果が、stgとprdの両方についてissueに書いてある
+- [ ] 上の結果が、stgとprdの両方についてissueに書いてある
 
 ### 対象外
 
