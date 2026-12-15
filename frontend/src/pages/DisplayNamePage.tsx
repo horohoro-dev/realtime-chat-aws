@@ -31,7 +31,7 @@ export function DisplayNamePage() {
         <div className="border-rule bg-paper rounded-xl border p-5 shadow-[0_1px_2px_oklch(0.23_0.045_266/0.06)] sm:p-6">
           <h2 className="text-kachi text-xl font-bold">表示名を決めてください</h2>
           <p className="text-nezumi mt-1.5 mb-6 text-sm leading-relaxed">
-            ルームのメンバーに表示される名前です。IDは自動で決まります。プロフィールの画面で確かめられます。
+            ルームのメンバーに表示される名前です。IDは自動で決まります。ルームのメンバーの一覧で確かめられます。
           </p>
           <div className="space-y-5">
             {updateDisplayName.isError ? (
