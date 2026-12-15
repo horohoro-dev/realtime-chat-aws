@@ -1,7 +1,7 @@
 # リポジトリのフォルダ構成
 
 作成日：2026-11-25
-更新日：2026-12-06
+更新日：2026-12-14
 
 このリポジトリのフォルダ構成です。文書の目次は[docs/README.md](docs/README.md)にあります。
 
@@ -20,7 +20,8 @@ realtime-chat-aws/
 │   ├── common.mk                 # help、ENV の検査、コミットのハッシュ
 │   ├── python.mk                 # uv のサービスの setup、lint、fix、test
 │   ├── pnpm.mk                   # pnpm のパッケージの setup、lint、fix、test、build、dev
-│   └── aws.mk                    # ECR へのイメージの登録と、Parameter Store のイメージのタグ
+│   ├── aws.mk                    # ECR へのイメージの登録と、Parameter Store のイメージのタグ
+│   └── lambda.mk                 # Lambda のコンテナイメージを手元で起動して呼ぶ（run-local、invoke-local）
 ├── mise.toml                     # 開発に使うコマンドの版（uv、Terraform、tflint、SOPS、age、Trivy など）
 ├── docker-compose.yml            # 開発者の PC で使う PostgreSQL
 ├── .editorconfig                 # 文字コード、改行、インデント
@@ -49,14 +50,17 @@ realtime-chat-aws/
 │   ├── design/
 │   │   ├── architecture.md       # AWS 構成の全体像と、論点ごとの方針
 │   │   ├── step1-app.md          # Step 1 のアプリのモデル、API、画面、仮のログイン
-│   │   └── step6-attachments.md  # Step 6 の添付ファイルのアップロード、検査、サムネイル、失敗の通知
+│   │   ├── step6-attachments.md  # Step 6 の添付ファイルのアップロード、検査、サムネイル、失敗の通知
+│   │   └── cicd/
+│   │       ├── terraform.md      # Terraform の plan と apply の仕組み
+│   │       └── app-deploy.md     # バックエンド、フロントエンド、Lambda のデプロイの仕組み
 │   ├── development/
 │   │   ├── contributing.md       # ブランチの運用、PR とレビュー、人に見せる前の検査
 │   │   ├── frontend-rules.md     # React などの書き方の決まりと、Biome のルールの意図
 │   │   ├── backend-rules.md      # Python の書き方の決まりと、ruff のルールの意図
 │   │   ├── local-setup.md        # 開発者の PC での動かし方
 │   │   └── loop-engineering.md   # issue から PR までを Claude Code に進めさせる仕組み
-│   └── operations/               # （予定）監視、Runbook、ポストモーテム
+│   └── operations/               # 運用の手順（NAT インスタンスの AMI、RDS の復元、Slack の通知、Terraform）。監視、ポストモーテムは（予定）
 │
 ├── api/
 │   └── openapi.yaml              # API 定義。バックエンドが出力し、フロントエンドが型を生成する（make api）
@@ -67,12 +71,15 @@ realtime-chat-aws/
 │   ├── manage.py
 │   ├── Dockerfile                # AWS で動かすイメージ。gunicorn で起動する。CI の backend-image でビルドと検査をする
 │   ├── config/settings/          # base.py、local.py、test.py、e2e.py、deployed.py（AWS の環境）
-│   ├── apps/                     # （予定）機能ごとの Django のアプリ
+│   ├── apps/                     # 機能ごとの Django のアプリ（accounts、rooms、database、e2e）
 │   ├── ecspresso/                # ECS のタスク定義とサービス。<タスク>/<env>/ の下に置く（docs/design/cicd/app-deploy.md）
+│   ├── ops/step-functions/       # 添付ファイルを処理する Lambda。フォルダごとに依存、Makefile、Dockerfile を持つ
 │   └── tests/
 │
 ├── frontend/                     # React、TypeScript、Vite。pnpm で依存を管理する
 │   ├── Makefile                  # mk/pnpm.mk を include。gen-api、e2e など
+│   ├── PRODUCT.md、DESIGN.md     # 画面の利用者と目的、見た目の決まり（impeccable の skill が読む）
+│   ├── maintenance.html          # 環境を止めている時間帯に CloudFront が返すページ
 │   ├── package.json              # packageManager で pnpm の版を決める
 │   ├── pnpm-lock.yaml
 │   ├── .nvmrc                    # Node.js の版
@@ -86,15 +93,24 @@ realtime-chat-aws/
 │
 ├── infra/                        # Terraform。環境ごとのルート（stg、prd）と、共通のモジュール（modules/aws/）
 │
+├── scripts/
+│   ├── aws_cost_cutter/          # stg と prd の API のタスク、RDS、NAT インスタンスを手元から止めて動かす（make aws-up、aws-down）
+│   └── terraform_import/         # 空の state の plan から、既存のリソースの import ブロックを作る
+│
 └── .github/
     ├── ISSUE_TEMPLATE/task.yml   # issue ループの単位になる issue の項目
     ├── pull_request_template.md  # PR の項目。1行目が Fixes #
     ├── CODEOWNERS                # .github/、.claude/、infra/、deploy/ は管理者のレビューを必須にする
     ├── dependabot.yml            # 依存ライブラリの更新
-    ├── scripts/trivy-summary.jq  # Trivy の結果を、ジョブの概要の表にする
+    ├── actions/                  # デプロイのワークフローが使う composite action（docs/design/cicd/app-deploy.md）
+    ├── scripts/                  # Trivy の結果の表、Parameter Store の読み取り、古い画面のファイルの削除
     └── workflows/
-        ├── deploy-stg.yml        # develop への push で、stg のバックエンドをデプロイする
-        └── ci.yml                # PR の検査。changes で変更を判定し、必要なジョブだけ並列に動かす。テストと Trivy の結果を Artifact に残す
+        ├── ci.yml                # PR の検査。changes で変更を判定し、必要なジョブだけ並列に動かす。テストと Trivy の結果を Artifact に残す
+        ├── pinact.yaml           # アクションがコミットハッシュで固定されているかの検査
+        ├── deploy-stg.yml        # develop への push で、stg のバックエンドとフロントエンドをデプロイする
+        ├── deploy-prd.yml        # main への push で、stg で確かめたイメージと画面を prd にデプロイする（承認付き）
+        ├── deploy-step-functions-stg.yml  # develop への push で、添付の処理の Lambda を stg にデプロイする
+        └── deploy-step-functions-prd.yml  # main への push で、stg の Lambda のイメージを prd に写してデプロイする（承認付き）
 ```
 
 `planning/`はまだ決めていない論点と、決めたことの記録です。固まった内容は`docs/`に移します。

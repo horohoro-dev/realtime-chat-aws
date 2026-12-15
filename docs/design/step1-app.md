@@ -4,6 +4,12 @@
 
 [作業計画](../roadmap.md)のStep 1（アプリの最小限）で作るものの仕様です。ローカルで2つのブラウザから同じルームにメッセージを送り合えるところまでを作ります。
 
+この文書はStep 1の時点の仕様で、後のStepで次のように変わっています。今の振る舞いはそれぞれの文書を見てください。
+
+- メッセージの受信：3秒ごとのポーリングからWebSocketに変わりました（Step 5。[構成の全体像](architecture.md)の3.1）。
+- ログイン：stgとprdはCognitoで、ログインのボタンは`/api/login/`に飛びます。初めてログインした利用者は利用者名を決めます（Step 3。[構成の全体像](architecture.md)の3.7）。`User`に`cognito_sub`と`username_chosen`が増えました。
+- 添付ファイル：メッセージに画像、動画、PDFを付けられます（Step 6。[Step 6の添付ファイルの設計](step6-attachments.md)）。
+
 ## 1. 範囲
 
 作るもの：
@@ -96,7 +102,7 @@ Djangoのアプリは`backend/apps/`の下に置きます。
 | `GET /api/rooms/{room_id}/messages/` | 最新の50件のメッセージ。古い順に並べる | 200 |
 | `POST /api/rooms/{room_id}/messages/` | メッセージを送る | 201 |
 
-### 4.1本文と応答の形
+### 4.1 本文と応答の形
 
 ```text
 User       { id, username }
@@ -110,7 +116,7 @@ MessageRequest { body }
 
 一覧はページ分けをせず、配列で返します。日時はISO 8601の文字列です。
 
-### 4.2失敗のときの応答
+### 4.2 失敗のときの応答
 
 | 場合 | 状態コード |
 |---|---|

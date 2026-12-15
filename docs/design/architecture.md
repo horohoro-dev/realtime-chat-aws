@@ -1,7 +1,7 @@
 # 構成の全体像
 
 作成日：2026-11-25
-更新日：2026-12-10
+更新日：2026-12-14
 
 この文書はAWS構成の全体像と、主な論点に対する方針をまとめたものです。決めた方針は[ADR](../adr/README.md)に理由を残します。「方針（未決定）」と書いた項目は、まだADRがない現時点の案です。料金に関する記述は確かめていない見込みで、作る段階でAWSの料金ページで確かめます。
 
@@ -55,11 +55,11 @@ Route 53 → CloudFront ＋ WAF
 
 ## 3. 論点ごとの方針
 
-### 3.1チャットの同期
+### 3.1 チャットの同期
 
 方針（決定）：WebSocketを使い、ECSのDjango（Django Channels）で受けます。複数のタスクの間の配信にはElastiCacheを使います。理由とほかの案との比較は[ADR-0001](../adr/0001-realtime-websocket-elasticache.md)にあります。
 
-最初の段階ではメッセージを数秒ごとに取りに行く方式（ポーリング）で作り、[作業計画](../roadmap.md)のStep 5でWebSocketに置き換えます。
+Step 1ではメッセージを数秒ごとに取りに行く方式（ポーリング）で作り、[作業計画](../roadmap.md)のStep 5でWebSocketに置き換えました。
 
 方針（決定）：Step 5の作り方は[ADR-0007](../adr/0007-websocket-elasticache-serverless.md)にあります。
 
@@ -87,11 +87,11 @@ Route 53 → CloudFront ＋ WAF
 - 使用量に上限を付け、料金が増え続けないようにします。stgとprdはどちらもデータ1 GB、処理5000 ECPU/秒です（`infra/<env>/variables.tf`の`elasticache`）。channel layerはデータを残さないので、スナップショットは取りません。
 - 接続したときと切れたときに、利用者のidとルームのidをログ（INFO）に出します。
 
-### 3.2メッセージの保存と配信
+### 3.2 メッセージの保存と配信
 
 方針（決定）：メッセージの保存はRDS（PostgreSQL）、配信はElastiCacheと役割を分けます（[ADR-0001](../adr/0001-realtime-websocket-elasticache.md)）。
 
-### 3.3添付ファイルの処理
+### 3.3 添付ファイルの処理
 
 方針（決定）：Step Functionsの標準のワークフローを使い、添付ごとに1回実行します（[ADR-0009](../adr/0009-attachment-processing-step-functions.md)）。実行を始めるのはAPIで、アップロードの完了とGuardDutyの検査の結果がそろった時点で始めます。1つのメッセージの複数の添付は添付ごとの実行が並んで動きます。詳しい流れは[Step 6の添付ファイルの設計](step6-attachments.md)の2と6.3にあります。理由は次のとおりです。
 
@@ -112,13 +112,13 @@ Route 53 → CloudFront ＋ WAF
 - GuardDutyの検査の結果のイベント（EventBridge）を受けてAPIに知らせる処理にも、Lambdaを使います（[ADR-0009](../adr/0009-attachment-processing-step-functions.md)）。
 - API Gatewayは使いません。APIはALBとECSで受けます。入口を2つにすると、認証とWAFの設定が2か所に分かれるためです。
 
-### 3.5ネットワーク
+### 3.5 ネットワーク
 
-方針（未決定）：ECSのタスクとRDSとElastiCacheはプライベートサブネットに置きます。外への通信はパブリックサブネットのNATインスタンスが中継します。NATゲートウェイより料金を抑えるためです。prdはAZごとにNATインスタンスを1台置きます。
+方針（決定）：ECSのタスクとRDSとElastiCacheはプライベートサブネットに置きます。外への通信はパブリックサブネットのNATインスタンスが中継します。NATゲートウェイより料金を抑えるためです。prdはAZごとにNATインスタンスを1台置きます。
 
 方針（決定）：ElastiCacheは1aと1cのプライベートサブネットに置きます。SG（`rc-elasticache-<env>`）でAPIのタスクのSGからの6379番だけを受けます。APIのタスクのSGもElastiCacheのSGへの6379番だけを送信で許します。マイグレーションのタスクはElastiCacheを使わないので、許しません。通信はTLS（`rediss://`）で、ServerlessではTLSが必須です。
 
-### 3.6マルチAZとバックアップ
+### 3.6 マルチAZとバックアップ
 
 方針（決定）：prdのRDSはマルチAZ配置（インスタンス、待機は1台）を常に有効にします。stgはシングルAZです。マルチAZ DBクラスターを選ばなかった理由は[ADR-0004](../adr/0004-prd-rds-multi-az-instance.md)にあります。Step 8でAWS FISかフェイルオーバーを伴う再起動で切り替えを起こし、切り替わるまでの時間とアプリへの影響を測ります。
 
@@ -135,11 +135,11 @@ Route 53 → CloudFront ＋ WAF
 - オブジェクトは作ってから90日で消える一時的なデータで、添付を消す機能も上書きもありません（キーは毎回新しいUUID）。
 - 誤って消しうるのはTerraformの操作だけなので、バケットに`prevent_destroy`を付けて防ぎます。
 
-方針（未決定）：
+方針（決定）：
 
-- ECSのタスクとNATインスタンスは、prdでは2つのAZに置きます。
+- ECSのタスクとNATインスタンスは、prdでは2つのAZ（1aと1c）に置きます。stgは1aに1つずつです。
 
-### 3.7認証
+### 3.7 認証
 
 方針（決定）：stgとprdのログインはCognitoのマネージドログイン（`auth.<環境のドメイン>`）で行い、DjangoがOIDCの認可コードのフローで結果を受け取って、Djangoのセッションを作ります。ルームのメンバーかどうかの判定は、DjangoがDBを見て行います。
 
@@ -200,7 +200,7 @@ Route 53 → CloudFront ＋ WAF
 | 優先順 | ルール | 中身 |
 |---|---|---|
 | 0 | `ip-reputation` | AWSのマネージドルール`AWSManagedRulesAmazonIpReputationList`。攻撃やbotに使われているIPを止める |
-| 1 | `rate-limit` | 1つのIPから5分に2000件を超えたら、下回るまで止める。画面は3秒ごとにメッセージを取り直すので、1つの画面で5分に約100件になる |
+| 1 | `rate-limit` | 1つのIPから5分に2000件を超えたら、下回るまで止める。値は、画面が3秒ごとにメッセージを取り直していたとき（Step 1〜4）の見積もり（1つの画面で5分に約100件）から決めたもの。見直しは保留している（[作業計画](../roadmap.md)の4章） |
 | 2 | `common` | `AWSManagedRulesCommonRuleSet`。OWASPの上位の攻撃（XSS、大きすぎる本文など） |
 | 3 | `known-bad-inputs` | `AWSManagedRulesKnownBadInputsRuleSet`。Log4jなどの既知の悪い入力 |
 | 4 | `sqli` | `AWSManagedRulesSQLiRuleSet`。SQLインジェクション。誤検知を確かめるまで、止めずに数えるだけにする |
@@ -215,7 +215,7 @@ Route 53 → CloudFront ＋ WAF
 - Shield Standardは追加の料金なしで自動的に有効です。Shield Advancedは月額の料金が高いため使いません。
 - WAFの検知をSlackに通知することはStep 7で決めます。
 
-### 3.9監視と通知
+### 3.9 監視と通知
 
 方針（未決定）：
 
@@ -240,7 +240,9 @@ Route 53 → CloudFront ＋ WAF
 - stgの操作の誤りや権限の漏れが、prdに及ばないようにします。
 - ログを別のアカウントに置くことで、stgやprdの権限を持つ人でも監査の記録を消せないようにします。
 
-方針（未決定）：Terraformは共通のモジュール（infra/modules/aws）と環境ごとのルート（infra/stg、infra/prd）に分けます。
+securityとlog-archiveのアカウントは、組織のアカウントの数の上限のため、まだ作れていません（[作業計画](../roadmap.md)の4章、#167）。
+
+方針（決定）：Terraformは共通のモジュール（infra/modules/aws）と環境ごとのルート（infra/stg、infra/prd）に分けます。
 
 方針（決定）：独自ドメインにはRoute 53で登録したドメインを使います。Cognitoのカスタムドメインと、ACMの証明書を使ったHTTPSを見せるためです。CloudFrontの既定のドメインでは、どちらも使えません。ドメイン名はDNSや証明書の公開ログで誰でも見られるため、秘密として扱わず、環境ごとのルートのlocalsに書きます。
 
@@ -248,10 +250,10 @@ Route 53 → CloudFront ＋ WAF
 
 ### 3.11 CI/CD
 
-方針（未決定）：GitHub Actionsを使います。
+方針（決定）：GitHub Actionsを使います（`.github/workflows/`）。
 
-- lint、型検査、テスト、ビルドをMatrixで並列に動かす
-- terraform fmt、tflint、Trivy（設定の検査）
+- lint、型検査、テスト、ビルドを並列のジョブで動かす。変更のあった側のジョブだけを動かす
+- Trivy（依存の脆弱性、秘密の値、DockerfileとTerraformの設定の検査）。terraform fmtとtflintはCIでは動かさず、手元の`make lint`（`lint-infra`）で動かす
 - Trivyの結果をActionsのArtifactに残す
 - ワークフローを変えたPRで、pinactでアクションがSHAで固定され、版のコメントがそのSHAと合っているかを確かめる
 - コンテナイメージとLambdaのビルド、ECRへの登録、stgへの自動デプロイ、prdへの承認付きのデプロイ
@@ -278,7 +280,7 @@ Route 53 → CloudFront ＋ WAF
 - ElastiCacheはServerlessにし、時間外も動かしたままにします。止める機能がなく、消して作り直す仕組みを作っても安くなるのは月に約5.6 USDだけだからです（[ADR-0007](../adr/0007-websocket-elasticache-serverless.md)）。データは最小の100 MBで数えるので、stgは月に約7.4 USDと処理の料金です。夜間と休日のスケジュール（4.1）の対象に入れません。
 - 止めている間にWebSocket（`/ws/*`）につなごうとすると、ALBが503を返し、CloudFrontがメンテナンスのページを返します。画面は接続に失敗したものとしてつなぎ直しを続けます。
 
-### 4.1動かす時間帯と止め方
+### 4.1 動かす時間帯と止め方
 
 方針（決定）：stgとprdは決めた時間帯だけ動かします。土日と祝日も同じです。
 

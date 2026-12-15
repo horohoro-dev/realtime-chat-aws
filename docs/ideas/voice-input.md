@@ -16,7 +16,7 @@
 
 ## 2. 方式の案
 
-### 2.1文字起こしの仕組み
+### 2.1 文字起こしの仕組み
 
 案：Amazon Transcribeのストリーミングを東京リージョン（ap-northeast-1）で使い、言語を`ja-JP`に固定します。
 
@@ -29,7 +29,7 @@
 
 ClaudeのAPIは音声を入力に受け取らないので、文字起こしには使えません。
 
-### 2.2接続の資格情報の渡し方
+### 2.2 接続の資格情報の渡し方
 
 案：ブラウザはTranscribeのWebSocket（`wss://transcribestreaming.ap-northeast-1.amazonaws.com:8443/stream-transcription-websocket`）に直接つなぎ、接続に使う署名付きのURL（SigV4のクエリの署名）をDjangoのAPIが作ります。音声はECSを通りません。
 
@@ -48,7 +48,7 @@ ClaudeのAPIは音声を入力に受け取らないので、文字起こしに�
 5. Transcribeから届いた途中の結果（`IsPartial`がtrue）を入力欄に仮に出し、確定した結果で置き換える。
 6. もう一度ボタンを押すか、60秒たつと、空の音声のイベントを送って最後の結果を待ち、接続を閉じる。
 
-### 3.1署名付きのURL
+### 3.1 署名付きのURL
 
 - 署名にはECSのタスクロールの資格情報を使います。タスクロールには`transcribe:StartStreamTranscriptionWebSocket`だけを足します。
 - 言語（`language-code=ja-JP`）、音声の形式（`media-encoding=pcm`）、サンプルレート（`sample-rate=16000`）は署名に含めるので、画面の側からは変えられません。

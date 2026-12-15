@@ -14,13 +14,13 @@ stgとprdのplanとapplyは手元から動かします（[ADR-0010](../adr/0010-
 
 ## 1. 準備
 
-### 1.1版
+### 1.1 版
 
 - Terraformは1.17.2（`infra/.terraform-version`）を使います。`terraform version`で確かめます。
 - providerは`.terraform.lock.hcl`の版（`hashicorp/aws` 6.44.0、`hashicorp/random` 3.8.1）を使います。`terraform init`には必ず`-lockfile=readonly`を付けます。lockファイルにない版やハッシュの合わないproviderを入れようとすると、initが失敗します。
 - 2026-12-05にHashiCorpのCIが侵害され、リリースの署名鍵が流出した疑いがあります（[ロードマップ](../roadmap.md)の4章）。2026-12-05以降に公開されたTerraformとproviderは使いません。
 
-### 1.2道具
+### 1.2 道具
 
 - AWS CLI v2
 - Python 3（importのスクリプト`scripts/terraform_import/generate_imports.py`。標準ライブラリだけを使う）
@@ -39,7 +39,7 @@ aws sts get-caller-identity
 
 `AWS_PROFILE`を作業する環境のプロファイルにしてからTerraformを動かします。違うアカウントの認証情報ではstateのバケットを読めないので、`terraform init`が失敗します。IAM Identity Centerのプロファイルなら、先に`aws sso login --profile rc-stg`でログインします。`~/.aws/config`の同じ名前のプロファイルに`sso_`で始まる設定があると、`~/.aws/credentials`のアクセスキーよりSSOが使われます。
 
-### 1.4ブランチ
+### 1.4 ブランチ
 
 - stgはdevelop、prdはmainの最新を使います。`git pull`してから動かします。
 - `git status`でコミットしていない変更がないことを確かめます。手元だけの変更をapplyしません。
@@ -89,7 +89,7 @@ terraform state list
 
 `.terraform/`にHCP Terraformの設定が残っていると、initがHCPからstateを移そうとして止まります。消してから`-reconfigure`で初期化します。`terraform state list`が何も出さないこと（stateが空であること）を確かめます。
 
-### 3.2空のstateでplanを作る
+### 3.2 空のstateでplanを作る
 
 ```bash
 terraform plan -out=empty.tfplan
@@ -188,7 +188,7 @@ terraform plan
 
 最後のplanが`No changes.`になることを確かめます。
 
-### 3.6作り直したシークレットとクライアントに合わせる
+### 3.6 作り直したシークレットとクライアントに合わせる
 
 3.4のとおり、applyでDjangoの`SECRET_KEY`（stgとprd）、内部向けのトークン（stg）、CognitoのアプリのクライアントのIDとシークレットが新しくなります。
 
@@ -203,7 +203,7 @@ terraform plan
 - 変えた環境のルートで`terraform plan`を動かし、結果を確かめます。
 - PRの「planの要約」には`Plan:`の行と、作る、変える、消すリソースのアドレスだけを書きます。値はリポジトリが公開なので書きません。値は手元のplanで確かめます。
 
-### 4.2マージした後
+### 4.2 マージした後
 
 stgはdevelopに、prdはmainにマージした後にそのブランチで行います。
 
@@ -222,7 +222,7 @@ rm tfplan
 - planを確かめてからそのplanファイルをapplyします。`terraform apply`をplanファイルなしで動かしません。
 - applyしたらPRに「applyした」と`Apply complete!`の行を書き残します。手元から動かしたapplyはほかに記録が残らないためです。
 
-### 4.3ロック
+### 4.3 ロック
 
 `use_lockfile = true`で、stateと同じ場所に`.tflock`のファイルを置いてロックします。ほかの人や別の端末がplanかapplyをしている間は、待つか失敗します。
 

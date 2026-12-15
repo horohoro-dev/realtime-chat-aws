@@ -14,7 +14,7 @@ ADR（Architecture Decision Record）は、構成や技術を選んだ理由を1
 | [0006](0006-waf-cloudfront-managed-rules.md) | WAFをCloudFrontにだけ付け、AWSのマネージドルールとIPごとの回数の制限で守る | 決定 |
 | [0007](0007-websocket-elasticache-serverless.md) | WebSocketをgunicornとuvicornで受け、配信にElastiCache Serverlessを時間外も動かしたまま使う | 決定 |
 | [0008](0008-deploy-db-check-and-rollback.md) | デプロイの後にDBへの接続を確かめ、だめなら確かめ済みの版に戻す | 決定 |
-| [0009](0009-attachment-processing-step-functions.md) | 添付ファイルの処理を、メッセージごとのStep Functionsの実行で行う | 提案 |
+| [0009](0009-attachment-processing-step-functions.md) | 添付ファイルの処理を、添付ごとのStep Functionsの実行で行う | 決定 |
 | [0010](0010-terraform-local-s3-backend.md) | TerraformのstateをS3に置き、planとapplyを手元から動かす | 決定 |
 
 ## 書き方

@@ -132,7 +132,7 @@ S3のキー：
 
 ## 5. API
 
-### 5.1メッセージの送信
+### 5.1 メッセージの送信
 
 `POST /api/rooms/<room_id>/messages/`の本文に`attachments`（4つまで）を足す。
 
@@ -145,7 +145,7 @@ S3のキー：
   {"id": "<uuid>", "status": "uploading", "upload": {"url": "...", "fields": {...}}}
   ```
 
-### 5.2アップロードの完了
+### 5.2 アップロードの完了
 
 `POST /api/rooms/<room_id>/messages/<message_id>/attachments/complete/`
 
@@ -158,7 +158,7 @@ S3のキー：
 
 送信の途中で止まったとき（タブを閉じた、回線が切れた）は、完了が呼ばれず、添付は`uploading`のまま残る。メッセージの一覧のAPIは`uploading`のまま1時間を過ぎた添付を`failed`として返す。上がっていたファイルはどのメッセージにも表示されず、`attachments/`の1日のライフサイクルで消える。
 
-### 5.3メッセージの一覧と配信
+### 5.3 メッセージの一覧と配信
 
 メッセージのJSONに`attachments`を足す。
 
@@ -188,7 +188,7 @@ S3のキー：
 - WebSocketで配るメッセージ（送信のときの配信と`message.updated`）も、一覧と同じく見る人で変える。WebSocketの接続（consumer）がつないでいる人に合わせて添付を絞ってから送り、ほかの人に返すものがなければ送らない。
 - ほかの人の画面では、本文が空のメッセージが、`message.updated`で初めて届くことがある。画面は一覧にないidの`message.updated`を、新しいメッセージとして時刻の順に入れる。
 
-### 5.4結果を受ける内部のAPI
+### 5.4 結果を受ける内部のAPI
 
 `POST /api/internal/attachments/results/`
 
@@ -199,7 +199,7 @@ S3のキー：
 - 呼ぶのは結果を知らせるLambdaだけ。ヘッダー`X-Internal-Token`の値をSecrets Managerの値と比べる（タイミングの差の出ない比べ方）。セッションとCSRFは使わない。
 - CloudFrontからは届かないようにする。WAFのルールで`/api/internal/`を止め、Djangoでもトークンで確かめる。
 
-### 5.5検査の結果を受ける内部のAPI
+### 5.5 検査の結果を受ける内部のAPI
 
 `POST /api/internal/attachments/scan-results/`
 
@@ -311,7 +311,7 @@ Choice：結果が failed、infected、または表示用が failed → Fail（�
 - ffmpegはLGPLかGPLのバイナリで、リポジトリには入れず、コンテナイメージのビルドのときに取ってくる。コマンドとして使うだけなので、`THIRD_PARTY_NOTICES.md`に使っていることを書く。PDFにはAGPLのPyMuPDFは使わず、pypdfium2（Apache-2.0かBSD-3-Clause）を使う。
 - ffmpegを取ってくるDockerfileの層はコードを写す層より前に置き、版とチェックサムを固定する。CIのビルドは`docker/build-push-action`のGitHub Actionsのキャッシュ（`cache-from`と`cache-to`の`type=gha`）を使い、ffmpegの版を変えないかぎり取り直さない。
 
-### 6.5ソースの置き場所
+### 6.5 ソースの置き場所
 
 ```
 backend/ops/step-functions/
@@ -338,19 +338,19 @@ mk/lambda.mk           Lambda のイメージを手元で動かす入口
 - 処理の中身（画像を縮める、動画を圧縮する）は、S3を読み書きする部分と分け、手元のファイルでテストできるようにする。
 - CIではフォルダごとにruffとpytestを動かし、イメージのビルドを確かめる。
 
-### 6.6失敗の通知
+### 6.6 失敗の通知
 
 - EventBridgeのルールでステートマシンの実行の状態が`FAILED`、`TIMED_OUT`、`ABORTED`になったものを、SNSのトピック`rc-alerts-<env>`に送る。
 - SNSからAmazon Q Developer in chat applicationsでSlackのチャンネルに送る。Slackのワークスペースとチャンネルをつなぐ操作は最初の1回だけ人がコンソールで行い、ワークスペースとチャンネルのIDはSSMパラメータストアに置き、Terraformが読む（[手順](../operations/slack-alerts.md)）。このSNSのトピックはStep 7のCloudWatchのアラームでも使う。
 
-### 6.7夜間と休日
+### 6.7 夜間と休日
 
 - 止めている間（3:00〜12:00）はAPIがないので、メッセージを送れず、新しい処理は始まらない。
 - 3:00の直前に始まった処理は、結果を知らせるLambdaがAPIに届かず、再試行の後に失敗する。添付は`processing`のまま残る。この場合もSlackに通知が来る。
 - メッセージの一覧のAPIは、送信からアップロードの上限（1時間）と処理の上限（1時間）を足した時間を過ぎても`processing`の添付を`failed`として返す。動画で`display_status`が`none`のままのものは、`display_status`を`failed`として返す。処理の上限は動画の圧縮のやり直しを含む最長の時間（6.3）より長くする。
 - 3:00の直前に始まった処理は、表示用のファイルとサムネイルができても結果をAPIに知らせられず、元のファイルも消える。その添付は送り直さないかぎり出せないままになる。夜間に送ることはまれで、送り直せば済むので、この扱いでよいとする。
 
-### 6.8処理にかかる時間
+### 6.8 処理にかかる時間
 
 ほかの人の画面にサムネイルが出るまでの時間は、主にGuardDutyの検査の時間と、Lambdaのコールドスタート（しばらく使われていなかったときの初めの1回）で決まる。どちらもAWSの資料に目安がないので、stgで画像、動画、PDFごとに測る。Lambdaのコールドスタートをなくす設定（プロビジョニングされた同時実行）は常に料金がかかるので使わない。
 

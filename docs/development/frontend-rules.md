@@ -64,7 +64,7 @@ APIの応答はTanStack Queryのキャッシュに置き、コンポーネント
 - `{count && <X />}`のように、数値が`0`のとき`0`が表示される書き方をしません（`noLeakedRender`）。`{count > 0 && <X />}`と書きます。
 - `import React from "react"`と`import * as React from "react"`を使わず、`useState`などを名前付きで読み込みます。
 
-### 4.1メモ化
+### 4.1 メモ化
 
 React Compiler（コンポーネントとフックのメモ化をビルド時に自動で入れるツール）を使います。設定は`vite.config.ts`にあり、`@rolldown/plugin-babel`で`@vitejs/plugin-react`の`reactCompilerPreset()`を通します。開発サーバー、本番のビルド、Vitestのすべてで働きます。
 
@@ -76,7 +76,7 @@ React Compiler（コンポーネントとフックのメモ化をビルド時に
 - 配列をその場で書き換えるメソッド（`items.push(1)`など）は、4.2のプラグイン`no-array-mutation.grit`が検出します。オブジェクトの項目への代入（`item.name = "a"`）は検出できないので、レビューで確かめます。
 - compilerの変換が原因で動きがおかしいと疑うときは、コンポーネントの本体の先頭に`"use no memo"`と書くと、そのコンポーネントを対象から外せます。外したままにするときは、理由をコメントに書きます。
 
-### 4.2値を書き換えない書き方
+### 4.2 値を書き換えない書き方
 
 変数と配列を書き換えず、計算の結果を新しい値として作ります。Reactのstateとpropsは書き換えてはいけない値で、書き換えない書き方にそろえておくと、stateを直接書き換える間違いが起きにくくなります。どこで値が変わるかを追わずに読めるようにするためでもあります。
 

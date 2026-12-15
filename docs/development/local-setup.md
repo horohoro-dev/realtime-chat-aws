@@ -47,7 +47,9 @@
 | `mk/common.mk` | すべてのMakefileが読み込む。`help`、`ENV`の検査（`stg`か`prd`）、コミットのハッシュ |
 | `mk/python.mk`、`mk/pnpm.mk` | 言語ごとの`setup`、`lint`、`fix`、`test` |
 | `mk/aws.mk` | ECRへのイメージの登録（`release-image ENV=stg`）と、Parameter Storeのイメージのタグ。AWSのアカウントIDは書かず、ログイン中のプロファイルから引く |
+| `mk/lambda.mk` | Lambdaのコンテナイメージを手元で起動して呼ぶ入口（`run-local`、`invoke-local`） |
 | `backend/Makefile`、`frontend/Makefile` | 上の`.mk`をincludeし、サービスに固有の入口（`migrate`、`schema`、`gen-api`、`e2e`など）を足す |
+| `backend/ops/step-functions/*/Makefile` | 添付の処理のLambdaごとの入口。`mk/python.mk`、`mk/aws.mk`、`mk/lambda.mk`をincludeする。リポジトリ直下の`*-step-functions`の入口がすべてのフォルダを順に呼ぶ |
 
 サービスを足すときは、次の3つを行います。
 
