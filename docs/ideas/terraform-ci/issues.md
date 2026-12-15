@@ -44,7 +44,7 @@
 - `terraform validate`、plan、applyをCIで動かすこと
 - Claude Codeのフックとクラウドのセッション（B）
 
-### 依存する issue
+### 依存するissue
 
 なし
 
@@ -77,7 +77,7 @@ Claude Codeが`.tf`を編集しても整形されず、クラウドのセッシ�
 
 - 手元のPCの準備（`mise install`で入る）
 
-### 依存する issue
+### 依存するissue
 
 A
 
