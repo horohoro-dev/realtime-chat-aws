@@ -363,7 +363,7 @@ module "secrets_manager" {
 }
 
 # Step Functions から呼ぶ、添付ファイルのサムネイルと表示用のファイルを作る関数と、結果を API に知らせる関数。
-# GuardDuty の検査の結果を EventBridge から受けて API に知らせる関数も置く
+# API が同期で呼ぶ、プロフィール画像を作る関数と、GuardDuty の検査の結果を EventBridge から受けて API に知らせる関数も置く
 module "lambda" {
   source                  = "../modules/aws/lambda"
   env                     = local.env

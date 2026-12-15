@@ -182,7 +182,7 @@ resource "aws_lambda_function" "scan_result" {
 # GuardDuty は、保護の計画の対象のバケットの検査の結果を、既定のイベントバスに出す
 resource "aws_cloudwatch_event_rule" "scan_result" {
   name        = local.function_names[local.scan_result_function]
-  description = "GuardDuty Malware Protection scan results of attachment originals"
+  description = "GuardDuty Malware Protection scan results of attachment and profile image originals"
   event_pattern = jsonencode({
     source        = ["aws.guardduty"]
     "detail-type" = ["GuardDuty Malware Protection Object Scan Result"]
