@@ -1,29 +1,6 @@
-import {
-  type BrowserContext,
-  expect,
-  test as it,
-  type Locator,
-  type Page,
-  type WebSocket,
-} from "@playwright/test";
-import { E2E_PUBLIC_TEST_PASSWORD, e2eUsers } from "./users.ts";
-
-async function fillIn(field: Locator, value: string) {
-  // biome-ignore lint/plugin: Playwright の Locator.fill は入力欄に文字を入れるメソッドで、配列を書き換えない
-  await field.fill(value);
-}
-
-async function openLoggedInPage(context: BrowserContext, username: string): Promise<Page> {
-  const page = await context.newPage();
-  await page.goto("/");
-  await page.getByRole("link", { name: "ログインする" }).click();
-  // ログインの画面は DRF の rest_framework/login.html
-  await fillIn(page.getByLabel("ユーザー名"), username);
-  await fillIn(page.getByLabel("パスワード"), E2E_PUBLIC_TEST_PASSWORD);
-  await page.getByRole("button", { name: "Log in" }).click();
-  await expect(page.getByText(`${username} でログイン中`)).toBeVisible();
-  return page;
-}
+import { expect, test as it, type Page, type WebSocket } from "@playwright/test";
+import { fillIn, openLoggedInPage } from "./session.ts";
+import { e2eUsers } from "./users.ts";
 
 function waitForRoomSocket(page: Page): Promise<WebSocket> {
   return page.waitForEvent("websocket", (socket) => /\/ws\/rooms\/\d+\/$/.test(socket.url()));
