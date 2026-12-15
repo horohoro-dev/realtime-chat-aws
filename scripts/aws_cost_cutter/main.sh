@@ -10,7 +10,7 @@ set -uo pipefail
 
 MODE=${MODE:-}
 ENV=${ENV:-stg}
-AWS_PROFILE=${AWS_PROFILE:-realtime-chat-$ENV}
+AWS_PROFILE=${AWS_PROFILE:-rc-terraform-$ENV}
 AWS_REGION=${AWS_REGION:-ap-northeast-1}
 WITH_ECS=${WITH_ECS:-true}
 # backend/ecspresso/api/<環境>/ecs-service-def.json の desiredCount と合わせる。prd は 1a と 1c に1つずつ置く
@@ -185,8 +185,8 @@ finish() {
 echo "AWS のプロファイル: $AWS_PROFILE"
 # ログインの期限が切れていると、すべての対象が失敗するので、始める前に止める
 if ! aws sts get-caller-identity > /dev/null; then
-  echo "AWS にログインできていません。次のコマンドでログインしてから、もう一度動かしてください" >&2
-  echo "  aws sso login --profile $AWS_PROFILE" >&2
+  echo "プロファイル $AWS_PROFILE で AWS に入れません。認証情報を確かめてから、もう一度動かしてください" >&2
+  echo "  IAM Identity Center のプロファイルなら: aws sso login --profile $AWS_PROFILE" >&2
   exit 1
 fi
 

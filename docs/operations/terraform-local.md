@@ -27,17 +27,17 @@ stgとprdのplanとapplyは手元から動かします（[ADR-0010](../adr/0010-
 
 ### 1.3 AWSの認証
 
-stgとprdのアカウントに、それぞれAWS CLIのプロファイルを作ります。IAM Identity Centerのプロファイルでも、IAMユーザーのアクセスキーでもかまいません。applyはネットワーク、IAM、データベースなどすべてのリソースを作り変えるので、`AdministratorAccess`の権限を使います。この文書ではプロファイルの名前を`rc-stg`、`rc-prd`とします。
+stgとprdのアカウントに、それぞれAWS CLIのプロファイルを作ります。IAM Identity Centerのプロファイルでも、IAMユーザーのアクセスキーでもかまいません。applyはネットワーク、IAM、データベースなどすべてのリソースを作り変えるので、`AdministratorAccess`の権限を使います。プロファイルの名前は`rc-terraform-stg`、`rc-terraform-prd`にします。`mk/aws.mk`（`make release-image`など）と`scripts/aws_cost_cutter/`は、`AWS_PROFILE`がなければこの名前を使います。
 
 ```bash
-export AWS_PROFILE=rc-stg
+export AWS_PROFILE=rc-terraform-stg
 ```
 
 ```bash
 aws sts get-caller-identity
 ```
 
-`AWS_PROFILE`を作業する環境のプロファイルにしてからTerraformを動かします。違うアカウントの認証情報ではstateのバケットを読めないので、`terraform init`が失敗します。IAM Identity Centerのプロファイルなら、先に`aws sso login --profile rc-stg`でログインします。`~/.aws/config`の同じ名前のプロファイルに`sso_`で始まる設定があると、`~/.aws/credentials`のアクセスキーよりSSOが使われます。
+`AWS_PROFILE`を作業する環境のプロファイルにしてからTerraformを動かします。違うアカウントの認証情報ではstateのバケットを読めないので、`terraform init`が失敗します。IAM Identity Centerのプロファイルなら、先に`aws sso login --profile rc-terraform-stg`でログインします。`~/.aws/config`の同じ名前のプロファイルに`sso_`で始まる設定があると、`~/.aws/credentials`のアクセスキーよりSSOが使われます。
 
 ### 1.4 ブランチ
 
