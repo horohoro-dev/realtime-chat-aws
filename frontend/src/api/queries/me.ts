@@ -70,10 +70,13 @@ export function useUpdateDisplayName() {
 export const AVATAR_POLL_INTERVAL_MS = 2_000;
 export const AVATAR_POLL_LIMIT_MS = 2 * 60_000;
 
-// failed は、検査か処理に失敗した画像、脅威が見つかった画像、2分で処理が終わらなかった画像
+// failed は、検査か処理に失敗した画像と、脅威が見つかった画像。
+// upload_failed は S3 に送れなかったとき、timed_out は2分たっても処理が終わらなかったとき
 export type ChangeAvatarResult =
   | { status: "ready" }
   | { status: "failed" }
+  | { status: "upload_failed" }
+  | { status: "timed_out" }
   | { status: "rate_limited" };
 
 function delay(ms: number) {
@@ -132,18 +135,20 @@ export function useChangeAvatar() {
           started.response.status,
         );
       }
-      const uploaded = await uploadToS3(started.data.upload, file, () => undefined).catch(
-        (error: unknown) => {
-          console.error("プロフィール画像を S3 に送れませんでした", error);
-          return false;
-        },
-      );
+      const uploaded = await uploadToS3(started.data.upload, file, () => undefined);
       const result = await completeAvatar(
         started.data.id,
         uploaded,
         Date.now() + AVATAR_POLL_LIMIT_MS,
       );
-      if (result?.status !== "ready") {
+      if (!uploaded) {
+        console.error("プロフィール画像を S3 に送れませんでした");
+        return { status: "upload_failed" };
+      }
+      if (result === null) {
+        return { status: "timed_out" };
+      }
+      if (result.status !== "ready") {
         return { status: "failed" };
       }
       if (result.me === undefined) {

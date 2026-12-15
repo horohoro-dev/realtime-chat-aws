@@ -1,16 +1,20 @@
-import type { ComponentProps, ReactNode } from "react";
+import type { ComponentProps, ReactNode, Ref } from "react";
 import { FileTrigger, InputContext } from "react-aria-components";
 import { Button } from "./Button.tsx";
 
-type ButtonStyle = Pick<ComponentProps<typeof Button>, "variant" | "size">;
+type ButtonSize = NonNullable<ComponentProps<typeof Button>["size"]>;
 
-type FileButtonProps = ButtonStyle & {
-  // 文字を持たないアイコンのボタンに付ける、読み上げの名前
-  label?: string;
+// アイコンだけのボタン（size が icon、または省略）は文字を持たないので、読み上げの名前 label を必ず受ける
+type IconOnly = { size?: "icon"; label: string };
+type WithText = { size: Exclude<ButtonSize, "icon">; label?: never };
+
+type FileButtonProps = (IconOnly | WithText) & {
+  variant?: ComponentProps<typeof Button>["variant"];
   acceptedFileTypes: readonly string[];
   onSelect: (files: File[]) => void;
   allowsMultiple?: boolean;
   isDisabled?: boolean;
+  ref?: Ref<HTMLButtonElement>;
   children: ReactNode;
 };
 
@@ -25,6 +29,7 @@ export function FileButton({
   isDisabled,
   variant = "quiet",
   size = "icon",
+  ref,
   children,
 }: FileButtonProps) {
   return (
@@ -36,7 +41,7 @@ export function FileButton({
           onSelect(files === null ? [] : [...files]);
         }}
       >
-        <Button variant={variant} size={size} aria-label={label} isDisabled={isDisabled}>
+        <Button ref={ref} variant={variant} size={size} aria-label={label} isDisabled={isDisabled}>
           {children}
         </Button>
       </FileTrigger>

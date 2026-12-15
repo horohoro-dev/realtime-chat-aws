@@ -161,6 +161,23 @@ describe("ID", () => {
     });
   });
 
+  it("画面を離れたら、「コピーしました」を消すタイマーを残さない", async () => {
+    stubClipboard(() => Promise.resolve());
+
+    const { unmount } = renderRoute("/profile");
+    const copyButton = await screen.findByRole("button", { name: "IDをコピー" });
+    const schedule = vi.spyOn(globalThis, "setTimeout");
+    fireEvent.click(copyButton);
+    expect(await screen.findByText("コピーしました")).toBeInTheDocument();
+    const resetIndex = schedule.mock.calls.findIndex(([, ms]) => ms === 2_000);
+    const resetTimer = schedule.mock.results[resetIndex]?.value;
+    const clear = vi.spyOn(globalThis, "clearTimeout");
+    unmount();
+
+    expect(resetTimer).toBeDefined();
+    expect(clear).toHaveBeenCalledWith(resetTimer);
+  });
+
   it("コピーできなければ、ID を選んでコピーするよう伝える", async () => {
     stubClipboard(() => Promise.reject(new Error("NotAllowedError")));
 
@@ -250,18 +267,21 @@ describe("画像", () => {
     },
   );
 
-  it("S3 に送れなければ、完了の API に uploaded: false を知らせ、Alert を出す", async () => {
+  it("S3 に送れなければ、完了の API に uploaded: false を知らせ、時間をおいて試すよう伝える", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
     const received = serveAvatarChange(() => HttpResponse.json({ status: "failed" }));
     serveS3Upload(() => 403);
 
     renderRoute("/profile");
     await chooseAvatar(fakeFile("face.png", "image/png", 3));
 
-    expect(await screen.findByRole("alert")).toHaveTextContent("画像を変えられませんでした");
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent("画像を送れませんでした。時間をおいてもう一度試してください。");
+    expect(alert).not.toHaveTextContent("別の画像を選んでください");
     expect(received.complete).toHaveBeenCalledExactlyOnceWith({ uploaded: false });
   });
 
-  it("2分たっても 202 のままなら、呼び直すのをやめて Alert を出す", async () => {
+  it("2分たっても 202 のままなら、呼び直すのをやめて、時間をおいて試すよう伝える", async () => {
     const received = serveAvatarChange(() =>
       HttpResponse.json({ status: "processing" }, { status: 202 }),
     );
@@ -276,7 +296,7 @@ describe("画像", () => {
     await vi.advanceTimersByTimeAsync(2_000);
 
     expect(await screen.findByRole("alert")).toHaveTextContent(
-      "画像を変えられませんでした。別の画像を選んでください。",
+      "画像の確認に時間がかかっています。時間をおいてもう一度試してください。",
     );
     expect(received.complete).toHaveBeenCalledTimes(2);
   });
@@ -325,6 +345,8 @@ describe("画像", () => {
       expect(imageSrc(avatarRegion())).toBeNull();
     });
     expect(within(profileLink()).getByText("A")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "画像を外す" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "画像を変える" })).toHaveFocus();
     expect(imageSrc(profileLink())).toBeNull();
     expect(receive).toHaveBeenCalledOnce();
   });

@@ -1,5 +1,5 @@
 import { Check, ChevronLeft, Copy, ImageUp, LoaderCircle, Trash2 } from "lucide-react";
-import { type FormEvent, type ReactNode, useId, useRef, useState } from "react";
+import { type FormEvent, type ReactNode, useEffect, useId, useRef, useState } from "react";
 import { ACCEPTED_AVATAR_TYPES, checkAvatarFile } from "../api/avatarRules.ts";
 import { useChangeAvatar, useRemoveAvatar, useUpdateDisplayName } from "../api/queries/me.ts";
 import { Alert } from "../components/ui/Alert.tsx";
@@ -33,12 +33,12 @@ function AvatarSection({ me }: { me: SignedInUser }) {
   const changeAvatar = useChangeAvatar();
   const removeAvatar = useRemoveAvatar();
   const [fileError, setFileError] = useState<string | null>(null);
-  const isBusy = changeAvatar.isPending || removeAvatar.isPending;
+  const changeButton = useRef<HTMLButtonElement>(null);
   const outcome = changeAvatar.data?.status;
 
   function handleSelect(files: File[]) {
     const [file] = files;
-    if (file === undefined) {
+    if (file === undefined || removeAvatar.isPending) {
       return;
     }
     const check = checkAvatarFile(file);
@@ -55,7 +55,12 @@ function AvatarSection({ me }: { me: SignedInUser }) {
   function handleRemove() {
     changeAvatar.reset();
     setFileError(null);
-    removeAvatar.mutate();
+    // 外し終えると「画像を外す」のボタンが消えるので、フォーカスを「画像を変える」に移す
+    removeAvatar.mutate(undefined, {
+      onSuccess: () => {
+        changeButton.current?.focus();
+      },
+    });
   }
 
   return (
@@ -71,12 +76,13 @@ function AvatarSection({ me }: { me: SignedInUser }) {
           <div className="flex flex-col items-start gap-2">
             <div className="flex flex-wrap gap-2">
               <FileButton
+                ref={changeButton}
                 variant="secondary"
                 size="sm"
                 acceptedFileTypes={ACCEPTED_AVATAR_TYPES}
                 allowsMultiple={false}
                 onSelect={handleSelect}
-                isDisabled={isBusy}
+                isDisabled={changeAvatar.isPending}
               >
                 <ImageUp aria-hidden="true" className="size-4" />
                 画像を変える
@@ -115,6 +121,14 @@ function AvatarSection({ me }: { me: SignedInUser }) {
         {fileError === null ? null : <Alert tone="error">{fileError}</Alert>}
         {outcome === "failed" ? (
           <Alert tone="error">画像を変えられませんでした。別の画像を選んでください。</Alert>
+        ) : null}
+        {outcome === "upload_failed" ? (
+          <Alert tone="error">画像を送れませんでした。時間をおいてもう一度試してください。</Alert>
+        ) : null}
+        {outcome === "timed_out" ? (
+          <Alert tone="error">
+            画像の確認に時間がかかっています。時間をおいてもう一度試してください。
+          </Alert>
         ) : null}
         {outcome === "rate_limited" ? (
           <Alert tone="error">
@@ -192,6 +206,13 @@ type CopyState = "idle" | "copied" | "failed";
 function IdSection({ publicId }: { publicId: string }) {
   const [copyState, setCopyState] = useState<CopyState>("idle");
   const resetTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+
+  useEffect(
+    () => () => {
+      clearTimeout(resetTimer.current);
+    },
+    [],
+  );
 
   async function copyId() {
     clearTimeout(resetTimer.current);
