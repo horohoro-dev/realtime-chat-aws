@@ -5,20 +5,20 @@ import { fieldErrorMessages } from "../fieldErrors.ts";
 import type { components } from "../schema.d.ts";
 
 type Me = components["schemas"]["Me"];
-type UsernameRequest = components["schemas"]["UsernameRequest"];
+type DisplayNameRequest = components["schemas"]["PatchedMeUpdateRequest"];
 
-export type UsernameFieldErrors = Partial<Record<keyof UsernameRequest, string[]>>;
+export type DisplayNameFieldErrors = Partial<Record<keyof DisplayNameRequest, string[]>>;
 
 export type ChooseUsernameResult =
   | { status: "chosen"; me: Me }
-  | { status: "invalid"; errors: UsernameFieldErrors };
+  | { status: "invalid"; errors: DisplayNameFieldErrors };
 
 export const meKeys = {
   all: ["me"] as const,
 };
 
 // 未ログインのとき API は 403 を返す。null を未ログインとして返し、再試行させない。
-// 利用者名をまだ決めていない利用者は、username が null で返る
+// 表示名をまだ決めていない利用者は、display_name が null で返る
 export function useMe() {
   return useQuery({
     queryKey: meKeys.all,
@@ -35,19 +35,20 @@ export function useMe() {
   });
 }
 
-// 決まりに合わない名前と、ほかの人が使っている名前は、400 の username の誤りとして返す
+// 決まりに合わない表示名は、400 の display_name の誤りとして返す
 export function useChooseUsername() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: async (body: UsernameRequest): Promise<ChooseUsernameResult> => {
-      const { data, error, response } = await client.POST("/api/me/username/", { body });
-      const messages = response.status === 400 ? fieldErrorMessages(error, "username") : undefined;
+    mutationFn: async (body: DisplayNameRequest): Promise<ChooseUsernameResult> => {
+      const { data, error, response } = await client.PATCH("/api/me/", { body });
+      const messages =
+        response.status === 400 ? fieldErrorMessages(error, "display_name") : undefined;
       if (messages !== undefined) {
-        return { status: "invalid", errors: { username: messages } };
+        return { status: "invalid", errors: { display_name: messages } };
       }
       if (data === undefined) {
         throw createApiError(
-          `POST /api/me/username/ が失敗しました（${response.status}）`,
+          `PATCH /api/me/ が失敗しました（${response.status}）`,
           response.status,
         );
       }
@@ -55,7 +56,7 @@ export function useChooseUsername() {
     },
     onSuccess: async (result) => {
       if (result.status === "chosen") {
-        // 保存の前に始まった取得の応答が、保存した利用者名を古い値で上書きしないようにする
+        // 保存の前に始まった取得の応答が、保存した表示名を古い値で上書きしないようにする
         await queryClient.cancelQueries({ queryKey: meKeys.all });
         queryClient.setQueryData(meKeys.all, result.me);
       }

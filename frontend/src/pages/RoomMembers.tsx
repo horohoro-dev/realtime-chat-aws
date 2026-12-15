@@ -22,9 +22,9 @@ function MemberItems({ members }: { members: Member[] }) {
     <ul aria-label="メンバー" className="space-y-0.5">
       {members.map((member) => (
         <li key={member.user.id} className="flex items-center gap-2.5 rounded-md px-2 py-1.5">
-          <Avatar username={member.user.username} size="sm" />
+          <Avatar username={member.user.display_name} size="sm" />
           <span className="text-sumi min-w-0 flex-1 truncate text-sm">
-            {member.user.username}
+            {member.user.display_name}
             {member.user.id === meId ? (
               <span className="bg-kamenozoki text-kon ml-1.5 rounded-sm px-1.5 py-0.5 text-[0.6875rem] font-semibold">
                 あなた
@@ -90,7 +90,7 @@ function AvatarStack({ roomId }: { roomId: number }) {
     <span className="flex -space-x-1.5">
       {shown.map((member) => (
         <span key={member.user.id} className="ring-ai rounded-full ring-2">
-          <Avatar username={member.user.username} size="sm" />
+          <Avatar username={member.user.display_name} size="sm" />
         </span>
       ))}
     </span>
@@ -124,13 +124,13 @@ export function MembersButton({ roomId }: { roomId: number }) {
 }
 
 function InviteForm({ roomId }: { roomId: number }) {
-  // edits は入力が変わるたびに増える。同じ利用者名を打ち直した場合も含めて、招待の途中に入力が変わったかをこの回数で見分ける
-  const [draft, setDraft] = useState({ username: "", edits: 0 });
+  // edits は入力が変わるたびに増える。同じ ID を打ち直した場合も含めて、招待の途中に入力が変わったかをこの回数で見分ける
+  const [draft, setDraft] = useState({ publicId: "", edits: 0 });
   const inviteMember = useInviteMember(roomId);
   const submitLock = useSubmitLock();
   // 送った値から入力が変わったら、その値への誤りは出さない
   const validationErrors =
-    inviteMember.data?.status === "invalid" && inviteMember.variables?.username === draft.username
+    inviteMember.data?.status === "invalid" && inviteMember.variables?.public_id === draft.publicId
       ? inviteMember.data.errors
       : {};
   const invited = inviteMember.data?.status === "invited" ? inviteMember.data.member : null;
@@ -143,13 +143,13 @@ function InviteForm({ roomId }: { roomId: number }) {
     }
     const editsAtSend = draft.edits;
     inviteMember.mutate(
-      { username: draft.username },
+      { public_id: draft.publicId },
       {
         onSuccess: (result) => {
           if (result.status === "invited") {
-            // 招待の途中に打ち始めた次の利用者名は残す
+            // 招待の途中に打ち始めた次の ID は残す
             setDraft((current) =>
-              current.edits === editsAtSend ? { username: "", edits: current.edits + 1 } : current,
+              current.edits === editsAtSend ? { publicId: "", edits: current.edits + 1 } : current,
             );
           }
         },
@@ -159,28 +159,28 @@ function InviteForm({ roomId }: { roomId: number }) {
   }
 
   function handleChange(value: string) {
-    setDraft((current) => ({ username: value, edits: current.edits + 1 }));
+    setDraft((current) => ({ publicId: value, edits: current.edits + 1 }));
   }
 
   return (
     <div className="space-y-4">
       {inviteMember.isError ? (
         <Alert tone="error">
-          招待できませんでした。入力した利用者名は残っています。しばらくしてから、もう一度お試しください。
+          招待できませんでした。入力したIDは残っています。しばらくしてから、もう一度お試しください。
         </Alert>
       ) : null}
       {invited === null || inviteMember.isPending ? null : (
         <Alert tone="success">
-          {invited.user.username} さんをメンバーに加えました。続けてほかの人も招待できます。
+          {invited.user.display_name} さんをメンバーに加えました。続けてほかの人も招待できます。
         </Alert>
       )}
       <Form onSubmit={handleSubmit} validationErrors={validationErrors}>
-        {/* 利用者がいるか、すでにメンバーかはバックエンドだけが検査し、400 の username の誤りで返る */}
+        {/* 利用者がいるか、すでにメンバーかはバックエンドだけが検査し、400 の public_id の誤りで返る */}
         <TextField
-          name="username"
-          label="利用者名"
-          placeholder="例：tanaka"
-          value={draft.username}
+          name="public_id"
+          label="ID"
+          placeholder="例：k3x9p2mq"
+          value={draft.publicId}
           onChange={handleChange}
           autoFocus
           isRequired

@@ -9,6 +9,7 @@
 - メッセージの受信：3秒ごとのポーリングからWebSocketに変わりました（Step 5。[構成の全体像](architecture.md)の3.1）。
 - ログイン：stgとprdはCognitoで、ログインのボタンは`/api/login/`に飛びます。初めてログインした利用者は利用者名を決めます（Step 3。[構成の全体像](architecture.md)の3.7）。`User`に`cognito_sub`と`username_chosen`が増えました。
 - 添付ファイル：メッセージに画像、動画、PDFを付けられます（Step 6。[Step 6の添付ファイルの設計](step6-attachments.md)）。
+- 利用者の名前：利用者名はサーバーが振るIDと、変えられる表示名に分かれ、`username_chosen`はなくなりました。APIの利用者の形は`{ id, public_id, display_name }`になり、招待は`public_id`で行います（[IDと表示名の設計](user-id.md)）。
 
 ## 1. 範囲
 

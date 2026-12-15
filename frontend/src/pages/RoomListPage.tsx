@@ -20,7 +20,7 @@ function RoomRow({ room }: { room: Room }) {
           {room.name}
         </Link>
         <p id={metaId} className="text-nezumi mt-0.5 truncate text-xs">
-          {room.created_by.username} が作成 ・{" "}
+          {room.created_by.display_name} が作成 ・{" "}
           <time dateTime={room.created_at}>
             {createdDateFormat.format(new Date(room.created_at))}
           </time>

@@ -29,17 +29,23 @@ STATE_MACHINE_ARN = f"arn:aws:states:{REGION}:123456789012:stateMachine:rc-attac
 
 @pytest.fixture
 def alice(django_user_model):
-    return django_user_model.objects.create_user(username="alice", password="pass-1234")
+    return django_user_model.objects.create_user(
+        username="alice", password="pass-1234", display_name="Alice"
+    )
 
 
 @pytest.fixture
 def bob(django_user_model):
-    return django_user_model.objects.create_user(username="bob", password="pass-1234")
+    return django_user_model.objects.create_user(
+        username="bob", password="pass-1234", display_name="Bob"
+    )
 
 
 @pytest.fixture
 def carol(django_user_model):
-    return django_user_model.objects.create_user(username="carol", password="pass-1234")
+    return django_user_model.objects.create_user(
+        username="carol", password="pass-1234", display_name="Carol"
+    )
 
 
 @pytest.fixture

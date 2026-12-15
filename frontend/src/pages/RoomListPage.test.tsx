@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { renderRoute } from "../test/renderRoute.tsx";
 import { server } from "../test/server.ts";
 
-const alice = { id: 1, username: "alice" };
+const alice = { id: 1, public_id: "alice", display_name: "alice" };
 
 beforeEach(() => {
   server.use(http.get("/api/me/", () => HttpResponse.json(alice)));

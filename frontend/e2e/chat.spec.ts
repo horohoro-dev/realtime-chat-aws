@@ -93,7 +93,8 @@ it("2人の利用者が同じルームでメッセージを送り合える", asy
 
     await alice.getByRole("button", { name: "メンバーを招待" }).click();
     const inviteDialog = alice.getByRole("dialog", { name: "メンバーを招待" });
-    await fillIn(inviteDialog.getByRole("textbox", { name: "利用者名" }), e2eUsers.bob);
+    // prepare_e2e が作る利用者は、ID と表示名がどちらも e2eUsers の名前と同じ
+    await fillIn(inviteDialog.getByRole("textbox", { name: "ID" }), e2eUsers.bob);
     await inviteDialog.getByRole("button", { name: "招待する" }).click();
     await expect(inviteDialog.getByRole("status")).toContainText(
       `${e2eUsers.bob} さんをメンバーに加えました`,

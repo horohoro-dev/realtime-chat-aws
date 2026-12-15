@@ -3,7 +3,7 @@
 - 状態：方式は決定、作業計画には未登録
 - 下調べの日付：2026-12-15
 - 作業の分け方：[issues.md](issues.md)
-- 前提：[IDと表示名](../user-id/README.md)を先に作る
+- 前提：[IDと表示名](../../design/user-id.md)を先に作る
 
 ## 1. どんな機能か
 
@@ -154,12 +154,12 @@ S3（avatar-uploads/）
 
 ### 4.1 自分の情報
 
-`GET /api/me/`と`PATCH /api/me/`（[IDと表示名](../user-id/README.md)の7.2）の応答に、次の2つを足します。
+`GET /api/me/`と`PATCH /api/me/`（[IDと表示名](../../design/user-id.md)の7.2）の応答に、次の2つを足します。
 
 - `avatar_url`：今の画像の署名付きGETのURL。画像がなければ`null`
 - `avatar_enabled`：画像を変えられる環境なら`true`
 
-利用者の形（[IDと表示名](../user-id/README.md)の7.1）にも`avatar_url`を足します。
+利用者の形（[IDと表示名](../../design/user-id.md)の7.1）にも`avatar_url`を足します。
 
 ### 4.2 画像の変更を始める
 
@@ -239,4 +239,4 @@ S3（avatar-uploads/）
 
 ## 9. 作業計画での置き場所
 
-[IDと表示名](../user-id/README.md)のStepの次に、新しいStepとして足すことを勧めます。Step 6のS3、GuardDuty、scan-resultのLambdaを使います。
+[IDと表示名](../../design/user-id.md)のStepの次に、新しいStepとして足すことを勧めます。Step 6のS3、GuardDuty、scan-resultのLambdaを使います。

@@ -6,8 +6,9 @@ from authlib.integrations.django_client import DjangoOAuth2App
 from joserfc import jwt
 from joserfc.jwk import KeySet, RSAKey
 
-from apps.accounts import oidc
+from apps.accounts import oidc, views
 from apps.accounts.models import User
+from apps.accounts.public_id import PUBLIC_ID_ALPHABET, PUBLIC_ID_LENGTH
 
 ISSUER = "https://cognito-idp.ap-northeast-1.amazonaws.com/ap-northeast-1_test"
 CLIENT_ID = "test-client-id"
@@ -84,7 +85,7 @@ def finish_login(client, state):
 
 
 @pytest.mark.django_db
-def test_callback_creates_user_without_username(client, cognito):
+def test_callback_creates_user_with_public_id_and_without_display_name(client, cognito):
     state, nonce = start_login(client)
     cognito["id_token"] = id_token(nonce)
 
@@ -94,13 +95,50 @@ def test_callback_creates_user_without_username(client, cognito):
     assert response["Location"] == "/rooms/1"
     user = User.objects.get(cognito_sub=SUB)
     assert user.email == "alice@example.com"
-    assert user.username_chosen is False
+    assert len(user.username) == PUBLIC_ID_LENGTH
+    assert set(user.username) <= set(PUBLIC_ID_ALPHABET)
+    assert user.display_name == ""
     assert user.has_usable_password() is False
     assert client.get("/api/me/").json() == {
         "id": user.id,
-        "username": None,
+        "public_id": user.username,
+        "display_name": None,
         "attachments_enabled": False,
     }
+
+
+@pytest.mark.django_db
+def test_callback_regenerates_public_id_on_collision(client, cognito, monkeypatch):
+    User.objects.create(username="takenid2", cognito_sub="other-sub")
+    generated = iter(["takenid2", "takenid2", "freshid3"])
+    monkeypatch.setattr(views, "new_public_id", lambda: next(generated))
+    state, nonce = start_login(client)
+    cognito["id_token"] = id_token(nonce)
+
+    response = finish_login(client, state)
+
+    assert response.status_code == 302
+    assert User.objects.get(cognito_sub=SUB).username == "freshid3"
+
+
+@pytest.mark.django_db
+def test_callback_fails_after_repeated_public_id_collisions(client, cognito, monkeypatch):
+    User.objects.create(username="takenid2", cognito_sub="other-sub")
+    calls = []
+
+    def taken_id():
+        calls.append(1)
+        return "takenid2"
+
+    monkeypatch.setattr(views, "new_public_id", taken_id)
+    state, nonce = start_login(client)
+    cognito["id_token"] = id_token(nonce)
+
+    response = finish_login(client, state)
+
+    assert response.status_code == 400
+    assert len(calls) == views.PUBLIC_ID_ATTEMPTS
+    assert not User.objects.filter(cognito_sub=SUB).exists()
 
 
 @pytest.mark.django_db

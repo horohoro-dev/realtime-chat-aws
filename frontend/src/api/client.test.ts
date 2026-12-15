@@ -49,13 +49,13 @@ describe("CSRF トークンのミドルウェア", () => {
     setCookie("csrftoken=token-123");
     server.use(
       http.get("/api/me/", ({ request }) =>
-        HttpResponse.json({ id: 1, username: request.headers.get("X-CSRFToken") ?? "なし" }),
+        HttpResponse.json({ id: 1, public_id: request.headers.get("X-CSRFToken") ?? "なし" }),
       ),
     );
 
     const { data } = await client.GET("/api/me/");
 
-    expect(data?.username).toBe("なし");
+    expect(data?.public_id).toBe("なし");
   });
 });
 

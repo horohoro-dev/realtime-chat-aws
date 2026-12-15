@@ -15,8 +15,8 @@ logger = logging.getLogger(__name__)
 
 @database_sync_to_async
 def _can_join(user, room_id: int) -> bool:
-    """HTTP の API と同じく、利用者名を決めたルームのメンバーだけを通す。"""
-    if not (user.is_authenticated and user.is_active and user.username_chosen):
+    """HTTP の API と同じく、表示名を決めたルームのメンバーだけを通す。"""
+    if not (user.is_authenticated and user.is_active and user.display_name):
         return False
     return member_rooms(user).filter(pk=room_id).exists()
 
