@@ -9,6 +9,7 @@ from types import SimpleNamespace
 from urllib.parse import urlparse
 
 import pytest
+from botocore.exceptions import ReadTimeoutError
 from botocore.response import StreamingBody
 from botocore.stub import Stubber
 from django.db import connection
@@ -447,6 +448,7 @@ def test_scanning_with_lambda_error_becomes_failed(client, alice, aws, response_
     aws.lambda_.add_response(
         "invoke", {"StatusCode": 200, **response_fields}, invoke_params(avatar)
     )
+    expect_delete(aws, avatar)
 
     response = complete(client, avatar)
 
@@ -458,16 +460,76 @@ def test_scanning_with_lambda_error_becomes_failed(client, alice, aws, response_
 
 
 @pytest.mark.django_db
-def test_scanning_with_lambda_call_error_becomes_failed(client, alice, aws):
+def test_scanning_with_lambda_call_error_becomes_failed_and_deletes_its_image(client, alice, aws):
     avatar = make_avatar(alice, status=AvatarStatus.SCANNING, scan_status="NO_THREATS_FOUND")
     client.force_login(alice)
     aws.lambda_.add_client_error("invoke", service_error_code="TooManyRequestsException")
+    expect_delete(aws, avatar)
 
     response = complete(client, avatar)
 
     assert response.status_code == 200
     assert response.json() == {"status": "failed"}
     assert status_of(avatar) == "failed"
+
+
+@pytest.mark.django_db
+def test_lambda_read_timeout_becomes_failed_and_deletes_its_image(client, alice, aws, monkeypatch):
+    avatar = make_avatar(alice, status=AvatarStatus.SCANNING, scan_status="NO_THREATS_FOUND")
+    client.force_login(alice)
+
+    def time_out(**_params):
+        raise ReadTimeoutError(endpoint_url="https://lambda.example.test")
+
+    monkeypatch.setattr(avatars.lambda_client(), "invoke", time_out)
+    expect_delete(aws, avatar)
+
+    response = complete(client, avatar)
+
+    assert response.json() == {"status": "failed"}
+    assert status_of(avatar) == "failed"
+
+
+@pytest.mark.django_db
+def test_avatar_no_longer_processing_after_lambda_deletes_its_image(
+    client, alice, aws, monkeypatch
+):
+    avatar = make_avatar(alice, status=AvatarStatus.SCANNING, scan_status="NO_THREATS_FOUND")
+    client.force_login(alice)
+
+    def fail_meanwhile(target):
+        Avatar.objects.filter(pk=target.pk).update(status=AvatarStatus.FAILED)
+        return True
+
+    monkeypatch.setattr(avatars, "_invoke", fail_meanwhile)
+    expect_delete(aws, avatar)
+
+    response = complete(client, avatar)
+
+    assert response.json() == {"status": "failed"}
+    alice.refresh_from_db()
+    assert alice.avatar_id is None
+
+
+@pytest.mark.django_db
+def test_older_avatar_finishing_last_is_not_attached(client, alice, aws):
+    older = make_avatar(alice, status=AvatarStatus.SCANNING, scan_status="NO_THREATS_FOUND")
+    set_age(older, created=timedelta(minutes=2))
+    newer = make_avatar(alice, status=AvatarStatus.SCANNING, scan_status="NO_THREATS_FOUND")
+    client.force_login(alice)
+    expect_invoke(aws, newer)
+    assert complete(client, newer).json()["status"] == "ready"
+
+    expect_invoke(aws, older)
+    expect_delete(aws, older)
+    response = complete(client, older)
+
+    assert response.status_code == 200
+    assert response.json()["status"] == "ready"
+    assert status_of(older) == "ready"
+    alice.refresh_from_db()
+    assert alice.avatar_id == newer.id
+    assert url_key(response.json()["me"]["avatar_url"]) == image_key(newer)
 
 
 @pytest.mark.django_db
@@ -717,6 +779,23 @@ def test_delete_continues_when_image_cannot_be_deleted(client, alice, aws, caplo
     alice.refresh_from_db()
     assert alice.avatar_id is None
     assert any(str(avatar.id) in record.getMessage() for record in caplog.records)
+
+
+@pytest.mark.django_db
+def test_delete_during_change_prevents_later_complete_from_attaching(client, alice, aws):
+    client.force_login(alice)
+    avatar = Avatar.objects.get(pk=start(client).json()["id"])
+    expect_uploaded(aws, avatar)
+    assert complete(client, avatar).json() == {"status": "scanning"}
+
+    assert client.delete("/api/me/avatar/").status_code == 204
+    Avatar.objects.filter(pk=avatar.pk).update(scan_status="NO_THREATS_FOUND")
+    response = complete(client, avatar)
+
+    assert response.status_code == 200
+    assert response.json() == {"status": "failed"}
+    alice.refresh_from_db()
+    assert alice.avatar_id is None
 
 
 # --- 検査の結果 ---

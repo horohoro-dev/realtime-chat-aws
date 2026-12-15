@@ -221,13 +221,16 @@ def _invoke(avatar: Avatar) -> bool:
 def process(avatar: Avatar) -> None:
     """processing の avatar を Lambda で処理し、ready か failed にする。DB のロックを持たずに呼ぶ。
 
-    ready にしたら、利用者の画像を avatar に替え、古い画像を消す。
+    ready にしたら、利用者の今の画像より新しく始めたものだけを利用者の画像にし、古い画像を消す。
+    利用者の画像にしなかった avatar の作った画像は消す。Lambda が画像を書いた後に失敗や時間切れに
+    なることがあるので、failed にしたときも消す。
     """
     if not _invoke(avatar):
         Avatar.objects.filter(pk=avatar.pk, status=AvatarStatus.PROCESSING).update(
             status=AvatarStatus.FAILED, updated_at=timezone.now()
         )
         avatar.refresh_from_db()
+        delete_image(avatar.user_id, avatar.id)
         return
     with transaction.atomic():
         # 画像の差し替えと外す操作が同時に来ても、古い画像を取り違えないよう、利用者の行をロックする
@@ -235,24 +238,39 @@ def process(avatar: Avatar) -> None:
         changed = Avatar.objects.filter(pk=avatar.pk, status=AvatarStatus.PROCESSING).update(
             status=AvatarStatus.READY, updated_at=timezone.now()
         )
-        old_avatar_id = None
-        if changed:
-            old_avatar_id = user.avatar_id
-            user.avatar_id = avatar.pk
-            user.save(update_fields=["avatar"])
-        else:
+        current = user.avatar
+        if not changed:
             logger.warning(
                 "処理の間に processing でなくなったプロフィール画像です: id=%s", avatar.id
             )
+            unused_avatar_id = avatar.id
+        elif current is not None and current.created_at > avatar.created_at:
+            logger.info(
+                "後から始めた画像がすでに使われているので、この画像は使いません: id=%s current=%s",
+                avatar.id,
+                current.id,
+            )
+            unused_avatar_id = avatar.id
+        else:
+            unused_avatar_id = user.avatar_id
+            user.avatar_id = avatar.pk
+            user.save(update_fields=["avatar"])
     avatar.refresh_from_db()
-    if old_avatar_id is not None:
-        delete_image(user.pk, old_avatar_id)
+    if unused_avatar_id is not None:
+        delete_image(avatar.user_id, unused_avatar_id)
 
 
 def remove(user: User) -> None:
-    """利用者の画像を外し、画像を消す。画像がなければ何もしない。"""
+    """利用者の画像を外し、画像を消す。
+
+    終わっていない画像の変更も failed にし、外した後に完了の API が新しい画像を付けないようにする。
+    """
     with transaction.atomic():
         locked = User.objects.select_for_update().get(pk=user.pk)
+        Avatar.objects.filter(
+            user=locked,
+            status__in=[AvatarStatus.UPLOADING, AvatarStatus.SCANNING, AvatarStatus.PROCESSING],
+        ).update(status=AvatarStatus.FAILED, updated_at=timezone.now())
         old_avatar_id = locked.avatar_id
         if old_avatar_id is not None:
             locked.avatar = None
