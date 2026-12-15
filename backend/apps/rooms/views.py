@@ -14,7 +14,7 @@ from rest_framework.request import Request
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from apps.accounts.permissions import HasChosenUsername
+from apps.accounts.permissions import HasDisplayName
 from apps.accounts.serializers import DetailSerializer
 from apps.rooms import attachments
 from apps.rooms.models import Attachment, Membership, Message, Room
@@ -80,7 +80,7 @@ def messages_visible_to(user, room: Room):
 
 
 class RoomListCreateView(generics.ListCreateAPIView):
-    permission_classes = (IsAuthenticated, HasChosenUsername)
+    permission_classes = (IsAuthenticated, HasDisplayName)
     serializer_class = RoomSerializer
 
     def get_queryset(self):
@@ -93,7 +93,7 @@ class RoomListCreateView(generics.ListCreateAPIView):
 
 
 class RoomDetailView(generics.RetrieveAPIView):
-    permission_classes = (IsAuthenticated, HasChosenUsername)
+    permission_classes = (IsAuthenticated, HasDisplayName)
     serializer_class = RoomSerializer
     lookup_url_kwarg = "room_id"
 
@@ -102,7 +102,7 @@ class RoomDetailView(generics.RetrieveAPIView):
 
 
 class MemberListCreateView(generics.ListCreateAPIView):
-    permission_classes = (IsAuthenticated, HasChosenUsername)
+    permission_classes = (IsAuthenticated, HasDisplayName)
     serializer_class = MemberSerializer
 
     @cached_property
@@ -123,7 +123,7 @@ class MemberListCreateView(generics.ListCreateAPIView):
 
 
 class MessageListCreateView(generics.ListCreateAPIView):
-    permission_classes = (IsAuthenticated, HasChosenUsername)
+    permission_classes = (IsAuthenticated, HasDisplayName)
     serializer_class = MessageSerializer
 
     @cached_property
@@ -168,7 +168,7 @@ class AttachmentCompleteView(generics.GenericAPIView):
     uploading の添付だけを processing か failed にするので、何回呼ばれても同じ結果になる。
     """
 
-    permission_classes = (IsAuthenticated, HasChosenUsername)
+    permission_classes = (IsAuthenticated, HasDisplayName)
     serializer_class = AttachmentCompleteSerializer
 
     @extend_schema(

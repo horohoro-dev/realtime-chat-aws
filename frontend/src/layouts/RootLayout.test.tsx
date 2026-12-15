@@ -20,7 +20,11 @@ describe("ログインの確認", () => {
   });
 
   it("ログイン済み（200）なら、利用者名と画面を出す", async () => {
-    server.use(http.get("/api/me/", () => HttpResponse.json({ id: 1, username: "alice" })));
+    server.use(
+      http.get("/api/me/", () =>
+        HttpResponse.json({ id: 1, public_id: "alice", display_name: "alice" }),
+      ),
+    );
 
     renderRoute("/rooms/new");
 

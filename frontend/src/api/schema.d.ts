@@ -32,30 +32,15 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
+        /** @description 自分の情報を返す。 */
         get: operations["me_retrieve"];
         put?: never;
         post?: never;
         delete?: never;
         options?: never;
         head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/me/username/": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** @description Cognito で初めてログインした利用者が、利用者名を1回だけ決める。 */
-        post: operations["me_username_create"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
+        /** @description 表示名を決める。決めた後も何度でも変えられる。 */
+        patch: operations["me_partial_update"];
         trace?: never;
     };
     "/api/rooms/": {
@@ -189,6 +174,9 @@ export interface components {
         Detail: {
             readonly detail: string;
         };
+        DisplayNameError: {
+            readonly display_name: string[];
+        };
         /**
          * @description * `none` - なし
          *     * `ready` - 完了
@@ -208,7 +196,8 @@ export interface components {
         };
         Me: {
             readonly id: number;
-            readonly username: string | null;
+            readonly public_id: string;
+            readonly display_name: string | null;
             readonly attachments_enabled: boolean;
         };
         Member: {
@@ -217,7 +206,7 @@ export interface components {
             readonly joined_at: string;
         };
         MemberRequest: {
-            username: string;
+            public_id: string;
         };
         Message: {
             readonly id: number;
@@ -236,6 +225,10 @@ export interface components {
             content_type: components["schemas"]["ContentTypeEnum"];
             /** @description バイト数 */
             size: number;
+        };
+        /** @description 前後の空白を除いてから、長さと文字を確かめる。ほかの利用者と同じ表示名でもよい。 */
+        PatchedMeUpdateRequest: {
+            display_name?: string;
         };
         Room: {
             readonly id: number;
@@ -281,22 +274,8 @@ export interface components {
         };
         User: {
             readonly id: number;
-            /**
-             * ユーザー名
-             * @description この項目は必須です。半角アルファベット、半角数字、@/./+/-/_ で150文字以下にしてください。
-             */
-            readonly username: string;
-        };
-        UsernameError: {
-            readonly username: string[];
-        };
-        /** @description 使える文字、長さ、重複の検査は、User.username のフィールドの決まりに従う。 */
-        UsernameRequest: {
-            /**
-             * ユーザー名
-             * @description この項目は必須です。半角アルファベット、半角数字、@/./+/-/_ で150文字以下にしてください。
-             */
-            username: string;
+            readonly public_id: string;
+            readonly display_name: string;
         };
     };
     responses: never;
@@ -345,16 +324,16 @@ export interface operations {
             };
         };
     };
-    me_username_create: {
+    me_partial_update: {
         parameters: {
             query?: never;
             header?: never;
             path?: never;
             cookie?: never;
         };
-        requestBody: {
+        requestBody?: {
             content: {
-                "application/json": components["schemas"]["UsernameRequest"];
+                "application/json": components["schemas"]["PatchedMeUpdateRequest"];
             };
         };
         responses: {
@@ -366,22 +345,13 @@ export interface operations {
                     "application/json": components["schemas"]["Me"];
                 };
             };
-            /** @description 利用者名が決まりに合わないか、ほかの人が使っている */
+            /** @description 表示名が決まりに合わない */
             400: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["UsernameError"];
-                };
-            };
-            /** @description 利用者名はもう決まっている */
-            409: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Detail"];
+                    "application/json": components["schemas"]["DisplayNameError"];
                 };
             };
         };

@@ -37,7 +37,7 @@ export function useMembers(roomId: number) {
   });
 }
 
-// 利用者がいない、すでにメンバーであるときは、400 の username の誤りとして返す
+// 利用者がいない、すでにメンバーであるときは、400 の public_id の誤りとして返す
 export function useInviteMember(roomId: number) {
   const queryClient = useQueryClient();
   return useMutation({
@@ -47,9 +47,9 @@ export function useInviteMember(roomId: number) {
         params: { path: { room_id: roomId } },
         body,
       });
-      const messages = response.status === 400 ? fieldErrorMessages(error, "username") : undefined;
+      const messages = response.status === 400 ? fieldErrorMessages(error, "public_id") : undefined;
       if (messages !== undefined) {
-        return { status: "invalid", errors: { username: messages } };
+        return { status: "invalid", errors: { public_id: messages } };
       }
       if (data === undefined) {
         throw createApiError(

@@ -11,8 +11,8 @@ import {
 import { renderRoute } from "../test/renderRoute.tsx";
 import { server } from "../test/server.ts";
 
-const alice = { id: 1, username: "alice" };
-const bob = { id: 2, username: "bob" };
+const alice = { id: 1, public_id: "alice", display_name: "alice" };
+const bob = { id: 2, public_id: "bob", display_name: "bob" };
 const room = { id: 3, name: "雑談", created_by: alice, created_at: "2026-11-02T09:00:00Z" };
 const firstMessage = {
   id: 10,
@@ -29,7 +29,7 @@ const secondMessage = {
   attachments: [],
 };
 
-const carol = { id: 4, username: "carol" };
+const carol = { id: 4, public_id: "carol", display_name: "carol" };
 const aliceMember = { user: alice, joined_at: "2026-11-02T09:00:00Z" };
 const bobMember = { user: bob, joined_at: "2026-11-02T10:00:00Z" };
 const carolMember = { user: carol, joined_at: "2026-11-04T09:00:00Z" };
@@ -846,12 +846,12 @@ function closeDialog() {
   fireEvent.click(screen.getByRole("button", { name: "閉じる" }));
 }
 
-async function submitUsername(username: string) {
+async function submitPublicId(publicId: string) {
   if (screen.queryByRole("dialog", { name: "メンバーを招待" }) === null) {
     await openInviteDialog();
   }
-  const input = await screen.findByRole("textbox", { name: "利用者名" });
-  fireEvent.change(input, { target: { value: username } });
+  const input = await screen.findByRole("textbox", { name: "ID" });
+  fireEvent.change(input, { target: { value: publicId } });
   fireEvent.click(screen.getByRole("button", { name: "招待する" }));
   return input;
 }
@@ -861,7 +861,7 @@ describe("メンバー", () => {
     server.use(http.get("/api/rooms/3/messages/", () => HttpResponse.json([])));
   });
 
-  it("メンバーの利用者名を、加わった順に、人数と自分の印を付けて出す", async () => {
+  it("メンバーの表示名を、加わった順に、人数と自分の印を付けて出す", async () => {
     server.use(
       http.get("/api/rooms/3/members/", () => HttpResponse.json([aliceMember, bobMember])),
     );
@@ -894,7 +894,7 @@ describe("メンバー", () => {
     expect(items).toHaveLength(2);
   });
 
-  it("「メンバーを招待」を押すと、利用者名の入力欄にフォーカスしたダイアログを開き、閉じるとボタンにフォーカスを戻す", async () => {
+  it("「メンバーを招待」を押すと、IDの入力欄にフォーカスしたダイアログを開き、閉じるとボタンにフォーカスを戻す", async () => {
     renderRoute("/rooms/3");
     const trigger = await screen.findByRole("button", { name: "メンバーを招待" });
     act(() => {
@@ -902,7 +902,7 @@ describe("メンバー", () => {
     });
 
     const dialog = await openInviteDialog();
-    const input = within(dialog).getByRole("textbox", { name: "利用者名" });
+    const input = within(dialog).getByRole("textbox", { name: "ID" });
     await vi.waitFor(() => {
       expect(input).toHaveFocus();
     });
@@ -935,10 +935,10 @@ describe("メンバー", () => {
 
     renderRoute("/rooms/3");
     await screen.findByRole("list", { name: "メンバー" });
-    const input = await submitUsername("carol");
+    const input = await submitPublicId("carol");
 
     expect(await screen.findByRole("status")).toHaveTextContent("carol さんをメンバーに加えました");
-    expect(receivePost).toHaveBeenCalledExactlyOnceWith({ username: "carol" });
+    expect(receivePost).toHaveBeenCalledExactlyOnceWith({ public_id: "carol" });
     await vi.waitFor(() => {
       expect(receiveGet).toHaveBeenCalledTimes(2);
     });
@@ -949,7 +949,7 @@ describe("メンバー", () => {
     expect(await within(list).findByText("carol")).toBeInTheDocument();
   });
 
-  it("招待の途中にもう一度送っても POST は1回で、途中で打った次の利用者名は残す", async () => {
+  it("招待の途中にもう一度送っても POST は1回で、途中で打った次のIDは残す", async () => {
     const receivePost = vi.fn();
     const postResponse: { resolve: () => void } = { resolve: () => undefined };
     const postResponded = new Promise<void>((resolve) => {
@@ -964,7 +964,7 @@ describe("メンバー", () => {
     );
 
     renderRoute("/rooms/3");
-    const input = await submitUsername("carol");
+    const input = await submitPublicId("carol");
     await vi.waitFor(() => {
       expect(receivePost).toHaveBeenCalledOnce();
     });
@@ -975,7 +975,7 @@ describe("メンバー", () => {
     await vi.waitFor(() => {
       expect(screen.getByRole("button", { name: "招待する" })).not.toHaveAttribute("aria-disabled");
     });
-    expect(receivePost).toHaveBeenCalledExactlyOnceWith({ username: "carol" });
+    expect(receivePost).toHaveBeenCalledExactlyOnceWith({ public_id: "carol" });
     expect(input).toHaveValue("dave");
   });
 
@@ -990,7 +990,7 @@ describe("メンバー", () => {
 
     renderRoute("/rooms/3");
     await openInviteDialog();
-    const input = await screen.findByRole("textbox", { name: "利用者名" });
+    const input = await screen.findByRole("textbox", { name: "ID" });
     fireEvent.change(input, { target: { value: "carol" } });
     const form = input.closest("form") as HTMLFormElement;
     fireEvent.submit(form);
@@ -1002,42 +1002,42 @@ describe("メンバー", () => {
     await vi.waitFor(() => {
       expect(screen.getByRole("button", { name: "招待する" })).not.toHaveAttribute("aria-disabled");
     });
-    expect(receivePost).toHaveBeenCalledExactlyOnceWith({ username: "carol" });
+    expect(receivePost).toHaveBeenCalledExactlyOnceWith({ public_id: "carol" });
   });
 
-  it("400 のあとは、利用者名を直してもう一度招待できる", async () => {
+  it("400 のあとは、IDを直してもう一度招待できる", async () => {
     const receivePost = vi.fn();
     server.use(
       http.post("/api/rooms/3/members/", async ({ request }) => {
         const body = await request.json();
         receivePost(body);
         return receivePost.mock.calls.length === 1
-          ? HttpResponse.json({ username: ["この利用者はいません。"] }, { status: 400 })
+          ? HttpResponse.json({ public_id: ["この利用者はいません。"] }, { status: 400 })
           : HttpResponse.json(carolMember, { status: 201 });
       }),
     );
 
     renderRoute("/rooms/3");
-    await submitUsername("nobody");
+    await submitPublicId("nobody");
     expect(await screen.findByText("この利用者はいません。")).toBeInTheDocument();
-    const input = await submitUsername("carol");
+    const input = await submitPublicId("carol");
 
     await vi.waitFor(() => {
       expect(input).toHaveValue("");
     });
     expect(receivePost).toHaveBeenCalledTimes(2);
-    expect(receivePost).toHaveBeenLastCalledWith({ username: "carol" });
+    expect(receivePost).toHaveBeenLastCalledWith({ public_id: "carol" });
   });
 
-  it("400 のときは、入力欄の下に username の項目の誤りを出し、入力を残す", async () => {
+  it("400 のときは、入力欄の下に public_id の項目の誤りを出し、入力を残す", async () => {
     server.use(
       http.post("/api/rooms/3/members/", () =>
-        HttpResponse.json({ username: ["この利用者はいません。"] }, { status: 400 }),
+        HttpResponse.json({ public_id: ["この利用者はいません。"] }, { status: 400 }),
       ),
     );
 
     renderRoute("/rooms/3");
-    const input = await submitUsername("nobody");
+    const input = await submitPublicId("nobody");
 
     expect(await screen.findByText("この利用者はいません。")).toBeInTheDocument();
     expect(input).toHaveAttribute("aria-invalid", "true");
@@ -1057,7 +1057,7 @@ describe("メンバー", () => {
       http.post("/api/rooms/3/members/", () => {
         receivePost();
         return HttpResponse.json(
-          { username: ["すでにこのルームのメンバーです。"] },
+          { public_id: ["すでにこのルームのメンバーです。"] },
           { status: 400 },
         );
       }),
@@ -1065,7 +1065,7 @@ describe("メンバー", () => {
 
     renderRoute("/rooms/3");
     await screen.findByRole("list", { name: "メンバー" });
-    await submitUsername("carol");
+    await submitPublicId("carol");
 
     expect(await screen.findByText("すでにこのルームのメンバーです。")).toBeInTheDocument();
     closeDialog();
@@ -1077,7 +1077,7 @@ describe("メンバー", () => {
     server.use(http.post("/api/rooms/3/members/", () => new HttpResponse(null, { status: 500 })));
 
     renderRoute("/rooms/3");
-    const input = await submitUsername("carol");
+    const input = await submitPublicId("carol");
 
     expect(await screen.findByRole("alert")).toHaveTextContent("招待できませんでした");
     expect(input).toHaveValue("carol");
@@ -1095,7 +1095,7 @@ describe("メンバー", () => {
 
     renderRoute("/rooms/3");
     await screen.findByRole("list", { name: "メンバー" });
-    await submitUsername("carol");
+    await submitPublicId("carol");
 
     expect(await screen.findByRole("alert")).toHaveTextContent("招待できませんでした");
     await vi.waitFor(() => {
@@ -1103,7 +1103,7 @@ describe("メンバー", () => {
     });
   });
 
-  it("招待の途中に利用者名を変えたら、送った利用者名への誤りは出さない", async () => {
+  it("招待の途中にIDを変えたら、送ったIDへの誤りは出さない", async () => {
     const receivePost = vi.fn();
     const postResponse: { resolve: () => void } = { resolve: () => undefined };
     const postResponded = new Promise<void>((resolve) => {
@@ -1113,12 +1113,12 @@ describe("メンバー", () => {
       http.post("/api/rooms/3/members/", async () => {
         receivePost();
         await postResponded;
-        return HttpResponse.json({ username: ["この利用者はいません。"] }, { status: 400 });
+        return HttpResponse.json({ public_id: ["この利用者はいません。"] }, { status: 400 });
       }),
     );
 
     renderRoute("/rooms/3");
-    const input = await submitUsername("nobody");
+    const input = await submitPublicId("nobody");
     await vi.waitFor(() => {
       expect(receivePost).toHaveBeenCalledOnce();
     });
@@ -1145,7 +1145,7 @@ describe("メンバー", () => {
     server.use(http.post("/api/rooms/3/members/", notFound));
 
     renderRoute("/rooms/3");
-    await submitUsername("carol");
+    await submitPublicId("carol");
 
     await expectRoomNotFound();
     expect(receiveRoomGet).toHaveBeenCalledTimes(2);

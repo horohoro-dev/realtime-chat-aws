@@ -10,7 +10,7 @@ import { openRoomSocket, parseRoomEvent, reconnectDelay, roomSocketUrl } from ".
 
 const message = {
   id: 10,
-  sender: { id: 1, username: "alice" },
+  sender: { id: 1, public_id: "alice", display_name: "alice" },
   body: "おはようございます",
   created_at: "2026-11-03T09:00:00Z",
   attachments: [],

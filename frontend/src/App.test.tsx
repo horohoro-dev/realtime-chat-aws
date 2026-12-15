@@ -5,7 +5,11 @@ import { App } from "./App.tsx";
 import { server } from "./test/server.ts";
 
 it("見出しとルームの一覧の画面を表示する", async () => {
-  server.use(http.get("/api/me/", () => HttpResponse.json({ id: 1, username: "alice" })));
+  server.use(
+    http.get("/api/me/", () =>
+      HttpResponse.json({ id: 1, public_id: "alice", display_name: "alice" }),
+    ),
+  );
 
   render(<App />);
 

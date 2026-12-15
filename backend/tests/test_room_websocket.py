@@ -35,12 +35,16 @@ def channel_layer(settings):
 
 @pytest.fixture
 def alice(django_user_model):
-    return django_user_model.objects.create_user(username="alice", password="pass-1234")
+    return django_user_model.objects.create_user(
+        username="alice", password="pass-1234", display_name="Alice"
+    )
 
 
 @pytest.fixture
 def bob(django_user_model):
-    return django_user_model.objects.create_user(username="bob", password="pass-1234")
+    return django_user_model.objects.create_user(
+        username="bob", password="pass-1234", display_name="Bob"
+    )
 
 
 def make_room(name, creator, members=()):
@@ -129,9 +133,9 @@ def test_rejects_unknown_path(alice, path):
     assert connects(path, headers(logged_in_client(alice))) is False
 
 
-def test_rejects_user_without_chosen_username(alice, bob):
+def test_rejects_user_without_display_name(alice, bob):
     room = make_room("general", alice, members=[bob])
-    bob.username_chosen = False
+    bob.display_name = ""
     bob.save()
 
     assert connects(f"/ws/rooms/{room.id}/", headers(logged_in_client(bob))) is False
@@ -204,7 +208,11 @@ def test_posted_message_is_delivered_only_to_same_room(alice, bob):
 
     assert received == {"type": "message", "message": listed[-1]}
     assert received["message"]["body"] == "こんにちは"
-    assert received["message"]["sender"] == {"id": alice.id, "username": "alice"}
+    assert received["message"]["sender"] == {
+        "id": alice.id,
+        "public_id": "alice",
+        "display_name": "Alice",
+    }
 
 
 def test_updated_message_is_delivered_as_message_updated(alice):

@@ -20,12 +20,12 @@ from rest_framework.response import Response
 
 from apps.accounts.models import User
 from apps.accounts.oidc import cognito_client, cognito_settings
+from apps.accounts.public_id import new_public_id
 from apps.accounts.serializers import (
-    DetailSerializer,
+    DisplayNameErrorSerializer,
     LogoutSerializer,
     MeSerializer,
-    UsernameErrorSerializer,
-    UsernameSerializer,
+    MeUpdateSerializer,
 )
 
 logger = logging.getLogger(__name__)
@@ -37,6 +37,9 @@ LOGIN_NEXT_SESSION_KEY = "accounts_login_next"
 DEV_LOGIN_PATH = "/api/auth/login/"
 
 LOGIN_FAILED_MESSAGE = "ログインできませんでした。画面のトップから、もう一度ログインしてください。"
+
+# 新しい利用者の ID が既存の ID と重複したときに作り直す回数の上限
+PUBLIC_ID_ATTEMPTS = 5
 
 
 def _safe_next(value: str | None) -> str:
@@ -69,20 +72,34 @@ def _login_failed() -> HttpResponse:
     )
 
 
-def _user_for_cognito(sub: str, email: str) -> User:
-    """sub の利用者を返す。いなければ、利用者名を決めていない利用者として作る。"""
+def _get_or_create_cognito_user(sub: str, email: str) -> User:
+    """sub の利用者を返す。いなければ、新しい ID を振り、表示名を決めていない利用者として作る。
+
+    振った ID がほかの利用者と重複すると、IntegrityError を送出する。
+    """
     with transaction.atomic():
-        user, created = User.objects.get_or_create(
+        user, _ = User.objects.get_or_create(
             cognito_sub=sub,
             defaults={
-                # 利用者名は重複できないので、決めるまでは重複しない sub を入れておく
-                "username": sub,
-                "username_chosen": False,
+                "username": new_public_id(),
                 "email": email,
                 "password": make_password(None),
             },
         )
-    if not created and user.email != email:
+    return user
+
+
+def _user_for_cognito(sub: str, email: str) -> User:
+    """sub の利用者を返す。ID が重複したら作り直し、PUBLIC_ID_ATTEMPTS 回目の重複は送出する。"""
+    for attempt in range(1, PUBLIC_ID_ATTEMPTS):
+        try:
+            user = _get_or_create_cognito_user(sub, email)
+            break
+        except IntegrityError:
+            logger.warning("新しい利用者の ID が重複したので作り直します: attempt=%s", attempt)
+    else:
+        user = _get_or_create_cognito_user(sub, email)
+    if user.email != email:
         user.email = email
         user.save(update_fields=["email"])
     return user
@@ -112,44 +129,27 @@ def login_callback(request: HttpRequest) -> HttpResponse:
     return HttpResponseRedirect(next_url)
 
 
-@extend_schema(responses=MeSerializer)
-@api_view(["GET"])
-def me(request: Request) -> Response:
-    return Response(MeSerializer(request.user).data)
-
-
+@extend_schema(methods=["GET"], description="自分の情報を返す。", responses=MeSerializer)
 @extend_schema(
-    request=UsernameSerializer,
+    methods=["PATCH"],
+    description="表示名を決める。決めた後も何度でも変えられる。",
+    request=MeUpdateSerializer,
     responses={
         200: MeSerializer,
         400: OpenApiResponse(
-            response=UsernameErrorSerializer,
-            description="利用者名が決まりに合わないか、ほかの人が使っている",
+            response=DisplayNameErrorSerializer, description="表示名が決まりに合わない"
         ),
-        409: OpenApiResponse(response=DetailSerializer, description="利用者名はもう決まっている"),
     },
 )
-@api_view(["POST"])
-def choose_username(request: Request) -> Response:
-    """Cognito で初めてログインした利用者が、利用者名を1回だけ決める。"""
-    try:
-        with transaction.atomic():
-            # 同じ利用者の要求が同時に来ても1つだけが通るよう、行をロックしてから確かめる
-            user = User.objects.select_for_update().get(pk=request.user.pk)
-            if user.username_chosen:
-                return Response(
-                    {"detail": "利用者名はもう決まっています。"}, status=status.HTTP_409_CONFLICT
-                )
-            serializer = UsernameSerializer(user, data=request.data)
-            serializer.is_valid(raise_exception=True)
-            user.username = serializer.validated_data["username"]
-            user.username_chosen = True
-            user.save(update_fields=["username", "username_chosen"])
-    except IntegrityError:
-        return Response(
-            {"username": ["この利用者名はほかの人が使っています。"]},
-            status=status.HTTP_400_BAD_REQUEST,
-        )
+@api_view(["GET", "PATCH"])
+def me(request: Request) -> Response:
+    user = request.user
+    if request.method == "PATCH":
+        serializer = MeUpdateSerializer(user, data=request.data, partial=True)
+        serializer.is_valid(raise_exception=True)
+        if "display_name" in serializer.validated_data:
+            user.display_name = serializer.validated_data["display_name"]
+            user.save(update_fields=["display_name"])
     return Response(MeSerializer(user).data)
 
 

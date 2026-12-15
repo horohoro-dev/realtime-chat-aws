@@ -1,7 +1,7 @@
 """E2E テストの前に、DB、マイグレーション、テストの利用者をそろえる。
 
 何度動かしてもよい。DB と利用者がすでにあれば、そのまま使う。利用者のパスワードは毎回
-指定の値にし直す。
+指定の値にし直し、表示名は利用者の名前（ID）と同じにする。
 """
 
 from collections.abc import Iterable
@@ -40,12 +40,13 @@ def create_database_if_missing() -> bool:
 
 
 def ensure_users(usernames: Iterable[str], password: str) -> None:
-    """利用者がいなければ作り、いればパスワードだけを指定の値にする。"""
+    """利用者がいなければ作る。パスワードを指定の値にし、表示名を利用者の名前と同じにする。"""
     user_model = get_user_model()
     for username in usernames:
         user, _ = user_model.objects.get_or_create(username=username)
         user.set_password(password)
-        user.save(update_fields=["password"])
+        user.display_name = username
+        user.save(update_fields=["password", "display_name"])
 
 
 class Command(BaseCommand):

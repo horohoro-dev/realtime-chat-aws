@@ -5,7 +5,7 @@ import { meKeys } from "../api/queries/me.ts";
 import { renderRoute } from "../test/renderRoute.tsx";
 import { server } from "../test/server.ts";
 
-const newcomer = { id: 3, username: null };
+const newcomer = { id: 3, public_id: "k3x9p2mq", display_name: null };
 
 async function submitUsername(username: string) {
   const input = await screen.findByRole("textbox", { name: "利用者名" });
@@ -44,9 +44,9 @@ describe("利用者名を決める", () => {
     const receive = vi.fn();
     server.use(
       http.get("/api/me/", () => HttpResponse.json(newcomer)),
-      http.post("/api/me/username/", async ({ request }) => {
+      http.patch("/api/me/", async ({ request }) => {
         receive(await request.json());
-        return HttpResponse.json({ id: 3, username: "bob" });
+        return HttpResponse.json({ id: 3, public_id: "k3x9p2mq", display_name: "bob" });
       }),
     );
 
@@ -57,7 +57,7 @@ describe("利用者名を決める", () => {
       await screen.findByRole("heading", { level: 2, name: "新しいルーム" }),
     ).toBeInTheDocument();
     expect(screen.getByText("bob でログイン中")).toBeInTheDocument();
-    expect(receive).toHaveBeenCalledExactlyOnceWith({ username: "bob" });
+    expect(receive).toHaveBeenCalledExactlyOnceWith({ display_name: "bob" });
   });
 
   it("保存の前に始まった利用者の取得が後で返っても、決めた利用者名を残す", async () => {
@@ -70,7 +70,9 @@ describe("利用者名を決める", () => {
         await staleMeGate;
         return HttpResponse.json(newcomer);
       }),
-      http.post("/api/me/username/", () => HttpResponse.json({ id: 3, username: "bob" })),
+      http.patch("/api/me/", () =>
+        HttpResponse.json({ id: 3, public_id: "k3x9p2mq", display_name: "bob" }),
+      ),
     );
 
     const { queryClient } = renderRoute("/rooms/new");
@@ -87,26 +89,27 @@ describe("利用者名を決める", () => {
     await vi.waitFor(() => {
       expect(queryClient.isFetching({ queryKey: meKeys.all })).toBe(0);
     });
-    expect(queryClient.getQueryData(meKeys.all)).toEqual({ id: 3, username: "bob" });
+    expect(queryClient.getQueryData(meKeys.all)).toEqual({
+      id: 3,
+      public_id: "k3x9p2mq",
+      display_name: "bob",
+    });
     expect(screen.getByText("bob でログイン中")).toBeInTheDocument();
     expect(screen.getByRole("heading", { level: 2 })).toHaveTextContent("新しいルーム");
   });
 
-  it("400 のときは、入力欄の下に username の項目の誤りを出す", async () => {
+  it("400 のときは、入力欄の下に display_name の項目の誤りを出す", async () => {
     server.use(
       http.get("/api/me/", () => HttpResponse.json(newcomer)),
-      http.post("/api/me/username/", () =>
-        HttpResponse.json(
-          { username: ["この利用者名はほかの人が使っています。"] },
-          { status: 400 },
-        ),
+      http.patch("/api/me/", () =>
+        HttpResponse.json({ display_name: ["改行や制御文字は使えません。"] }, { status: 400 }),
       ),
     );
 
     renderRoute("/");
     const input = await submitUsername("alice");
 
-    expect(await screen.findByText("この利用者名はほかの人が使っています。")).toBeInTheDocument();
+    expect(await screen.findByText("改行や制御文字は使えません。")).toBeInTheDocument();
     expect(input).toHaveAttribute("aria-invalid", "true");
     expect(screen.getByRole("heading", { level: 2 })).toHaveTextContent("利用者名を決める");
   });
@@ -114,7 +117,7 @@ describe("利用者名を決める", () => {
   it("400 以外の失敗なら、エラーの Alert を出し、入力した名前を残す", async () => {
     server.use(
       http.get("/api/me/", () => HttpResponse.json(newcomer)),
-      http.post("/api/me/username/", () => new HttpResponse(null, { status: 500 })),
+      http.patch("/api/me/", () => new HttpResponse(null, { status: 500 })),
     );
 
     renderRoute("/");
@@ -130,7 +133,9 @@ describe("ログアウト", () => {
     const assign = vi.fn();
     vi.stubGlobal("location", { ...window.location, assign });
     server.use(
-      http.get("/api/me/", () => HttpResponse.json({ id: 1, username: "alice" })),
+      http.get("/api/me/", () =>
+        HttpResponse.json({ id: 1, public_id: "alice", display_name: "alice" }),
+      ),
       http.get("/api/rooms/", () => HttpResponse.json([])),
       http.post("/api/logout/", () =>
         HttpResponse.json({ next_url: "https://auth.example.com/logout?client_id=x" }),
@@ -150,7 +155,9 @@ describe("ログアウト", () => {
     vi.stubGlobal("location", { ...window.location, assign });
     const { promise: logoutGate, resolve: releaseLogout } = gate();
     server.use(
-      http.get("/api/me/", () => HttpResponse.json({ id: 1, username: "alice" })),
+      http.get("/api/me/", () =>
+        HttpResponse.json({ id: 1, public_id: "alice", display_name: "alice" }),
+      ),
       http.get("/api/rooms/", () => HttpResponse.json([])),
       http.post("/api/logout/", async () => {
         await logoutGate;
@@ -173,7 +180,9 @@ describe("ログアウト", () => {
 
   it("失敗したら、そのことを出す", async () => {
     server.use(
-      http.get("/api/me/", () => HttpResponse.json({ id: 1, username: "alice" })),
+      http.get("/api/me/", () =>
+        HttpResponse.json({ id: 1, public_id: "alice", display_name: "alice" }),
+      ),
       http.get("/api/rooms/", () => HttpResponse.json([])),
       http.post("/api/logout/", () => new HttpResponse(null, { status: 500 })),
     );

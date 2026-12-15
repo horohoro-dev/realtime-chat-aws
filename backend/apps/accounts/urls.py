@@ -9,5 +9,4 @@ urlpatterns = [
     path("login/callback/", views.login_callback, name="login-callback"),
     path("logout/", views.logout, name="logout"),
     path("me/", views.me, name="me"),
-    path("me/username/", views.choose_username, name="me-username"),
 ]

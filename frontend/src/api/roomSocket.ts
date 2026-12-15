@@ -43,7 +43,8 @@ function isMessage(value: unknown): value is Message {
     Array.isArray(value.attachments) &&
     isRecord(value.sender) &&
     typeof value.sender.id === "number" &&
-    typeof value.sender.username === "string"
+    typeof value.sender.public_id === "string" &&
+    typeof value.sender.display_name === "string"
   );
 }
 
