@@ -28,7 +28,15 @@ locals {
       timeout           = 900
       ephemeral_storage = 2048
     }
+    # プロフィール画像を作る。API が同期で呼び、Step Functions からは呼ばない
+    avatar-image = {
+      role_arn          = var.avatar_image_role_arn
+      memory_size       = 1024
+      timeout           = 30
+      ephemeral_storage = 512
+    }
   }
+  avatar_image_function  = "avatar-image"
   notify_result_function = "notify-result"
   scan_result_function   = "scan-result"
   function_keys = concat(
@@ -74,7 +82,7 @@ resource "aws_ecr_repository_policy" "lambda_pull" {
 }
 
 /************************************************************
-サムネイルと表示用のファイルを作る関数（VPC の外）
+添付のサムネイルと表示用のファイル、プロフィール画像を作る関数（VPC の外）
 ************************************************************/
 resource "aws_lambda_function" "processing" {
   for_each      = local.processing_functions

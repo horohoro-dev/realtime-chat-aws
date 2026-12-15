@@ -23,6 +23,10 @@ module "iam_role" {
       bucket_arn        = module.s3.arn_attachments
       state_machine_arn = module.step_functions.arn_attachments
     }
+    api_avatars = {
+      bucket_arn   = module.s3.arn_attachments
+      function_arn = module.lambda.arn_avatar_image
+    }
   }
   github_deploy = {
     repository               = local.github_repository
@@ -82,6 +86,10 @@ module "iam_role" {
   compress_video = {
     bucket_arn    = module.s3.arn_attachments
     log_group_arn = module.cloudwatch_log_group.arns_lambda[local.step_functions_lambda_function_names["compress-video"]]
+  }
+  avatar_image = {
+    bucket_arn    = module.s3.arn_attachments
+    log_group_arn = module.cloudwatch_log_group.arns_lambda[local.step_functions_lambda_function_names["avatar-image"]]
   }
   scheduler = {
     ecs_service_arns  = ["${replace(module.ecs.cluster_arn, ":cluster/", ":service/")}/${local.ecs.service_name_api}"]
@@ -268,7 +276,7 @@ module "cloudfront" {
   websocket_enabled                    = true
 }
 
-# 添付ファイルの元のファイルだけを検査する。サムネイルと表示用のファイルは検査しない
+# 添付ファイルとプロフィール画像の元のファイルだけを検査する。サムネイル、表示用のファイル、作ったプロフィール画像は検査しない
 module "guardduty" {
   source   = "../modules/aws/guardduty"
   env      = local.env
@@ -351,6 +359,7 @@ module "lambda" {
   bucket_name             = module.s3.bucket_attachments
   processing_role_arn     = module.iam_role.role_arn_attachments_processing
   compress_video_role_arn = module.iam_role.role_arn_compress_video
+  avatar_image_role_arn   = module.iam_role.role_arn_avatar_image
   notify_result = {
     role_arn                  = module.iam_role.role_arn_attachments_notify_result
     subnet_ids                = values(local.private_subnet_ids)

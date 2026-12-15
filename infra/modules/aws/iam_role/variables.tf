@@ -120,6 +120,13 @@ variable "ecs" {
       # API が実行を始める Step Functions のステートマシン。ステートマシンがまだなくても ARN を渡せる
       state_machine_arn = string
     }))
+    # null のときは、API のタスクロールにプロフィール画像の権限を付けない
+    api_avatars = optional(object({
+      # 画像を置く S3 のバケット
+      bucket_arn = string
+      # API が同期で呼ぶ、プロフィール画像を作る Lambda の関数
+      function_arn = string
+    }))
   })
   default = null
 }
@@ -163,6 +170,17 @@ variable "attachments_state_machine" {
 variable "compress_video" {
   type = object({
     # 添付ファイルを置く S3 のバケット。関数は attachments/ を読み、thumbnails/ と display/ に書く
+    bucket_arn = string
+    # 関数がログを書くロググループ
+    log_group_arn = string
+  })
+  default = null
+}
+
+# null のときは、プロフィール画像を作る Lambda の実行ロールを作らない
+variable "avatar_image" {
+  type = object({
+    # 画像を置く S3 のバケット。関数は avatar-uploads/ を読んで消し、avatars/ に書く
     bucket_arn = string
     # 関数がログを書くロググループ
     log_group_arn = string
