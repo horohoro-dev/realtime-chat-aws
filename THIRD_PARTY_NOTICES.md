@@ -8,10 +8,12 @@
 | `.claude/skills/impeccable/scripts/modern-screenshot.umd.js` | [qq15725/modern-screenshot](https://github.com/qq15725/modern-screenshot)（npmの4.7.0の`dist/index.js`） | MIT | wxm | なし |
 | `.claude/skills/impeccable/reference/ios.md`、`reference/android.md` | [ehmo/platform-design-skills](https://github.com/ehmo/platform-design-skills) | MIT | ehmo | なし |
 | `.claude/skills/html/` | [mathbullet/skills](https://github.com/mathbullet/skills)（`plugins/html/skills/html/`） | MIT | mathbullet | あり |
-| `.claude/skills/ja-text-communication/` | [mathbullet/skills](https://github.com/mathbullet/skills)（`plugins/ja-text-communication/skills/ja-text-communication/`） | MIT | mathbullet | なし |
-| `.claude/skills/stop-ai-slop-jp/` | [iKora128/stop-ai-slop-jp](https://github.com/iKora128/stop-ai-slop-jp) | MIT | Daichi Nagashima | なし |
+| `.claude/skills/ja-text-communication/` | [mathbullet/skills](https://github.com/mathbullet/skills)（`plugins/ja-text-communication/skills/ja-text-communication/`） | MIT | mathbullet | あり |
+| `.claude/skills/stop-ai-slop-jp/` | [iKora128/stop-ai-slop-jp](https://github.com/iKora128/stop-ai-slop-jp) | MIT | Daichi Nagashima | あり |
 
 - 「変更」が「あり」のフォルダのファイルは、元のファイルをこのリポジトリに合わせて書き換えたものです。`theme.js`は元のリポジトリにはないファイルです。
+- `.claude/skills/ja-text-communication/SKILL.md`には、読点と半角スペースの決まり（I節）を足し、本文の英数字と日本語の間の半角スペースを除いています。
+- `.claude/skills/stop-ai-slop-jp/`には、`SKILL.md`のルールとクイックチェック、`references/phrases.md`の「機械的なアーティファクト」に、英数字と日本語の間の半角スペースと、打ちすぎた読点の項目を足しています。`SKILL.md`の本文の英数字と日本語の間の半角スペースも除いています。
 - `.claude/skills/impeccable/`には、元のリポジトリの`LICENSE`と`NOTICE.md`を置いています。`NOTICE.md`は、このskillの一部が[ehmo/platform-design-skills](https://github.com/ehmo/platform-design-skills)（MIT）をもとにしていることを示します。
 - `.claude/skills/impeccable/`は、表にあるmodern-screenshotとplatform-design-skillsのファイルを含みます。impeccableの上流が同梱しているもので、ライセンスの全文は取り込んだファイルの隣に置いています。
   - `scripts/modern-screenshot.umd.js`は、npmのmodern-screenshot 4.7.0の`dist/index.js`そのものです。ライセンスの全文は`scripts/modern-screenshot.LICENSE`にあります。
