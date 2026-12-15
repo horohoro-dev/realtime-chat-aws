@@ -235,7 +235,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        function: [compress-image, thumbnail-pdf, notify-result, compress-video, scan-result]
+        function: [compress-image, thumbnail-pdf, notify-result, compress-video, scan-result, avatar-image]
     env:
       IMAGE: rc-${{ matrix.function }}:ci
     defaults:

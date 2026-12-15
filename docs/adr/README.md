@@ -17,6 +17,7 @@ ADR（Architecture Decision Record）は、構成や技術を選んだ理由を1
 | [0009](0009-attachment-processing-step-functions.md) | 添付ファイルの処理を、添付ごとのStep Functionsの実行で行う | 決定 |
 | [0010](0010-terraform-local-s3-backend.md) | TerraformのstateをS3に置き、planとapplyを手元から動かす | 決定 |
 | [0011](0011-user-public-id-display-name.md) | 利用者にサーバーがIDを振り、変えられる表示名を別に持つ | 決定 |
+| [0012](0012-avatar-without-step-functions.md) | プロフィール画像の処理を、Step Functionsを使わず、APIからLambdaを直接呼んで行う | 決定 |
 
 ## 書き方
 

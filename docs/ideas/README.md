@@ -19,5 +19,4 @@
 
 | フォルダ | 内容 | 状態 | 作業計画での置き場所の案 | 依存 |
 |---|---|---|---|---|
-| [profile/](profile/README.md) | プロフィールの画面（表示名の変更、IDのコピー、プロフィール画像） | 方式は決定 | [IDと表示名](../design/user-id.md)の次の新しいStep | #308、#309、Step 6のS3とGuardDuty |
 | [voice-input/](voice-input/README.md) | チャットの入力欄で、話した言葉をAmazon Transcribeのストリーミングで文字にする | 未定（6章に決まっていないことがある） | 未定 | なし |
