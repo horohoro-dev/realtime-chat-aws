@@ -1,4 +1,5 @@
 import logging
+import uuid
 from urllib.parse import urlencode
 
 from authlib.integrations.django_client import OAuthError
@@ -8,20 +9,29 @@ from django.contrib.auth import logout as auth_logout
 from django.contrib.auth.hashers import make_password
 from django.db import IntegrityError, transaction
 from django.http import HttpRequest, HttpResponse, HttpResponseRedirect
+from django.shortcuts import get_object_or_404
 from django.utils.http import url_has_allowed_host_and_scheme
 from django.views.decorators.http import require_GET
 from drf_spectacular.utils import OpenApiResponse, extend_schema
 from joserfc.errors import JoseError
 from rest_framework import status
 from rest_framework.decorators import api_view, permission_classes
+from rest_framework.exceptions import APIException, Throttled
 from rest_framework.permissions import AllowAny
 from rest_framework.request import Request
 from rest_framework.response import Response
+from rest_framework.views import APIView
 
-from apps.accounts.models import User
+from apps.accounts import avatars
+from apps.accounts.models import Avatar, AvatarStatus, User
 from apps.accounts.oidc import cognito_client, cognito_settings
 from apps.accounts.public_id import new_public_id
 from apps.accounts.serializers import (
+    AvatarCompleteResultSerializer,
+    AvatarCompleteSerializer,
+    AvatarStartSerializer,
+    AvatarUploadSerializer,
+    DetailSerializer,
     DisplayNameErrorSerializer,
     LogoutSerializer,
     MeSerializer,
@@ -155,6 +165,111 @@ def me(request: Request) -> Response:
             user.display_name = serializer.validated_data["display_name"]
             user.save(update_fields=["display_name"])
     return Response(MeSerializer(user).data)
+
+
+class AvatarUnavailableError(APIException):
+    status_code = status.HTTP_503_SERVICE_UNAVAILABLE
+    default_detail = "この環境ではプロフィール画像を変えられません。"
+    default_code = "avatar_unavailable"
+
+
+def _require_avatar_enabled() -> None:
+    if not avatars.avatar_enabled():
+        raise AvatarUnavailableError
+
+
+class AvatarView(APIView):
+    @extend_schema(
+        description=(
+            "プロフィール画像の変更を始める。返す署名付き POST で S3 に画像を上げ、"
+            "完了の API を呼ぶ。"
+        ),
+        request=AvatarStartSerializer,
+        responses={
+            201: AvatarUploadSerializer,
+            400: OpenApiResponse(description="Content-Type か大きさが決まりに合わない"),
+            429: OpenApiResponse(
+                response=DetailSerializer, description="1時間に始められる回数を超えた"
+            ),
+            503: OpenApiResponse(
+                response=DetailSerializer, description="この環境ではプロフィール画像を変えられない"
+            ),
+        },
+    )
+    def post(self, request: Request) -> Response:
+        _require_avatar_enabled()
+        serializer = AvatarStartSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        try:
+            avatar, upload = avatars.start(
+                request.user,
+                serializer.validated_data["content_type"],
+                serializer.validated_data["size"],
+            )
+        except avatars.AvatarLimitExceededError:
+            raise Throttled(
+                detail="画像を変えた回数が多すぎます。しばらくしてから試してください。"
+            ) from None
+        return Response(
+            AvatarUploadSerializer({"id": avatar.id, "upload": upload}).data,
+            status=status.HTTP_201_CREATED,
+        )
+
+    @extend_schema(
+        description="プロフィール画像を外す。画像がなくても 204 を返す。",
+        responses={204: None},
+    )
+    def delete(self, request: Request) -> Response:
+        avatars.remove(request.user)
+        return Response(status=status.HTTP_204_NO_CONTENT)
+
+
+class AvatarCompleteView(APIView):
+    """S3 へのアップロードの成否を知らせ、画像の処理を進める。終わるまで繰り返し呼ぶ。
+
+    何回呼んでも同じ結果になる。画像を作るのは、検査の結果が NO_THREATS_FOUND の画像を
+    processing にした1回の呼び出しだけ。
+    """
+
+    @extend_schema(
+        request=AvatarCompleteSerializer,
+        responses={
+            200: OpenApiResponse(
+                response=AvatarCompleteResultSerializer,
+                description="処理が終わった（ready、infected、failed）。ready なら me も返す",
+            ),
+            202: OpenApiResponse(
+                response=AvatarCompleteResultSerializer,
+                description="検査か処理の途中（scanning、processing）。2秒ほど後に呼び直す",
+            ),
+            400: OpenApiResponse(description="本文が不正"),
+            404: OpenApiResponse(response=DetailSerializer, description="自分の画像でない"),
+            503: OpenApiResponse(
+                response=DetailSerializer, description="この環境ではプロフィール画像を変えられない"
+            ),
+        },
+    )
+    def post(self, request: Request, avatar_id: uuid.UUID) -> Response:
+        _require_avatar_enabled()
+        serializer = AvatarCompleteSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        with transaction.atomic():
+            # 同じ画像の完了が同時に来ても Lambda を1回だけ呼ぶよう、行をロックしてから状態を進める
+            avatar = get_object_or_404(
+                Avatar.objects.select_for_update(), pk=avatar_id, user=request.user
+            )
+            started = avatars.advance(avatar, uploaded=serializer.validated_data["uploaded"])
+        if started:
+            avatars.process(avatar)
+        result = {"status": avatar.status}
+        if avatar.status == AvatarStatus.READY:
+            request.user.refresh_from_db(fields=["avatar"])
+            result["me"] = request.user
+        in_progress = avatar.status in {AvatarStatus.SCANNING, AvatarStatus.PROCESSING}
+        return Response(
+            AvatarCompleteResultSerializer(result).data,
+            status=status.HTTP_202_ACCEPTED if in_progress else status.HTTP_200_OK,
+        )
 
 
 @extend_schema(request=None, responses=LogoutSerializer)

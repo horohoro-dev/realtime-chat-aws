@@ -19,6 +19,8 @@ def test_me_returns_logged_in_user(client, django_user_model):
         "public_id": "alice",
         "display_name": "Alice",
         "attachments_enabled": False,
+        "avatar_url": None,
+        "avatar_enabled": False,
     }
 
 

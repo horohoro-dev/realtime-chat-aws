@@ -43,6 +43,8 @@ def test_me_returns_null_display_name_until_chosen(client, newcomer):
         "public_id": PUBLIC_ID,
         "display_name": None,
         "attachments_enabled": False,
+        "avatar_url": None,
+        "avatar_enabled": False,
     }
 
 
@@ -57,6 +59,8 @@ def test_set_display_name(client, newcomer):
         "public_id": PUBLIC_ID,
         "display_name": "山田 太郎",
         "attachments_enabled": False,
+        "avatar_url": None,
+        "avatar_enabled": False,
     }
     newcomer.refresh_from_db()
     assert newcomer.display_name == "山田 太郎"
@@ -204,6 +208,7 @@ def test_user_can_be_invited_after_setting_display_name(client, newcomer, alice_
         "id": newcomer.id,
         "public_id": PUBLIC_ID,
         "display_name": "山田",
+        "avatar_url": None,
     }
 
 
