@@ -90,4 +90,4 @@ Claude の API は音声を入力に受け取らないので、文字起こし�
 | B | stg と prd の API のタスクロールに Transcribe のストリーミングの権限を足し、タスク定義に `TRANSCRIBE_REGION` を足す | なし |
 | C | ブラウザの音声を Transcribe に送り、結果を受け取るフックを `frontend/src/hooks/` に作る。イベントストリームは `@smithy/eventstream-codec`（Apache-2.0）で扱う | A |
 | D | `MessageField` の送信のボタンの横にマイクのボタン（`ToggleButton`）を足し、途中と確定の文字を入力欄に入れる。エラーはインラインの `Alert` で出す | C |
-| E | 人の作業：AI サービスのオプトアウトのポリシーを有効にし、stg と prd の Chrome、Safari、Firefox で確かめる。ADR を決定にし、[構成の全体像](../design/architecture.md)に音声の入力の経路を足す | A, B, D |
+| E | 人の作業：AI サービスのオプトアウトのポリシーを有効にし、stg と prd の Chrome、Safari、Firefox で確かめる。ADR を決定にし、[構成の全体像](../../design/architecture.md)に音声の入力の経路を足す | A, B, D |
