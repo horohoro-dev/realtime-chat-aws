@@ -1,4 +1,4 @@
-# main への push で、stg の添付の処理の Lambda の関数（rc-<フォルダ名>-stg）が動かしているイメージを、
+# main への push で、stg の Lambda の関数（rc-<フォルダ名>-stg）が動かしているイメージを、
 # 同じダイジェストのまま prd の ECR（rc-<フォルダ名>-prd）に写し、prd の関数（rc-<フォルダ名>-prd）を更新する。
 # prd でイメージを作り直さない。
 #
@@ -35,7 +35,7 @@ permissions:
 env:
   AWS_REGION: ap-northeast-1
   # infra/prd/variables.tf の ecr.step_functions と合わせる
-  FUNCTIONS: compress-image thumbnail-pdf notify-result compress-video scan-result
+  FUNCTIONS: compress-image thumbnail-pdf notify-result compress-video scan-result avatar-image
 
 jobs:
   deploy:
