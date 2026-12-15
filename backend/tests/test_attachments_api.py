@@ -142,6 +142,23 @@ def url_key(url):
     return urlparse(url).path.lstrip("/")
 
 
+URL_FIELDS = ("thumbnail_url", "display_url", "file_url")
+
+
+def without_signatures(message):
+    """署名付き URL は作った秒が署名に入るので、比べるときはクエリを除く。"""
+    attachments = [
+        {
+            key: urlparse(value)._replace(query="").geturl()
+            if key in URL_FIELDS and value
+            else value
+            for key, value in attachment.items()
+        }
+        for attachment in message["attachments"]
+    ]
+    return {**message, "attachments": attachments}
+
+
 def statuses(*items):
     return [Attachment.objects.get(pk=item.pk).status for item in items]
 
@@ -939,7 +956,9 @@ def test_video_status_then_display_status_broadcasts_twice(
     assert compressed["display_status"] == "ready"
     assert url_key(compressed["display_url"]) == f"display/{room.id}/{video.id}.mp4"
     assert updates.visible[1] == [str(video.id)]
-    assert updates[1] == (room.id, client.get(f"/api/rooms/{room.id}/messages/").json()[-1])
+    listed = client.get(f"/api/rooms/{room.id}/messages/").json()[-1]
+    assert updates[1][0] == room.id
+    assert without_signatures(updates[1][1]) == without_signatures(listed)
 
 
 @pytest.mark.django_db
