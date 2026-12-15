@@ -43,6 +43,46 @@ export interface paths {
         patch: operations["me_partial_update"];
         trace?: never;
     };
+    "/api/me/avatar/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description プロフィール画像の変更を始める。返す署名付き POST で S3 に画像を上げ、完了の API を呼ぶ。 */
+        post: operations["me_avatar_create"];
+        /** @description プロフィール画像を外す。画像がなくても 204 を返す。 */
+        delete: operations["me_avatar_destroy"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/me/avatar/{avatar_id}/complete/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * @description S3 へのアップロードの成否を知らせ、画像の処理を進める。終わるまで繰り返し呼ぶ。
+         *
+         *     何回呼んでも同じ結果になる。画像を作るのは、検査の結果が NO_THREATS_FOUND の画像を
+         *     processing にした1回の呼び出しだけ。
+         */
+        post: operations["me_avatar_complete_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/rooms/": {
         parameters: {
             query?: never;
@@ -151,6 +191,47 @@ export interface components {
             uploaded?: string[];
             failed?: string[];
         };
+        AvatarCompleteRequest: {
+            uploaded: boolean;
+        };
+        AvatarCompleteResult: {
+            readonly status: components["schemas"]["AvatarStatusEnum"];
+            me?: components["schemas"]["Me"];
+        };
+        /**
+         * @description * `image/jpeg` - image/jpeg
+         *     * `image/png` - image/png
+         *     * `image/gif` - image/gif
+         *     * `image/webp` - image/webp
+         * @enum {string}
+         */
+        AvatarContentTypeEnum: "image/jpeg" | "image/png" | "image/gif" | "image/webp";
+        AvatarStartRequest: {
+            content_type: components["schemas"]["AvatarContentTypeEnum"];
+            size: number;
+        };
+        /**
+         * @description * `uploading` - アップロード中
+         *     * `scanning` - 検査中
+         *     * `processing` - 処理中
+         *     * `ready` - 完了
+         *     * `infected` - 危険
+         *     * `failed` - 失敗
+         * @enum {string}
+         */
+        AvatarStatusEnum: "uploading" | "scanning" | "processing" | "ready" | "infected" | "failed";
+        AvatarUpload: {
+            /** Format: uuid */
+            readonly id: string;
+            /** @description S3 への署名付き POST。fields をフォームの項目にし、最後に file を足して url に送る */
+            readonly upload: {
+                /** Format: uri */
+                url: string;
+                fields: {
+                    [key: string]: string;
+                };
+            };
+        };
         /**
          * @description * `image/jpeg` - image/jpeg
          *     * `image/png` - image/png
@@ -199,6 +280,8 @@ export interface components {
             readonly public_id: string;
             readonly display_name: string | null;
             readonly attachments_enabled: boolean;
+            readonly avatar_url: string | null;
+            readonly avatar_enabled: boolean;
         };
         Member: {
             readonly user: components["schemas"]["User"];
@@ -276,6 +359,7 @@ export interface components {
             readonly id: number;
             readonly public_id: string;
             readonly display_name: string;
+            readonly avatar_url: string | null;
         };
     };
     responses: never;
@@ -352,6 +436,132 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["DisplayNameError"];
+                };
+            };
+        };
+    };
+    me_avatar_create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AvatarStartRequest"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AvatarUpload"];
+                };
+            };
+            /** @description Content-Type か大きさが決まりに合わない */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 1時間に始められる回数を超えた */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Detail"];
+                };
+            };
+            /** @description この環境ではプロフィール画像を変えられない */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Detail"];
+                };
+            };
+        };
+    };
+    me_avatar_destroy: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No response body */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    me_avatar_complete_create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                avatar_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AvatarCompleteRequest"];
+            };
+        };
+        responses: {
+            /** @description 処理が終わった（ready、infected、failed）。ready なら me も返す */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AvatarCompleteResult"];
+                };
+            };
+            /** @description 検査か処理の途中（scanning、processing）。2秒ほど後に呼び直す */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AvatarCompleteResult"];
+                };
+            };
+            /** @description 本文が不正 */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 自分の画像でない */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Detail"];
+                };
+            };
+            /** @description この環境ではプロフィール画像を変えられない */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Detail"];
                 };
             };
         };

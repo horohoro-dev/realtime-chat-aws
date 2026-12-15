@@ -101,12 +101,17 @@ def redis_channel_layers(url: str, prefix: str = "asgi") -> dict[str, dict]:
 ATTACHMENTS_BUCKET = ""
 ATTACHMENTS_STATE_MACHINE_ARN = ""
 
+# プロフィール画像を処理する Lambda の関数の名前。ATTACHMENTS_BUCKET と両方あるときだけ、
+# プロフィール画像を変えられる
+AVATAR_FUNCTION_NAME = ""
+
 # 添付の処理の結果と検査の結果を受ける内部の API（/api/internal/attachments/results/、
 # /api/internal/attachments/scan-results/）が、ヘッダー X-Internal-Token と比べる値。
 # 空のとき、これらの API は 404 を返す
 INTERNAL_API_TOKEN = ""
 
-# S3 と Step Functions を呼ぶリージョン。None のときは boto3 の既定（AWS_DEFAULT_REGION など）に従う
+# S3、Step Functions、Lambda を呼ぶリージョン。
+# None のときは boto3 の既定（AWS_DEFAULT_REGION など）に従う
 AWS_REGION: str | None = None
 
 # apps の INFO 以上のログを標準エラーに出す。ECS では CloudWatch Logs に送られる
@@ -165,4 +170,11 @@ SPECTACULAR_SETTINGS = {
     # リクエストの本文を Room と RoomRequest のように別の型にする。
     # 分けないと read_only の項目（id など）が、送る側の型にも必須の項目として入る
     "COMPONENT_SPLIT_REQUEST": True,
+    # 同じ名前の項目（status、content_type）の選択肢が複数あるので、型の名前を決めておく
+    "ENUM_NAME_OVERRIDES": {
+        "StatusEnum": "apps.rooms.serializers.PUBLIC_ATTACHMENT_STATUS_CHOICES",
+        "ContentTypeEnum": "apps.rooms.attachments.CONTENT_TYPE_RULES",
+        "AvatarStatusEnum": "apps.accounts.models.AvatarStatus",
+        "AvatarContentTypeEnum": "apps.accounts.avatars.CONTENT_TYPES",
+    },
 }
