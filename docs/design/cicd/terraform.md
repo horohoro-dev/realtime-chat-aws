@@ -1,11 +1,11 @@
 # TerraformのCI/CD
 
 作成日：2026-12-01
-更新日：2026-12-10
+更新日：2026-12-15
 
 Terraformのplanとapplyを動かす仕組みの方針です。環境はstgとprdの2つで、それぞれ別のAWSアカウントにあります（[構成の全体像](../architecture.md)の3.10）。
 
-stateは環境ごとのアカウントのS3に置き、planとapplyは手元から動かします。GitHub ActionsではTerraformを動かしません。この形を選んだ理由は[ADR-0010](../../adr/0010-terraform-local-s3-backend.md)にあります。手順は[Terraformを手元から動かす手順](../../operations/terraform-local.md)にあります。
+stateは環境ごとのアカウントのS3に置き、planとapplyは手元から動かします。GitHub Actionsでplanとapplyは動かしません。CIで動かすのは、AWSに接続しない整形と静的検査だけです（6章）。この形を選んだ理由は[ADR-0010](../../adr/0010-terraform-local-s3-backend.md)にあります。手順は[Terraformを手元から動かす手順](../../operations/terraform-local.md)にあります。
 
 ## 1. 対象
 
@@ -50,3 +50,45 @@ stateには、Terraformが値を書くシークレット（Cognitoのアプリ�
 - Terraformは`infra/.terraform-version`と`mise.toml`で、providerは`.terraform.lock.hcl`で固定します。
 - `terraform init`には`-lockfile=readonly`を付け、lockファイルにない版やハッシュの合わないproviderを入れないようにします。
 - 2026-12-05以降に公開されたTerraformとproviderは、まだ使いません（[ロードマップ](../../roadmap.md)の4章）。
+
+## 6. 整形と静的検査
+
+PRのCIが`terraform fmt -check`とtflintを動かし、整形されていないファイルとtflintの違反があれば、必須チェック（`ci-result`）を失敗にします。
+
+| 言葉 | 意味 |
+|---|---|
+| `terraform fmt` | Terraformに付いている整形のコマンド。`-check`を付けると、ファイルを書き換えずに、整形されていないファイルがあれば失敗する |
+| tflint | Terraformの静的検査のツール。使っていない変数、型の書き忘れなどを見つける。AWSには接続しない |
+| `make lint-infra` | リポジトリ直下の`Makefile`にある入口。`terraform fmt -check -diff -recursive infra`とtflintを動かす。`make lint`にも含まれる |
+
+### 6.1 CIのジョブ
+
+- `.github/workflows/ci.yml`の`changes`のジョブが、`infra/**`、`Makefile`、`mise.toml`、`.github/workflows/ci.yml`が変わったかを判定します。変わったときだけ`infra-lint`のジョブが動きます。
+- `infra-lint`は`make lint-infra`を動かします。手元とCIで同じコマンドにするためです。`-diff`を付けているので、整形の違いはCIのログに出ます。
+- `ci-result`の`needs`に`infra-lint`があるので、ブランチ保護の必須チェックは`ci-result`のままです。
+
+### 6.2 Terraformの入れ方
+
+2026-12-05にHashiCorpのCIが侵害され、リリースの署名鍵が流出した疑いがあります（[ロードマップ](../../roadmap.md)の4章）。このため、CIでは次のようにTerraformを入れます。
+
+- 版は`infra/.terraform-version`の版（1.17.2）です。侵害の前に公開された版です。
+- HashiCorpが管理するアクション（`hashicorp/setup-terraform`）は使いません。侵害の調査が終わっていないためです。
+- ジョブの中で`releases.hashicorp.com`から`terraform_<版>_linux_amd64.zip`を取り、ワークフローの`TERRAFORM_SHA256`と比べてから展開します。合わなければジョブを失敗にします。
+- `TERRAFORM_SHA256`は、`terraform_1.17.2_SHA256SUMS`の値です。そのSHA256SUMSの署名を、HashiCorpの公開鍵（指紋`C874 011F 0AB4 0511 0D02 1055 3436 5D94 72D7 468F`）で確かめてから写しました。署名の日時は2026-11-11で、侵害の前です。値をワークフローに書いておけば、後で同じ名前のファイルが差し替えられても、CIが気づきます。
+- 版を上げるときは、同じ手順で`TERRAFORM_SHA256`も書き換えます。
+
+### 6.3 tflintの入れ方
+
+- `terraform-linters/setup-tflint`のアクションを、コミットのハッシュで固定して使います。このリポジトリのアクションは、すべてハッシュで固定する決まりです（`.github/workflows/pinact.yaml`）。
+- tflintの版は、`mise.toml`とCIで同じ版（0.66.0）に固定します。CIでは、リリースの`checksums.txt`にある`tflint_linux_amd64.zip`のSHA-256を`checksums`に渡し、違うファイルなら止めます。
+- tflintの規則は、tflintに組み込まれた`terraform`の規則だけを使い（`infra/modules/.tflint.hcl`）、プラグインを取ってきません。
+
+### 6.4 terraform validateを動かさない理由
+
+`terraform validate`は、`terraform init`でproviderを取ってくる必要があります。Terraform Registryの同期のトークンも流出した疑いがあるので、HashiCorpが調査の終わりを発表するまで、CIからはproviderを取ってきません。`terraform validate`は、ロードマップの4章の「版を上げる」作業と一緒に見直します。
+
+### 6.5 Claude Codeの側
+
+- 編集したファイルを整形するフック（`.claude/hooks/lint-edited-file.py`）で、`infra/`の`.tf`と`.tfvars`を`terraform fmt`で整形します。Terraformが入っていなければ、ほかのツールと同じく何もしません。
+- クラウドのセッションで`make lint`が通るよう、`.claude/hooks/session-start.sh`でTerraformとtflintを入れます。Terraformは6.2と同じSHA-256で確かめます。
+- クラウドのセッションのネットワークが`releases.hashicorp.com`とGitHubのリリースに届くかは、作るときに確かめます。届かなければ、環境の許可を人に相談します。
