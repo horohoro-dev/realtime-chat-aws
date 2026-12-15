@@ -167,6 +167,22 @@ def test_transparency_is_kept():
     assert open_webp(images.convert(source)).mode == "RGBA"
 
 
+def test_image_over_pixel_limit_is_rejected(monkeypatch):
+    monkeypatch.setattr(images, "MAX_PIXELS", 10_000)
+    source = encode(Image.new("1", (101, 100)), "PNG")
+
+    with pytest.raises(images.UnreadableFileError, match="画素数"):
+        images.convert(source)
+
+
+def test_image_at_pixel_limit_is_accepted(monkeypatch):
+    monkeypatch.setattr(images, "MAX_PIXELS", 10_000)
+
+    result = open_webp(images.convert(encode(Image.new("1", (100, 100)), "PNG")))
+
+    assert result.size == (100, 100)
+
+
 @pytest.mark.parametrize(
     "source",
     [

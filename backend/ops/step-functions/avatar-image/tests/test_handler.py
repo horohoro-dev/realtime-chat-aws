@@ -90,6 +90,26 @@ def test_handler_deletes_source_when_get_fails(s3):
         handler.handler({"key": SOURCE_KEY}, None)
 
 
+def test_handler_returns_result_when_delete_fails(s3):
+    add_get_object(s3, png((300, 300)))
+    s3.add_response(
+        "put_object",
+        {},
+        {"Bucket": BUCKET, "Key": AVATAR_KEY, "Body": ANY, "ContentType": "image/webp"},
+    )
+    s3.add_client_error("delete_object", service_error_code="InternalError")
+
+    assert handler.handler({"key": SOURCE_KEY}, None) == {"key": AVATAR_KEY}
+
+
+def test_handler_keeps_original_error_when_delete_fails(s3):
+    add_get_object(s3, b"not an image")
+    s3.add_client_error("delete_object", service_error_code="InternalError")
+
+    with pytest.raises(images.UnreadableFileError):
+        handler.handler({"key": SOURCE_KEY}, None)
+
+
 @pytest.mark.parametrize(
     "key",
     [

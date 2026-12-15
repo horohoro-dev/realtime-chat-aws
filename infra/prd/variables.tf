@@ -29,9 +29,9 @@ locals {
     # デプロイが成功したイメージ（deployed- のタグ）を残す数
     keep_deployed_image_count = 5
     # 添付の処理の Lambda の関数の、backend/ops/step-functions/ のフォルダの名前。
-    # リポジトリは rc-<フォルダの名前>-prd。.github/workflows/deploy-step-functions-prd.yml の FUNCTIONS と合わせる
+    # リポジトリは rc-<フォルダの名前>-prd。.github/workflows/deploy-step-functions-prd.yml の FUNCTIONS は、step_functions から step_functions_without_function を除いたものと合わせる
     step_functions = ["compress-image", "thumbnail-pdf", "notify-result", "compress-video", "scan-result", "avatar-image"]
-    # step_functions のうち、ECR のリポジトリだけを作り、Lambda の関数とロググループをまだ作らないもの。
+    # step_functions のうち、ECR のリポジトリだけを作り、Lambda の関数とロググループは作らないもの。
     # デプロイのワークフローの対象にも入れない
     step_functions_without_function = ["avatar-image"]
   }

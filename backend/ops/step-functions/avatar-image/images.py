@@ -7,12 +7,22 @@ from PIL import Image, ImageOps
 AVATAR_SIDE = 256
 WEBP_QUALITY = 80
 
+# 受ける画素数の上限。Lambda のメモリは 1024 MB で、向きの補正、色の変換、バイト列への変換が
+# 全体の大きさのコピーを作る。RGBA の 4 バイトで 3 コピー持っても収まる大きさにする
+MAX_PIXELS = 40_000_000
+
 # プロフィール画像で受ける Content-Type（image/jpeg、png、gif、webp）に当たる、Pillow の形式の名前。
 # Pillow は、MPF（複数の画像）を持つ JPEG（スマートフォンの写真に多い）を MPO として開く
 ACCEPTED_FORMATS = frozenset({"JPEG", "MPO", "PNG", "GIF", "WEBP"})
 
 # Pillow は、壊れたファイルや読めない形式で、OSError 以外の例外も出す
-_PILLOW_READ_ERRORS = (OSError, ValueError, SyntaxError, Image.DecompressionBombError)
+_PILLOW_READ_ERRORS = (
+    OSError,
+    ValueError,
+    SyntaxError,
+    Image.DecompressionBombError,
+    Image.DecompressionBombWarning,
+)
 
 
 class UnreadableFileError(Exception):
@@ -51,10 +61,11 @@ def _open_upright(data: bytes) -> Image.Image:
         image = Image.open(io.BytesIO(data))
         if image.format not in ACCEPTED_FORMATS:
             raise UnreadableFileError(f"画像の形式 {image.format} は受けない")
-        upright = ImageOps.exif_transpose(image)
+        if image.width * image.height > MAX_PIXELS:
+            raise UnreadableFileError(f"画素数が上限 {MAX_PIXELS} を超える")
+        return _pixels_only(ImageOps.exif_transpose(image))
     except _PILLOW_READ_ERRORS as error:
         raise UnreadableFileError("画像として読めない") from error
-    return _pixels_only(upright)
 
 
 def _pixels_only(image: Image.Image) -> Image.Image:

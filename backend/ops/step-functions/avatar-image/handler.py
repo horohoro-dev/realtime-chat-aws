@@ -1,4 +1,4 @@
-"""API から同期で呼ばれ、プロフィール画像の WebP を S3 に置く Lambda。
+"""プロフィール画像の元のファイルを S3 から読み、256 px 四方の WebP にして S3 に置く Lambda。
 
 入力：{"key": "avatar-uploads/<利用者の主キー>/<画像の id>"}
 出力：{"key": "avatars/<利用者の主キー>/<画像の id>.webp"}
@@ -8,14 +8,18 @@
 """
 
 import functools
+import logging
 import os
 from typing import Any
 
 import boto3
+from botocore.exceptions import BotoCoreError, ClientError
 
 import images
 
 WEBP_CONTENT_TYPE = "image/webp"
+
+logger = logging.getLogger(__name__)
 
 
 @functools.cache
@@ -39,7 +43,12 @@ def handler(event: dict[str, Any], _context: object) -> dict[str, str]:
             ContentType=WEBP_CONTENT_TYPE,
         )
     finally:
-        s3.delete_object(Bucket=bucket, Key=source_key)
+        # 消せなくても、処理の結果（戻り値か例外）を隠さない。
+        # 残った元のファイルはバケットのライフサイクルで消える
+        try:
+            s3.delete_object(Bucket=bucket, Key=source_key)
+        except (BotoCoreError, ClientError):
+            logger.exception("元のファイルを消せなかった：%s", source_key)
     return {"key": avatar_key}
 
 
