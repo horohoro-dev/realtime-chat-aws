@@ -133,7 +133,7 @@ height: "40px"
 
 ### 人の紋の色
 
-dye-ai、dye-akane、dye-moegi、dye-edomurasaki、dye-kakishibu、dye-asagi、dye-uguisuの7色。usernameから決まり、メッセージ、メンバーの一覧、上のバーのどこでも同じ人は同じ色になる。白い頭文字との対比は4.5:1以上。
+dye-ai、dye-akane、dye-moegi、dye-edomurasaki、dye-kakishibu、dye-asagi、dye-uguisuの7色。IDから決まり、メッセージ、メンバーの一覧、上のバーのどこでも同じ人は同じ色になる。表示名を変えても色は変わらない。白い頭文字との対比は4.5:1以上。
 
 ### Named Rules
 

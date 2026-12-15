@@ -9,7 +9,7 @@ import { Avatar } from "../components/ui/Avatar.tsx";
 import { Button } from "../components/ui/Button.tsx";
 import { Link } from "../components/ui/Link.tsx";
 import { RoomMark } from "../components/ui/RoomMark.tsx";
-import { UsernamePage } from "../pages/UsernamePage.tsx";
+import { DisplayNamePage } from "../pages/DisplayNamePage.tsx";
 
 type Me = components["schemas"]["Me"];
 
@@ -94,7 +94,7 @@ function AppBar({ me }: { me: Me | null | undefined }) {
         <div className="flex min-w-0 items-center gap-3">
           {displayName === null ? null : (
             <p className="flex min-w-0 items-center gap-2 text-sm text-white/85">
-              <Avatar username={displayName} size="sm" />
+              <Avatar displayName={displayName} publicId={me.public_id} size="sm" />
               <span className="sr-only min-w-0 sm:not-sr-only">
                 <span className="block truncate">{displayName} でログイン中</span>
               </span>
@@ -133,7 +133,7 @@ function Workspace() {
     return <SignedOut />;
   }
   if (me.data.display_name === null) {
-    return <UsernamePage />;
+    return <DisplayNamePage />;
   }
   return <Outlet context={me.data} />;
 }

@@ -7,9 +7,9 @@ import { server } from "../test/server.ts";
 
 const newcomer = { id: 3, public_id: "k3x9p2mq", display_name: null };
 
-async function submitUsername(username: string) {
-  const input = await screen.findByRole("textbox", { name: "利用者名" });
-  fireEvent.change(input, { target: { value: username } });
+async function submitDisplayName(displayName: string) {
+  const input = await screen.findByRole("textbox", { name: "表示名" });
+  fireEvent.change(input, { target: { value: displayName } });
   fireEvent.click(screen.getByRole("button", { name: "決める" }));
   return input;
 }
@@ -27,20 +27,42 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-describe("利用者名を決める", () => {
-  it("利用者名が決まっていなければ、元の画面の代わりに利用者名を決める画面を出す", async () => {
+describe("表示名を決める", () => {
+  it("表示名が null なら、元の画面の代わりに表示名を決める画面を出し、IDは自動で決まることを伝える", async () => {
     server.use(http.get("/api/me/", () => HttpResponse.json(newcomer)));
 
     renderRoute("/rooms/new");
 
     expect(
-      await screen.findByRole("heading", { level: 2, name: "利用者名を決める" }),
+      await screen.findByRole("heading", { level: 2, name: "表示名を決めてください" }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(/IDは自動で決まります。ルームのメンバーの一覧で確かめられます/),
     ).toBeInTheDocument();
     expect(screen.queryByText(/でログイン中/)).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "ログアウト" })).toBeInTheDocument();
   });
 
-  it("決めたら、利用者名を出して元の画面に戻る", async () => {
+  it("決めたら、PATCH で表示名を送り、ルームの一覧に進む", async () => {
+    const receive = vi.fn();
+    server.use(
+      http.get("/api/me/", () => HttpResponse.json(newcomer)),
+      http.get("/api/rooms/", () => HttpResponse.json([])),
+      http.patch("/api/me/", async ({ request }) => {
+        receive(await request.json());
+        return HttpResponse.json({ id: 3, public_id: "k3x9p2mq", display_name: "山田" });
+      }),
+    );
+
+    renderRoute("/");
+    await submitDisplayName("山田");
+
+    expect(await screen.findByRole("heading", { level: 2, name: "ルーム" })).toBeInTheDocument();
+    expect(screen.getByText("山田 でログイン中")).toBeInTheDocument();
+    expect(receive).toHaveBeenCalledExactlyOnceWith({ display_name: "山田" });
+  });
+
+  it("決めたら、表示名を出して元の画面に戻る", async () => {
     const receive = vi.fn();
     server.use(
       http.get("/api/me/", () => HttpResponse.json(newcomer)),
@@ -51,7 +73,7 @@ describe("利用者名を決める", () => {
     );
 
     renderRoute("/rooms/new");
-    await submitUsername("bob");
+    await submitDisplayName("bob");
 
     expect(
       await screen.findByRole("heading", { level: 2, name: "新しいルーム" }),
@@ -60,7 +82,7 @@ describe("利用者名を決める", () => {
     expect(receive).toHaveBeenCalledExactlyOnceWith({ display_name: "bob" });
   });
 
-  it("保存の前に始まった利用者の取得が後で返っても、決めた利用者名を残す", async () => {
+  it("保存の前に始まった利用者の取得が後で返っても、決めた表示名を残す", async () => {
     const staleMeRequest = vi.fn();
     const { promise: staleMeGate, resolve: releaseStaleMe } = gate();
     server.use(
@@ -76,12 +98,12 @@ describe("利用者名を決める", () => {
     );
 
     const { queryClient } = renderRoute("/rooms/new");
-    await screen.findByRole("textbox", { name: "利用者名" });
+    await screen.findByRole("textbox", { name: "表示名" });
     void queryClient.refetchQueries({ queryKey: meKeys.all });
     await vi.waitFor(() => {
       expect(staleMeRequest).toHaveBeenCalledOnce();
     });
-    await submitUsername("bob");
+    await submitDisplayName("bob");
     expect(await screen.findByText("bob でログイン中")).toBeInTheDocument();
     releaseStaleMe();
 
@@ -107,11 +129,11 @@ describe("利用者名を決める", () => {
     );
 
     renderRoute("/");
-    const input = await submitUsername("alice");
+    const input = await submitDisplayName("alice");
 
     expect(await screen.findByText("改行や制御文字は使えません。")).toBeInTheDocument();
     expect(input).toHaveAttribute("aria-invalid", "true");
-    expect(screen.getByRole("heading", { level: 2 })).toHaveTextContent("利用者名を決める");
+    expect(screen.getByRole("heading", { level: 2 })).toHaveTextContent("表示名を決めてください");
   });
 
   it("400 以外の失敗なら、エラーの Alert を出し、入力した名前を残す", async () => {
@@ -121,9 +143,9 @@ describe("利用者名を決める", () => {
     );
 
     renderRoute("/");
-    const input = await submitUsername("bob");
+    const input = await submitDisplayName("bob");
 
-    expect(await screen.findByRole("alert")).toHaveTextContent("利用者名を保存できませんでした");
+    expect(await screen.findByRole("alert")).toHaveTextContent("表示名を保存できませんでした");
     expect(input).toHaveValue("bob");
   });
 });

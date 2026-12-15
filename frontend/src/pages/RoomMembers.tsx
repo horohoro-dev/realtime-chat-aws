@@ -22,14 +22,25 @@ function MemberItems({ members }: { members: Member[] }) {
     <ul aria-label="メンバー" className="space-y-0.5">
       {members.map((member) => (
         <li key={member.user.id} className="flex items-center gap-2.5 rounded-md px-2 py-1.5">
-          <Avatar username={member.user.display_name} size="sm" />
-          <span className="text-sumi min-w-0 flex-1 truncate text-sm">
-            {member.user.display_name}
-            {member.user.id === meId ? (
-              <span className="bg-kamenozoki text-kon ml-1.5 rounded-sm px-1.5 py-0.5 text-[0.6875rem] font-semibold">
-                あなた
-              </span>
-            ) : null}
+          <Avatar
+            displayName={member.user.display_name}
+            publicId={member.user.public_id}
+            size="sm"
+          />
+          {/* 表示名はほかの人と同じでもよいので、見分けられるように ID を添える */}
+          <span className="min-w-0 flex-1">
+            <span className="text-sumi block truncate text-sm">
+              {member.user.display_name}
+              {member.user.id === meId ? (
+                <span className="bg-kamenozoki text-kon ml-1.5 rounded-sm px-1.5 py-0.5 text-[0.6875rem] font-semibold">
+                  あなた
+                </span>
+              ) : null}
+            </span>
+            <span className="text-nezumi block truncate font-mono text-[0.6875rem]">
+              <span className="sr-only">ID：</span>
+              {member.user.public_id}
+            </span>
           </span>
           <time dateTime={member.joined_at} className="text-nezumi shrink-0 text-xs">
             {joinedDateFormat.format(new Date(member.joined_at))}に参加
@@ -90,7 +101,11 @@ function AvatarStack({ roomId }: { roomId: number }) {
     <span className="flex -space-x-1.5">
       {shown.map((member) => (
         <span key={member.user.id} className="ring-ai rounded-full ring-2">
-          <Avatar username={member.user.display_name} size="sm" />
+          <Avatar
+            displayName={member.user.display_name}
+            publicId={member.user.public_id}
+            size="sm"
+          />
         </span>
       ))}
     </span>
@@ -204,7 +219,7 @@ export function InviteButton({ roomId }: { roomId: number }) {
       </Button>
       <Dialog
         title="メンバーを招待"
-        description="招待する人の利用者名を入力してください。招待した人は、このルームの会話を読み書きできるようになります。"
+        description="招待する人のIDを入力してください。招待した人は、このルームの会話を読み書きできるようになります。"
       >
         <InviteForm roomId={roomId} />
       </Dialog>

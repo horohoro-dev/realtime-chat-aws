@@ -44,6 +44,14 @@ describe("parseRoomEvent", () => {
     expect(parseRoomEvent(JSON.stringify({ type: "other", message }))).toBeUndefined();
     expect(parseRoomEvent(JSON.stringify({ type: "pong" }))).toBeUndefined();
     expect(parseRoomEvent(JSON.stringify({ type: "message", message: { id: 1 } }))).toBeUndefined();
+    expect(
+      parseRoomEvent(
+        JSON.stringify({
+          type: "message",
+          message: { ...message, sender: { id: 1, username: "a" } },
+        }),
+      ),
+    ).toBeUndefined();
     expect(parseRoomEvent("{")).toBeUndefined();
   });
 });

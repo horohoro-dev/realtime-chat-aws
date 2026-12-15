@@ -11,8 +11,8 @@ import {
 import { renderRoute } from "../test/renderRoute.tsx";
 import { server } from "../test/server.ts";
 
-const alice = { id: 1, public_id: "alice", display_name: "alice" };
-const bob = { id: 2, public_id: "bob", display_name: "bob" };
+const alice = { id: 1, public_id: "k3x9p2mq", display_name: "alice" };
+const bob = { id: 2, public_id: "b7nw4hzr", display_name: "bob" };
 const room = { id: 3, name: "雑談", created_by: alice, created_at: "2026-11-02T09:00:00Z" };
 const firstMessage = {
   id: 10,
@@ -29,7 +29,7 @@ const secondMessage = {
   attachments: [],
 };
 
-const carol = { id: 4, public_id: "carol", display_name: "carol" };
+const carol = { id: 4, public_id: "c8rt5vyd", display_name: "carol" };
 const aliceMember = { user: alice, joined_at: "2026-11-02T09:00:00Z" };
 const bobMember = { user: bob, joined_at: "2026-11-02T10:00:00Z" };
 const carolMember = { user: carol, joined_at: "2026-11-04T09:00:00Z" };
@@ -861,21 +861,24 @@ describe("メンバー", () => {
     server.use(http.get("/api/rooms/3/messages/", () => HttpResponse.json([])));
   });
 
-  it("メンバーの表示名を、加わった順に、人数と自分の印を付けて出す", async () => {
+  it("メンバーの表示名とIDを、加わった順に、人数と自分の印を付けて出す", async () => {
     server.use(
       http.get("/api/rooms/3/members/", () => HttpResponse.json([aliceMember, bobMember])),
     );
 
     renderRoute("/rooms/3");
 
-    const items = within(await screen.findByRole("list", { name: "メンバー" })).getAllByRole(
-      "listitem",
-    );
+    const list = await screen.findByRole("list", { name: "メンバー" });
+    const items = within(list).getAllByRole("listitem");
     expect(items).toHaveLength(2);
     expect(items[0]).toHaveTextContent("alice");
+    expect(items[0]).toHaveTextContent("k3x9p2mq");
     expect(items[0]).toHaveTextContent("あなた");
     expect(items[1]).toHaveTextContent("bob");
+    expect(items[1]).toHaveTextContent("b7nw4hzr");
     expect(items[1]).not.toHaveTextContent("あなた");
+    expect(within(list).getByText("k3x9p2mq")).toHaveClass("font-mono");
+    expect(within(list).getByText("b7nw4hzr")).toHaveClass("font-mono");
     expect(await screen.findByRole("complementary", { name: "メンバー 2人" })).toBeInTheDocument();
   });
 
@@ -935,10 +938,10 @@ describe("メンバー", () => {
 
     renderRoute("/rooms/3");
     await screen.findByRole("list", { name: "メンバー" });
-    const input = await submitPublicId("carol");
+    const input = await submitPublicId("c8rt5vyd");
 
     expect(await screen.findByRole("status")).toHaveTextContent("carol さんをメンバーに加えました");
-    expect(receivePost).toHaveBeenCalledExactlyOnceWith({ public_id: "carol" });
+    expect(receivePost).toHaveBeenCalledExactlyOnceWith({ public_id: "c8rt5vyd" });
     await vi.waitFor(() => {
       expect(receiveGet).toHaveBeenCalledTimes(2);
     });
@@ -964,19 +967,19 @@ describe("メンバー", () => {
     );
 
     renderRoute("/rooms/3");
-    const input = await submitPublicId("carol");
+    const input = await submitPublicId("c8rt5vyd");
     await vi.waitFor(() => {
       expect(receivePost).toHaveBeenCalledOnce();
     });
     fireEvent.submit(input.closest("form") as HTMLFormElement);
-    fireEvent.change(input, { target: { value: "dave" } });
+    fireEvent.change(input, { target: { value: "d9vx3kpa" } });
     postResponse.resolve();
 
     await vi.waitFor(() => {
       expect(screen.getByRole("button", { name: "招待する" })).not.toHaveAttribute("aria-disabled");
     });
-    expect(receivePost).toHaveBeenCalledExactlyOnceWith({ public_id: "carol" });
-    expect(input).toHaveValue("dave");
+    expect(receivePost).toHaveBeenCalledExactlyOnceWith({ public_id: "c8rt5vyd" });
+    expect(input).toHaveValue("d9vx3kpa");
   });
 
   it("招待の状態が画面に届く前にもう一度送っても POST は1回", async () => {
@@ -991,7 +994,7 @@ describe("メンバー", () => {
     renderRoute("/rooms/3");
     await openInviteDialog();
     const input = await screen.findByRole("textbox", { name: "ID" });
-    fireEvent.change(input, { target: { value: "carol" } });
+    fireEvent.change(input, { target: { value: "c8rt5vyd" } });
     const form = input.closest("form") as HTMLFormElement;
     fireEvent.submit(form);
     fireEvent.submit(form);
@@ -1002,7 +1005,7 @@ describe("メンバー", () => {
     await vi.waitFor(() => {
       expect(screen.getByRole("button", { name: "招待する" })).not.toHaveAttribute("aria-disabled");
     });
-    expect(receivePost).toHaveBeenCalledExactlyOnceWith({ public_id: "carol" });
+    expect(receivePost).toHaveBeenCalledExactlyOnceWith({ public_id: "c8rt5vyd" });
   });
 
   it("400 のあとは、IDを直してもう一度招待できる", async () => {
@@ -1020,13 +1023,13 @@ describe("メンバー", () => {
     renderRoute("/rooms/3");
     await submitPublicId("nobody");
     expect(await screen.findByText("この利用者はいません。")).toBeInTheDocument();
-    const input = await submitPublicId("carol");
+    const input = await submitPublicId("c8rt5vyd");
 
     await vi.waitFor(() => {
       expect(input).toHaveValue("");
     });
     expect(receivePost).toHaveBeenCalledTimes(2);
-    expect(receivePost).toHaveBeenLastCalledWith({ public_id: "carol" });
+    expect(receivePost).toHaveBeenLastCalledWith({ public_id: "c8rt5vyd" });
   });
 
   it("400 のときは、入力欄の下に public_id の項目の誤りを出し、入力を残す", async () => {
@@ -1065,7 +1068,7 @@ describe("メンバー", () => {
 
     renderRoute("/rooms/3");
     await screen.findByRole("list", { name: "メンバー" });
-    await submitPublicId("carol");
+    await submitPublicId("c8rt5vyd");
 
     expect(await screen.findByText("すでにこのルームのメンバーです。")).toBeInTheDocument();
     closeDialog();
@@ -1077,10 +1080,10 @@ describe("メンバー", () => {
     server.use(http.post("/api/rooms/3/members/", () => new HttpResponse(null, { status: 500 })));
 
     renderRoute("/rooms/3");
-    const input = await submitPublicId("carol");
+    const input = await submitPublicId("c8rt5vyd");
 
     expect(await screen.findByRole("alert")).toHaveTextContent("招待できませんでした");
-    expect(input).toHaveValue("carol");
+    expect(input).toHaveValue("c8rt5vyd");
   });
 
   it("400 以外の招待の失敗のあとも、一覧を取り直す", async () => {
@@ -1095,7 +1098,7 @@ describe("メンバー", () => {
 
     renderRoute("/rooms/3");
     await screen.findByRole("list", { name: "メンバー" });
-    await submitPublicId("carol");
+    await submitPublicId("c8rt5vyd");
 
     expect(await screen.findByRole("alert")).toHaveTextContent("招待できませんでした");
     await vi.waitFor(() => {
@@ -1122,7 +1125,7 @@ describe("メンバー", () => {
     await vi.waitFor(() => {
       expect(receivePost).toHaveBeenCalledOnce();
     });
-    fireEvent.change(input, { target: { value: "carol" } });
+    fireEvent.change(input, { target: { value: "c8rt5vyd" } });
     postResponse.resolve();
 
     await vi.waitFor(() => {
@@ -1145,7 +1148,7 @@ describe("メンバー", () => {
     server.use(http.post("/api/rooms/3/members/", notFound));
 
     renderRoute("/rooms/3");
-    await submitPublicId("carol");
+    await submitPublicId("c8rt5vyd");
 
     await expectRoomNotFound();
     expect(receiveRoomGet).toHaveBeenCalledTimes(2);
