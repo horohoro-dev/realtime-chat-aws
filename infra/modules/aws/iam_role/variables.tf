@@ -16,10 +16,10 @@ variable "github_deploy" {
     environment = optional(string)
     # イメージを push できる ECR のリポジトリ
     ecr_repository_arn = string
-    # イメージを push できる、Step Functions から呼ぶ関数の ECR のリポジトリ
-    step_functions_ecr_repository_arns = optional(list(string), [])
-    # イメージを更新できる、Step Functions から呼ぶ Lambda の関数の名前
-    step_functions_lambda_function_names = optional(list(string), [])
+    # イメージを push できる、Lambda の関数（添付の処理とプロフィール画像）の ECR のリポジトリ
+    lambda_ecr_repository_arns = optional(list(string), [])
+    # イメージを更新できる Lambda の関数の名前
+    lambda_function_names = optional(list(string), [])
     # デプロイで使うイメージのタグを書き込む Parameter Store の名前（/ から始まる）
     image_tag_parameter_name = string
     # デプロイの後に DB への接続を確かめ終えたイメージのタグを書き込む Parameter Store の名前（/ から始まる）
@@ -70,10 +70,10 @@ variable "github_image_source" {
     ecr_repository_arn = string
     # DB への接続を確かめ終えたイメージのタグを置いた Parameter Store の名前（/ から始まる）
     verified_image_tag_parameter_name = string
-    # イメージを取得できる、Step Functions から呼ぶ関数の ECR のリポジトリ
-    step_functions_ecr_repository_arns = optional(list(string), [])
-    # 動かしているイメージを読める、Step Functions から呼ぶ Lambda の関数の名前
-    step_functions_lambda_function_names = optional(list(string), [])
+    # イメージを取得できる、Lambda の関数（添付の処理とプロフィール画像）の ECR のリポジトリ
+    lambda_ecr_repository_arns = optional(list(string), [])
+    # 動かしているイメージを読める Lambda の関数の名前
+    lambda_function_names = optional(list(string), [])
   })
   default = null
 }

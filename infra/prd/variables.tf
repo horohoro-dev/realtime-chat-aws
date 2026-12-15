@@ -28,14 +28,15 @@ locals {
     keep_image_count = 5
     # デプロイが成功したイメージ（deployed- のタグ）を残す数
     keep_deployed_image_count = 5
-    # 添付の処理とプロフィール画像の Lambda の関数の、backend/ops/step-functions/ のフォルダの名前。
-    # リポジトリは rc-<フォルダの名前>-prd。.github/workflows/deploy-step-functions-prd.yml の FUNCTIONS と合わせる
-    step_functions = ["compress-image", "thumbnail-pdf", "notify-result", "compress-video", "scan-result", "avatar-image"]
+    # Step Functions から呼ぶ Lambda の関数の、backend/ops/step-functions/ のフォルダの名前。リポジトリは rc-<フォルダの名前>-prd
+    step_functions = ["compress-image", "thumbnail-pdf", "notify-result", "compress-video", "scan-result"]
+    # プロフィール画像の Lambda の関数の、backend/ops/avatar/ のフォルダの名前。リポジトリは rc-<フォルダの名前>-prd
+    avatar = ["avatar-image"]
   }
 
   # 添付の処理とプロフィール画像の Lambda の関数の名前。ロググループの名前に使うので、modules/aws/lambda が作る関数の名前（rc-<フォルダの名前>-<env>）と合わせる
-  step_functions_lambda_function_names = {
-    for name in local.ecr.step_functions : name => "rc-${name}-${local.env}"
+  lambda_function_names = {
+    for name in concat(local.ecr.step_functions, local.ecr.avatar) : name => "rc-${name}-${local.env}"
   }
 
   ecs = {

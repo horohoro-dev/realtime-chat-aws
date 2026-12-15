@@ -340,9 +340,9 @@ stgとprdは別のAWSアカウントです。prdのジョブはstgのアカウ�
 | 項目 | `github-image-source-stg` |
 |---|---|
 | 引き受けられるジョブ | `repo:horohoro-dev@<オーナーの ID>/realtime-chat-aws@<リポジトリの ID>:environment:prd`（完全一致）。Environment `prd`を付けたジョブだけ |
-| ECR | ログインと、`rc-backend-stg`と添付の処理の関数の`rc-<フォルダ名>-stg`のイメージの読み取り（リポジトリのURL、イメージのダイジェスト、イメージの取得）。書き込みはできない |
+| ECR | ログインと、`rc-backend-stg`とLambdaの関数（添付の処理とプロフィール画像）の`rc-<フォルダ名>-stg`のイメージの読み取り（リポジトリのURL、イメージのダイジェスト、イメージの取得）。書き込みはできない |
 | Parameter Store | `/realtime-chat/stg/backend/verified-image-tag`の読み取り |
-| Lambda | 添付の処理の関数`rc-<フォルダ名>-stg`の`lambda:GetFunction`（動かしているイメージを読む） |
+| Lambda | Lambdaの関数`rc-<フォルダ名>-stg`の`lambda:GetFunction`（動かしているイメージを読む） |
 
 ### prdのデプロイ用のロール
 
@@ -351,8 +351,8 @@ stgとprdは別のAWSアカウントです。prdのジョブはstgのアカウ�
 | 項目 | `github-deploy-prd` |
 |---|---|
 | 引き受けられるジョブ | `repo:horohoro-dev@<オーナーの ID>/realtime-chat-aws@<リポジトリの ID>:environment:prd`（完全一致）。ジョブにEnvironmentを付けると`sub`の最後はブランチではなくEnvironmentの名前になる。mainだけから動かすことはEnvironmentの保護のルールで決める |
-| ECR | ログインと、`rc-backend-prd`と添付の処理の関数の`rc-<フォルダ名>-prd`へのpush（イメージを写す）、`deployed-`のタグの追加 |
-| Lambda | 添付の処理の関数`rc-<フォルダ名>-prd`の`lambda:UpdateFunctionCode`と`lambda:GetFunction` |
+| ECR | ログインと、`rc-backend-prd`とLambdaの関数（添付の処理とプロフィール画像）の`rc-<フォルダ名>-prd`へのpush（イメージを写す）、`deployed-`のタグの追加 |
+| Lambda | Lambdaの関数`rc-<フォルダ名>-prd`の`lambda:UpdateFunctionCode`と`lambda:GetFunction` |
 
 ECRのpushの権限があるので、このロールはprdのECRにstgを通らないイメージもpushできます。このロールを引き受けられるのは承認された`deploy`のジョブだけです。
 
@@ -365,20 +365,39 @@ ECRのpushの権限があるので、このロールはprdのECRにstgを通ら�
 5. Actionsの画面でdeploy-prdをmainで動かし（Run workflow）、承認する
 6. ターゲットグループのターゲットが2つhealthyで、1aと1cに分かれていることを確かめる
 
-### 添付の処理のLambdaの関数
+### Lambdaの関数
 
-`.github/workflows/deploy-step-functions-prd.yml`は、mainへのpushで`backend/ops/step-functions/`かこのワークフローが変わったときに動き、stgの添付の処理の関数（`rc-<フォルダ名>-stg`）が動かしているイメージを同じダイジェストのままprdのECR（`rc-<フォルダ名>-prd`）に写して、prdの関数（`rc-<フォルダ名>-prd`）を更新します。prdでイメージを作り直しません。ジョブはdeploy-prdと同じEnvironment `prd`を付けた1つで、承認はrunごとに1回です。ロールもdeploy-prdと同じものを使います。
+Lambdaの関数は、フォルダのまとまりごとに別のワークフローでデプロイします。
 
-stgの関数のイメージのタグはdeploy-step-functions-stgが付ける`deployed-<commit の SHA の先頭12文字>`です。関数ごとに次をすべて満たせば写します。
+| まとまりのフォルダ | 関数 | stg | prd |
+|---|---|---|---|
+| `backend/ops/step-functions/` | Step Functionsから呼ぶ添付の処理の関数（compress-image、thumbnail-pdf、notify-result、compress-video、scan-result） | `deploy-step-functions-stg.yml` | `deploy-step-functions-prd.yml` |
+| `backend/ops/avatar/` | APIが同期で呼ぶプロフィール画像の関数（avatar-image） | `deploy-avatar-stg.yml` | `deploy-avatar-prd.yml` |
+
+stgのワークフローはdevelopへのpushで、prdのワークフローはmainへのpushで、まとまりのフォルダか自分のワークフローのファイルが変わったときに動きます。まとまりの関数は、まとまりのフォルダの直下の`Dockerfile`のあるフォルダです。
+
+どのワークフローも、まとまりの中で変わった関数だけを更新します。最初のジョブ（`changes`）が、pushの前後のcommit（`github.event.before`と`github.sha`）の差分から、フォルダの中のファイルが変わった関数を`.github/scripts/changed-functions.sh`で求め、次のジョブのmatrixにします。変わった関数がなければ、更新のジョブを飛ばします。次のときは、まとまりの関数をすべて更新します。
+
+- Run workflow（`workflow_dispatch`）で動かしたとき
+- ワークフローのファイル自身が変わったとき
+- `github.event.before`がすべて0のとき（pushの前のcommitがない）
+
+関数ごとに、その関数のフォルダが最後に変わったpushのcommitのイメージが動くので、動いているイメージのタグのcommitは関数によって違います。
+
+stgのワークフローは、変わった関数のイメージをビルドしてstgのECR（`rc-<フォルダ名>-stg`）にpushし、`deployed-<commit の SHA の先頭12文字>`のタグを足して、stgの関数（`rc-<フォルダ名>-stg`）を`update-function-code`で更新します。
+
+prdのワークフローは、変わった関数について、stgの関数が動かしているイメージを同じダイジェストのままprdのECR（`rc-<フォルダ名>-prd`）に写して、prdの関数（`rc-<フォルダ名>-prd`）を更新します。prdでイメージを作り直しません。ジョブはdeploy-prdと同じEnvironment `prd`を付けた1つで、承認はrunごとに1回です。ロールもdeploy-prdと同じものを使います。
+
+stgの関数のイメージのタグは、stgのワークフローが付ける`deployed-<commit の SHA の先頭12文字>`です。関数ごとに次をすべて満たせば写します。
 
 - stgの関数のイメージのタグが`deployed-`で始まる
 - タグのcommitがmainの今のcommitに含まれる
-- タグのcommitからmainの今のcommitまでに、関数のフォルダ（`backend/ops/step-functions/<フォルダ名>`）が変わっていない
+- タグのcommitからmainの今のcommitまでに、関数のフォルダ（`backend/ops/<まとまり>/<フォルダ名>`）が変わっていない
 
 満たさない関数は写さず、ほかの関数を写した後に理由を出して失敗で終えます。写す元はstgの関数の`ResolvedImageUri`（ダイジェスト）で指します。写し方は「イメージの写し方」と同じで、prdのECRには同じタグ`deployed-<SHA>`で置きます。
 
-prdの関数はTerraform（infra/prdの`module.lambda`）が作り、作るときはECRにあるいちばん新しいイメージを使います。そのため最初は次の順で置きます。関数がまだないときはこのワークフローはイメージを写すだけにします。
+prdの関数はTerraform（infra/prdの`module.lambda`）が作り、作るときはECRにあるいちばん新しいイメージを使います。そのため最初は次の順で置きます。関数がまだないときはprdのワークフローはイメージを写すだけにします。
 
 1. ECRのリポジトリと、2つのロールの権限をprdとstgにapplyする
-2. deploy-step-functions-prdをmainで動かし、prdのECRにイメージを写す
+2. deploy-step-functions-prdとdeploy-avatar-prdをmainで動かし、prdのECRにイメージを写す
 3. Lambdaの関数、ステートマシンなどをprdにapplyする

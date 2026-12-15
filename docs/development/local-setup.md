@@ -50,6 +50,7 @@
 | `mk/lambda.mk` | Lambdaのコンテナイメージを手元で起動して呼ぶ入口（`run-local`、`invoke-local`） |
 | `backend/Makefile`、`frontend/Makefile` | 上の`.mk`をincludeし、サービスに固有の入口（`migrate`、`schema`、`gen-api`、`e2e`など）を足す |
 | `backend/ops/step-functions/*/Makefile` | 添付の処理のLambdaごとの入口。`mk/python.mk`、`mk/aws.mk`、`mk/lambda.mk`をincludeする。リポジトリ直下の`*-step-functions`の入口がすべてのフォルダを順に呼ぶ |
+| `backend/ops/avatar/*/Makefile` | プロフィール画像のLambdaごとの入口。`mk/python.mk`、`mk/aws.mk`、`mk/lambda.mk`をincludeする。リポジトリ直下の`*-avatar`の入口がすべてのフォルダを順に呼ぶ |
 
 サービスを足すときは、次の3つを行います。
 

@@ -99,7 +99,7 @@ S3（avatar-uploads/）
 | 項目 | 決まり |
 |---|---|
 | 名前 | `rc-avatar-image-<env>` |
-| 置き場所 | `backend/ops/step-functions/avatar-image/` |
+| 置き場所 | `backend/ops/avatar/avatar-image/` |
 | 動く場所 | VPCの外 |
 | メモリ、時間の上限 | 1024 MB、30秒 |
 | 入力 | `{"key": "avatar-uploads/<利用者の主キー>/<画像の id>"}` |
@@ -108,7 +108,7 @@ S3（avatar-uploads/）
 | 元のファイル | 成功しても失敗しても、最後に消す |
 | 実行ロール | `avatar-uploads/`の読み取りと削除、`avatars/`への書き込み、ロググループへの書き込みだけ |
 
-- Step Functionsからは呼びませんが、`backend/ops/step-functions/`に置きます。Makefileの`STEP_FUNCTIONS`、CIの`step-functions`のジョブ、デプロイのワークフロー、Terraformの`ecr.step_functions`と`lambda`のモジュールが、このフォルダの下の関数をまとめて扱っているためです。
+- Step Functionsから呼ぶ関数（`backend/ops/step-functions/`）とは別のまとまり（`backend/ops/avatar/`）に置きます。Makefileの`*-avatar`の入口、CIの`avatar`のジョブ、デプロイのワークフロー（`deploy-avatar-stg.yml`、`deploy-avatar-prd.yml`）、Terraformの`ecr.avatar`が、このフォルダの下の関数を扱います。Lambdaの関数そのものは、Step Functionsから呼ぶ関数と同じ`lambda`のモジュールが作ります。
 - 画像を開いて向きを直す処理は、`compress-image/images.py`と同じ書き方にします。フォルダごとに依存とイメージを持つ決まりなので、コードは写します。
 - APIはLambdaを同期で呼びます（`InvocationType`は`RequestResponse`）。boto3の再試行は0回、読み取りの待ち時間は40秒にします。同じ画像を2回処理しないためです。
 

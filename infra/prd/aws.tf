@@ -47,8 +47,8 @@ module "iam_role" {
     frontend_bucket_arn                     = module.s3.arn_frontend
     cloudfront_distribution_arn             = module.cloudfront.distribution_arn
     frontend_parameter_prefix               = module.parameter_store.frontend_prefix
-    step_functions_ecr_repository_arns      = values(module.ecr.arns_step_functions)
-    step_functions_lambda_function_names    = values(module.lambda.function_names)
+    lambda_ecr_repository_arns              = values(merge(module.ecr.arns_step_functions, module.ecr.arns_avatar))
+    lambda_function_names                   = values(module.lambda.function_names)
   }
   malware_protection = {
     bucket_arn      = module.s3.arn_attachments
@@ -59,7 +59,7 @@ module "iam_role" {
     # compress-video は自分の実行ロール（compress_video）を使う
     processing_log_group_arns = [
       for name in ["compress-image", "thumbnail-pdf"] :
-      module.cloudwatch_log_group.arns_lambda[local.step_functions_lambda_function_names[name]]
+      module.cloudwatch_log_group.arns_lambda[local.lambda_function_names[name]]
     ]
     internal_token_secret_arn = module.secrets_manager.arn_internal_token
   }
@@ -69,11 +69,11 @@ module "iam_role" {
   }
   compress_video = {
     bucket_arn    = module.s3.arn_attachments
-    log_group_arn = module.cloudwatch_log_group.arns_lambda[local.step_functions_lambda_function_names["compress-video"]]
+    log_group_arn = module.cloudwatch_log_group.arns_lambda[local.lambda_function_names["compress-video"]]
   }
   avatar_image = {
     bucket_arn    = module.s3.arn_attachments
-    log_group_arn = module.cloudwatch_log_group.arns_lambda[local.step_functions_lambda_function_names["avatar-image"]]
+    log_group_arn = module.cloudwatch_log_group.arns_lambda[local.lambda_function_names["avatar-image"]]
   }
   scheduler = {
     ecs_service_arns  = ["${replace(module.ecs.cluster_arn, ":cluster/", ":service/")}/${local.ecs.service_name_api}"]
@@ -251,6 +251,7 @@ module "ecr" {
   keep_image_count          = local.ecr.keep_image_count
   keep_deployed_image_count = local.ecr.keep_deployed_image_count
   step_functions            = local.ecr.step_functions
+  avatar                    = local.ecr.avatar
 }
 
 module "alb" {
@@ -336,7 +337,7 @@ module "cloudwatch_log_group" {
   source                   = "../modules/aws/cloudwatch_log_group"
   env                      = local.env
   ecs_retention_in_days    = local.ecs.log_retention_in_days
-  lambda_function_names    = values(local.step_functions_lambda_function_names)
+  lambda_function_names    = values(local.lambda_function_names)
   lambda_retention_in_days = local.attachments.lambda_log_retention_in_days
 }
 
@@ -367,7 +368,7 @@ module "secrets_manager" {
 module "lambda" {
   source                  = "../modules/aws/lambda"
   env                     = local.env
-  ecr_repository_names    = module.ecr.names_step_functions
+  ecr_repository_names    = merge(module.ecr.names_step_functions, module.ecr.names_avatar)
   bucket_name             = module.s3.bucket_attachments
   processing_role_arn     = module.iam_role.role_arn_attachments_processing
   compress_video_role_arn = module.iam_role.role_arn_compress_video

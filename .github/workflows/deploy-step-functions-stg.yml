@@ -1,7 +1,12 @@
-# develop への push で、Lambda の関数（backend/ops/step-functions/ のフォルダ）のイメージをビルドし、
-# stg の ECR の rc-<フォルダ名>-stg に、commit の SHA の先頭12文字をタグにして push する。
-# 変わっていないフォルダのイメージも、同じ commit のタグで push する。レイヤーはキャッシュと ECR にあるものを使うので、
-# ビルドと push はすぐに終わる。
+# develop への push で、Step Functions から呼ぶ Lambda の関数（backend/ops/step-functions/ の、Dockerfile のあるフォルダ）のうち、
+# フォルダの中のファイルが変わった関数だけのイメージをビルドし、stg の ECR の rc-<フォルダ名>-stg に、
+# commit の SHA の先頭12文字をタグにして push する。
+# 次のときは、すべての関数を更新する。Run workflow（workflow_dispatch）で動かしたとき、このファイルが変わったとき、
+# push の前の commit がないとき（github.event.before がすべて 0）。
+# 更新する関数は、最初のジョブ（changes）が .github/scripts/changed-functions.sh で決める。変わった関数がなければ、更新のジョブを飛ばす。
+# 関数ごとに、その関数のフォルダが最後に変わった push の commit のタグのイメージが動くので、
+# 動いているイメージのタグの commit は関数によって違う。
+# ECR のリポジトリは infra/stg/variables.tf の ecr.step_functions の名前で作るので、フォルダを足したらそこにも足す。
 # push したイメージに deployed-<タグ> のタグを足してから、同じ名前の Lambda の関数（rc-<フォルダ名>-stg）を
 # update-function-code で更新する。
 # ECR のライフサイクルポリシーは、deployed- のタグのイメージを数を決めて残すので、関数が使っているイメージが消えない。
@@ -32,10 +37,36 @@ permissions:
 
 env:
   AWS_REGION: ap-northeast-1
+  FUNCTIONS_DIR: backend/ops/step-functions
 
 jobs:
-  image:
+  changes:
     if: github.ref == 'refs/heads/develop'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      functions: ${{ steps.functions.outputs.functions }}
+    steps:
+      # push の前の commit との差分を見るので、履歴をすべて取る
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      - name: 更新する関数を決める
+        id: functions
+        env:
+          BEFORE: ${{ github.event.before }}
+          UPDATE_ALL: ${{ github.event_name == 'workflow_dispatch' }}
+        run: |
+          functions=$(.github/scripts/changed-functions.sh "$FUNCTIONS_DIR" "$BEFORE" "$GITHUB_SHA" \
+            .github/workflows/deploy-step-functions-stg.yml "$UPDATE_ALL")
+          echo "更新する関数: ${functions}"
+          echo "functions=${functions}" >> "$GITHUB_OUTPUT"
+
+  image:
+    needs: changes
+    if: needs.changes.outputs.functions != '[]'
     name: image (${{ matrix.function }})
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -45,8 +76,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # infra/stg/variables.tf の ecr.step_functions と合わせる
-        function: [compress-image, thumbnail-pdf, notify-result, compress-video, scan-result, avatar-image]
+        function: ${{ fromJSON(needs.changes.outputs.functions) }}
     env:
       ECR_REPOSITORY: rc-${{ matrix.function }}-stg
     steps:
@@ -90,7 +120,7 @@ jobs:
         if: steps.image.outputs.exists != 'true'
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
-          context: backend/ops/step-functions/${{ matrix.function }}
+          context: ${{ env.FUNCTIONS_DIR }}/${{ matrix.function }}
           platforms: linux/amd64
           push: true
           provenance: false

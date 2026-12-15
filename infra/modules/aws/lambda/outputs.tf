@@ -1,4 +1,4 @@
-# キーは backend/ops/step-functions/ のフォルダの名前
+# キーは backend/ops/step-functions/ と backend/ops/avatar/ のフォルダの名前
 output "function_names" {
   value = merge(
     { for key, function in aws_lambda_function.processing : key => function.function_name },
