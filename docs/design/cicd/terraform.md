@@ -74,7 +74,7 @@ PRのCIが`terraform fmt -check`とtflintを動かし、整形されていない
 - 版は`infra/.terraform-version`の版（1.17.2）です。侵害の前に公開された版です。
 - HashiCorpが管理するアクション（`hashicorp/setup-terraform`）は使いません。侵害の調査が終わっていないためです。
 - ジョブの中で`releases.hashicorp.com`から`terraform_<版>_linux_amd64.zip`を取り、ワークフローの`TERRAFORM_SHA256`と比べてから展開します。合わなければジョブを失敗にします。
-- `TERRAFORM_SHA256`は、`terraform_1.17.2_SHA256SUMS`の値です。そのSHA256SUMSの署名を、HashiCorpの公開鍵（指紋`C874 011F 0AB4 0511 0D02 1055 3436 5D94 72D7 468F`）で確かめてから写しました。署名の日時は2026-11-11で、侵害の前です。値をワークフローに書いておけば、後で同じ名前のファイルが差し替えられても、CIが気づきます。
+- `TERRAFORM_SHA256`は、`terraform_1.17.2_SHA256SUMS`の値です。そのSHA256SUMSの署名を、HashiCorpの公開鍵（指紋`C874 011F 0AB4 0511 0D02 1055 3436 5D94 72D7 468F`）で確かめてから写しました。署名の日時は2026-11-11です。ただし、署名の日時は署名する側が決められるので、鍵が漏れていれば日時だけでは侵害の前のものだと言えません。守りの中心は、値をワークフローに書いて固定することです。後で同じ名前のファイルが差し替えられても、CIが気づきます。
 - 版を上げるときは、同じ手順で`TERRAFORM_SHA256`も書き換えます。
 
 ### 6.3 tflintの入れ方
@@ -88,6 +88,8 @@ PRのCIが`terraform fmt -check`とtflintを動かし、整形されていない
 `terraform validate`は、`terraform init`でproviderを取ってくる必要があります。Terraform Registryの同期のトークンも流出した疑いがあるので、HashiCorpが調査の終わりを発表するまで、CIからはproviderを取ってきません。`terraform validate`は、ロードマップの4章の「版を上げる」作業と一緒に見直します。
 
 ### 6.5 Claude Codeの側
+
+この節の内容は、issue #302で入れます。
 
 - 編集したファイルを整形するフック（`.claude/hooks/lint-edited-file.py`）で、`infra/`の`.tf`と`.tfvars`を`terraform fmt`で整形します。Terraformが入っていなければ、ほかのツールと同じく何もしません。
 - クラウドのセッションで`make lint`が通るよう、`.claude/hooks/session-start.sh`でTerraformとtflintを入れます。Terraformは6.2と同じSHA-256で確かめます。
