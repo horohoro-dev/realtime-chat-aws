@@ -548,7 +548,9 @@ def test_two_concurrent_completes_invoke_lambda_once(alice, aws, monkeypatch):
         results = list(pool.map(lambda _: call(), range(2)))
 
     assert invoked == [avatar.id]
-    assert sorted(results) == ["processing", "ready"]
+    # 後の呼び出しが前の処理の後に届けば ready、途中なら processing を返す
+    assert "ready" in results
+    assert set(results) <= {"processing", "ready"}
     assert status_of(avatar) == "ready"
 
 
