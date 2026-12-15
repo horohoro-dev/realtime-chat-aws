@@ -18,7 +18,8 @@ if [ -f frontend/pnpm-lock.yaml ]; then
 fi
 
 # make lint-infra に要る Terraform と tflint を ~/.local/bin に入れる。
-# 版は infra/.terraform-version と mise.toml、SHA-256 は .github/workflows/ci.yml の infra-lint の値を使う。
+# Terraform の版は infra/.terraform-version、tflint の版（mise.toml と同じ）と両方の SHA-256 は
+# .github/workflows/ci.yml の infra-lint の値を使う。
 # 入れられなくても、ほかの準備は止めずに警告だけ出す
 install_infra_tools() {
   local bin_dir="$HOME/.local/bin"
@@ -33,7 +34,9 @@ install_infra_tools() {
   local tf_version tf_sha
   tf_version=$(tr -d '[:space:]' < infra/.terraform-version)
   tf_sha=$(sed -n 's/^ *TERRAFORM_SHA256: *//p' .github/workflows/ci.yml)
-  if ! "$bin_dir/terraform" -version 2>/dev/null | grep -qx "Terraform v${tf_version}"; then
+  local installed
+  installed=$("$bin_dir/terraform" -version 2>/dev/null || true)
+  if ! grep -qx "Terraform v${tf_version}" <<< "$installed"; then
     curl -fsSL --retry 3 -o "$tmp/terraform.zip" \
       "https://releases.hashicorp.com/terraform/${tf_version}/terraform_${tf_version}_linux_amd64.zip" \
       && echo "${tf_sha}  $tmp/terraform.zip" | sha256sum --check --strict --quiet \
@@ -42,9 +45,10 @@ install_infra_tools() {
   fi
 
   local tflint_version tflint_sha
-  tflint_version=$(sed -n 's/^tflint *= *"\(.*\)"/\1/p' mise.toml)
+  tflint_version=$(sed -n 's/^ *tflint_version: *v//p' .github/workflows/ci.yml)
   tflint_sha=$(sed -n 's/^ *checksums: *//p' .github/workflows/ci.yml)
-  if ! "$bin_dir/tflint" --version 2>/dev/null | grep -q "^TFLint version ${tflint_version}$"; then
+  installed=$("$bin_dir/tflint" --version 2>/dev/null || true)
+  if ! grep -q "^TFLint version ${tflint_version}$" <<< "$installed"; then
     curl -fsSL --retry 3 -o "$tmp/tflint.zip" \
       "https://github.com/terraform-linters/tflint/releases/download/v${tflint_version}/tflint_linux_amd64.zip" \
       && echo "${tflint_sha}  $tmp/tflint.zip" | sha256sum --check --strict --quiet \
@@ -56,5 +60,5 @@ install_infra_tools() {
 }
 
 if [ -f infra/.terraform-version ]; then
-  install_infra_tools
+  install_infra_tools || echo "session-start: Terraform と tflint の準備が途中で失敗しました" >&2
 fi

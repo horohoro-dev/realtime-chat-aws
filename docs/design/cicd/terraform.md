@@ -91,5 +91,5 @@ PRのCIが`terraform fmt -check`とtflintを動かし、整形されていない
 
 - 編集したファイルを整形するフック（`.claude/hooks/lint-edited-file.py`）で、`infra/`の`.tf`と`.tfvars`を`terraform fmt`で整形します。Terraformが入っていなければ、ほかのツールと同じく何もしません。
 - 構文の誤りで整形できないときは、`terraform fmt`の出力をClaude Codeに返し、直させます。
-- クラウドのセッションで`make lint`が通るよう、`.claude/hooks/session-start.sh`でTerraformとtflintを`~/.local/bin`に入れます。版は`infra/.terraform-version`と`mise.toml`から、SHA-256は`.github/workflows/ci.yml`の`infra-lint`から読むので、CIと同じ値で確かめます。同じ版が入っていれば何もしません。
+- クラウドのセッションで`make lint`が通るよう、`.claude/hooks/session-start.sh`でTerraformとtflintを`~/.local/bin`に入れます。Terraformの版は`infra/.terraform-version`から、tflintの版（`mise.toml`と同じ）と両方のSHA-256は`.github/workflows/ci.yml`の`infra-lint`から読むので、CIと同じ値で確かめます。x86_64のときだけ入れます。同じ版が入っていれば何もしません。
 - 入れられなかったとき（ネットワークが届かない、SHA-256が合わない）は警告を出し、uvとpnpmの準備は止めません。そのときは`make lint`が`lint-infra`で失敗します。
