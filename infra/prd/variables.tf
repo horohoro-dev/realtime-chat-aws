@@ -28,18 +28,14 @@ locals {
     keep_image_count = 5
     # デプロイが成功したイメージ（deployed- のタグ）を残す数
     keep_deployed_image_count = 5
-    # 添付の処理の Lambda の関数の、backend/ops/step-functions/ のフォルダの名前。
-    # リポジトリは rc-<フォルダの名前>-prd。.github/workflows/deploy-step-functions-prd.yml の FUNCTIONS は、step_functions から step_functions_without_function を除いたものと合わせる
+    # 添付の処理とプロフィール画像の Lambda の関数の、backend/ops/step-functions/ のフォルダの名前。
+    # リポジトリは rc-<フォルダの名前>-prd。.github/workflows/deploy-step-functions-prd.yml の FUNCTIONS と合わせる
     step_functions = ["compress-image", "thumbnail-pdf", "notify-result", "compress-video", "scan-result", "avatar-image"]
-    # step_functions のうち、ECR のリポジトリだけを作り、Lambda の関数とロググループは作らないもの。
-    # デプロイのワークフローの対象にも入れない
-    step_functions_without_function = ["avatar-image"]
   }
 
-  # 添付の処理の Lambda の関数の名前。ロググループの名前に使うので、modules/aws/lambda が作る関数の名前（rc-<フォルダの名前>-<env>）と合わせる
+  # 添付の処理とプロフィール画像の Lambda の関数の名前。ロググループの名前に使うので、modules/aws/lambda が作る関数の名前（rc-<フォルダの名前>-<env>）と合わせる
   step_functions_lambda_function_names = {
     for name in local.ecr.step_functions : name => "rc-${name}-${local.env}"
-    if !contains(local.ecr.step_functions_without_function, name)
   }
 
   ecs = {
@@ -74,14 +70,17 @@ locals {
     # キーの接頭辞ごとの、作ってから消すまでの日数。
     # attachments/ は元のファイルの一時置き場で、処理の後に Step Functions が消す。消し損ねたもの、
     # どのメッセージにも付かなかったもの、署名付き POST の期限の間に上げ直されたものを1日で消す。
+    # avatar-uploads/ はプロフィール画像の元のファイルの一時置き場で、avatar-image の Lambda が処理の後に消す。
+    # 処理まで進まなかったものと、脅威が見つかったものを1日で消す。avatars/ の作った画像は API が消すので、期限を付けない。
     # thumbnails/ と display/ の90日は、API の保存期間（backend/apps/rooms/attachments.py の RETENTION_PERIOD）と同じ
     expiration_days = {
-      "attachments/" = 1
-      "thumbnails/"  = 90
-      "display/"     = 90
+      "attachments/"    = 1
+      "avatar-uploads/" = 1
+      "thumbnails/"     = 90
+      "display/"        = 90
     }
     # GuardDuty がマルウェアを検査するキーの接頭辞。元のファイルを置く場所
-    scan_prefixes = ["attachments/"]
+    scan_prefixes = ["attachments/", "avatar-uploads/"]
     # 結果を知らせる Lambda が呼ぶ、API の内部向けの入口。ALB の証明書と ALLOWED_HOSTS に合うホスト名で呼ぶ
     results_api_url = "https://${local.alb_host}/api/internal/attachments/results/"
     # GuardDuty の検査の結果を知らせる Lambda が呼ぶ、API の内部向けの入口

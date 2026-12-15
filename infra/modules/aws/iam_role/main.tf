@@ -1,5 +1,5 @@
 locals {
-  # var.ecs、var.github_deploy、var.github_image_source、var.scheduler、var.malware_protection、var.attachments_lambda、var.compress_video が null のときは、それぞれのロールを作らない
+  # var.ecs、var.github_deploy、var.github_image_source、var.scheduler、var.malware_protection、var.attachments_lambda、var.compress_video、var.avatar_image が null のときは、それぞれのロールを作らない
   ecs_enabled                 = var.ecs != null
   scheduler_enabled           = var.scheduler != null
   github_deploy_enabled       = var.github_deploy != null
@@ -9,9 +9,11 @@ locals {
   attachments_lambda_enabled  = var.attachments_lambda != null
   attachments_sfn_enabled     = var.attachments_state_machine != null
   compress_video_enabled      = var.compress_video != null
+  avatar_image_enabled        = var.avatar_image != null
   # count に使う。api_attachments の ARN は、バケットを同じ apply で作るときは plan では決まらないが、
   # この式は api_attachments が null かどうかだけを見るので、plan で値が決まる
   api_attachments_enabled = local.ecs_enabled ? var.ecs.api_attachments != null : false
+  api_avatars_enabled     = local.ecs_enabled ? var.ecs.api_avatars != null : false
 
   malware_protection_rule_arn              = "arn:aws:events:${data.aws_region.current.region}:${data.aws_caller_identity.current.account_id}:rule/DO-NOT-DELETE-AmazonGuardDutyMalwareProtectionS3*"
   malware_protection_validation_object_arn = local.malware_protection_enabled ? "${var.malware_protection.bucket_arn}/malware-protection-resource-validation-object" : null
@@ -412,6 +414,47 @@ resource "aws_iam_role_policy" "ecs_task_api_attachments" {
   })
 }
 
+# API は、プロフィール画像の元のファイルを上げる署名付き POST と、画像を配る署名付き GET の URL を、
+# このロールの権限で署名する。元のファイルは検査の前は HeadObject を拒まれるので、
+# アップロードの有無と大きさは avatar-uploads/ の接頭辞の ListObjectsV2 で確かめる
+resource "aws_iam_role_policy" "ecs_task_api_avatars" {
+  count = local.api_avatars_enabled ? 1 : 0
+  name  = "avatars"
+  role  = aws_iam_role.ecs_task_api[0].id
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [
+      {
+        Sid      = "UploadOriginals"
+        Effect   = "Allow"
+        Action   = "s3:PutObject"
+        Resource = "${var.ecs.api_avatars.bucket_arn}/avatar-uploads/*"
+      },
+      {
+        Sid      = "ListOriginals"
+        Effect   = "Allow"
+        Action   = "s3:ListBucket"
+        Resource = var.ecs.api_avatars.bucket_arn
+        Condition = {
+          StringLike = { "s3:prefix" = "avatar-uploads/*" }
+        }
+      },
+      {
+        Sid      = "DownloadAndDeleteAvatars"
+        Effect   = "Allow"
+        Action   = ["s3:GetObject", "s3:DeleteObject"]
+        Resource = "${var.ecs.api_avatars.bucket_arn}/avatars/*"
+      },
+      {
+        Sid      = "CreateAvatars"
+        Effect   = "Allow"
+        Action   = "lambda:InvokeFunction"
+        Resource = var.ecs.api_avatars.function_arn
+      },
+    ]
+  })
+}
+
 /************************************************************
 添付ファイルの処理のステートマシンの実行ロール
 ************************************************************/
@@ -668,6 +711,57 @@ resource "aws_iam_role_policy" "compress_video" {
         Effect   = "Allow"
         Action   = ["logs:CreateLogStream", "logs:PutLogEvents"]
         Resource = "${trimsuffix(var.compress_video.log_group_arn, ":*")}:*"
+      },
+    ]
+  })
+}
+
+/************************************************************
+API が同期で呼ぶ、プロフィール画像を作る Lambda の実行ロール
+************************************************************/
+resource "aws_iam_role" "avatar_image" {
+  count       = local.avatar_image_enabled ? 1 : 0
+  name        = "rc-avatar-image-${var.env}"
+  description = "Execution role for the Lambda function that creates profile images."
+  assume_role_policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [
+      {
+        Action    = "sts:AssumeRole"
+        Effect    = "Allow"
+        Principal = { Service = "lambda.amazonaws.com" }
+        Condition = {
+          StringEquals = { "aws:SourceAccount" = data.aws_caller_identity.current.account_id }
+        }
+      }
+    ]
+  })
+}
+
+resource "aws_iam_role_policy" "avatar_image" {
+  count = local.avatar_image_enabled ? 1 : 0
+  name  = "create-avatars"
+  role  = aws_iam_role.avatar_image[0].id
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [
+      {
+        Sid      = "ReadAndDeleteOriginals"
+        Effect   = "Allow"
+        Action   = ["s3:GetObject", "s3:DeleteObject"]
+        Resource = "${var.avatar_image.bucket_arn}/avatar-uploads/*"
+      },
+      {
+        Sid      = "WriteAvatars"
+        Effect   = "Allow"
+        Action   = "s3:PutObject"
+        Resource = "${var.avatar_image.bucket_arn}/avatars/*"
+      },
+      {
+        Sid      = "WriteLogs"
+        Effect   = "Allow"
+        Action   = ["logs:CreateLogStream", "logs:PutLogEvents"]
+        Resource = "${trimsuffix(var.avatar_image.log_group_arn, ":*")}:*"
       },
     ]
   })

@@ -62,6 +62,10 @@
         {
           "name": "ATTACHMENTS_STATE_MACHINE_ARN",
           "value": "{{ ssm `/realtime-chat/prd/ecspresso/attachments-state-machine-arn` }}"
+        },
+        {
+          "name": "AVATAR_FUNCTION_NAME",
+          "value": "rc-avatar-image-prd"
         }
       ],
       "essential": true,

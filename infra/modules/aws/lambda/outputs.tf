@@ -10,7 +10,12 @@ output "function_names" {
 # 添付の処理のステートマシンが呼ぶ関数（サムネイルと表示用のファイルを作る関数と、結果を API に知らせる関数）
 output "arns_state_machine_functions" {
   value = concat(
-    [for function in aws_lambda_function.processing : function.arn],
+    [for key, function in aws_lambda_function.processing : function.arn if key != local.avatar_image_function],
     [aws_lambda_function.notify_result.arn],
   )
+}
+
+# API が同期で呼ぶ、プロフィール画像を作る関数
+output "arn_avatar_image" {
+  value = aws_lambda_function.processing[local.avatar_image_function].arn
 }
