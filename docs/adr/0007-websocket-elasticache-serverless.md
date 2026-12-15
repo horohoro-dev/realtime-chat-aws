@@ -1,4 +1,4 @@
-# ADR-0007 WebSocket を gunicorn と uvicorn で受け、配信に ElastiCache Serverless を時間外も動かしたまま使う
+# ADR-0007：WebSocket を gunicorn と uvicorn で受け、配信に ElastiCache Serverless を時間外も動かしたまま使う
 
 - 状態：決定
 - 日付：2026-12-06
