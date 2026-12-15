@@ -50,7 +50,12 @@ def test_list_returns_latest_50_messages_oldest_first(client, alice, bob):
     assert body[-1]["body"] == "m50"
     assert set(body[0]) == {"id", "sender", "body", "attachments", "created_at"}
     assert body[0]["attachments"] == []
-    assert body[0]["sender"] == {"id": alice.id, "public_id": "alice", "display_name": "Alice"}
+    assert body[0]["sender"] == {
+        "id": alice.id,
+        "public_id": "alice",
+        "display_name": "Alice",
+        "avatar_url": None,
+    }
 
 
 @pytest.mark.django_db
@@ -80,7 +85,12 @@ def test_create_returns_201_and_sets_sender_to_logged_in_user(client, alice, bob
     assert set(body) == {"id", "sender", "body", "attachments", "created_at"}
     assert body["body"] == "hello"
     assert body["attachments"] == []
-    assert body["sender"] == {"id": alice.id, "public_id": "alice", "display_name": "Alice"}
+    assert body["sender"] == {
+        "id": alice.id,
+        "public_id": "alice",
+        "display_name": "Alice",
+        "avatar_url": None,
+    }
     message = Message.objects.get(id=body["id"])
     assert message.room_id == room.id
     assert message.sender_id == alice.id

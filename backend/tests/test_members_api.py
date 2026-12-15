@@ -50,7 +50,12 @@ def test_list_returns_members_in_joined_order(client, alice, bob, carol):
     body = response.json()
     assert [member["user"]["public_id"] for member in body] == ["alice", "carol", "bob"]
     assert set(body[0]) == {"user", "joined_at"}
-    assert body[0]["user"] == {"id": alice.id, "public_id": "alice", "display_name": "Alice"}
+    assert body[0]["user"] == {
+        "id": alice.id,
+        "public_id": "alice",
+        "display_name": "Alice",
+        "avatar_url": None,
+    }
 
 
 @pytest.mark.django_db
@@ -79,7 +84,12 @@ def test_invite_returns_201_and_invitee_sees_room(client, alice, bob):
     assert response.status_code == 201
     body = response.json()
     assert set(body) == {"user", "joined_at"}
-    assert body["user"] == {"id": bob.id, "public_id": "bob", "display_name": "Bob"}
+    assert body["user"] == {
+        "id": bob.id,
+        "public_id": "bob",
+        "display_name": "Bob",
+        "avatar_url": None,
+    }
     assert Membership.objects.filter(room=room, user=bob).exists()
 
     client.force_login(bob)

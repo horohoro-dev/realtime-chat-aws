@@ -104,6 +104,8 @@ def test_callback_creates_user_with_public_id_and_without_display_name(client, c
         "public_id": user.username,
         "display_name": None,
         "attachments_enabled": False,
+        "avatar_url": None,
+        "avatar_enabled": False,
     }
 
 

@@ -2,7 +2,7 @@ import importlib
 
 import pytest
 from django.db import connection
-from django.db.migrations.loader import MigrationLoader
+from django.db.migrations.executor import MigrationExecutor
 
 from apps.accounts.public_id import PUBLIC_ID_ALPHABET, PUBLIC_ID_LENGTH
 
@@ -10,9 +10,14 @@ display_name_migration = importlib.import_module("apps.accounts.migrations.0003_
 
 
 @pytest.fixture
-def old_apps(db):
-    """0003 を適用した時点のモデル。"""
-    return MigrationLoader(connection).project_state(("accounts", "0003_user_display_name")).apps
+def old_apps(transactional_db):
+    """DB を 0003 まで戻し、その時点のモデルを返す。テストの後に DB を最新に戻す。"""
+    executor = MigrationExecutor(connection)
+    target = [("accounts", "0003_user_display_name")]
+    executor.migrate(target)
+    yield executor.loader.project_state(target).apps
+    executor = MigrationExecutor(connection)
+    executor.migrate(executor.loader.graph.leaf_nodes())
 
 
 def is_public_id(value):
@@ -72,12 +77,12 @@ def test_display_name_migration_is_irreversible():
 
 
 @pytest.mark.django_db
-def test_insert_without_display_name_uses_db_default():
+def test_display_name_has_db_default():
     with connection.cursor() as cursor:
         cursor.execute(
             "INSERT INTO accounts_user (password, is_superuser, username, first_name, last_name,"
-            " email, is_staff, is_active, date_joined, cognito_sub, username_chosen)"
-            " VALUES ('!', false, 'oldver01', '', '', '', false, true, now(), 'sub-old', false)"
+            " email, is_staff, is_active, date_joined, cognito_sub)"
+            " VALUES ('!', false, 'rawuser1', '', '', '', false, true, now(), 'sub-raw')"
             " RETURNING display_name"
         )
         assert cursor.fetchone() == ("",)
