@@ -139,6 +139,18 @@ describe("表示名", () => {
     expect(input).toHaveAttribute("aria-invalid", "true");
     expect(screen.getByText("alice でログイン中")).toBeInTheDocument();
   });
+
+  it("編集していない間は、取り直した自分の情報の表示名を入力欄に出す", async () => {
+    const { queryClient } = renderRoute("/profile");
+    const input = await screen.findByRole("textbox", { name: "表示名" });
+    expect(input).toHaveValue("alice");
+
+    server.use(http.get("/api/me/", () => HttpResponse.json({ ...alice, display_name: "bob" })));
+    await queryClient.refetchQueries();
+
+    expect(await screen.findByText("bob でログイン中")).toBeInTheDocument();
+    expect(input).toHaveValue("bob");
+  });
 });
 
 describe("ID", () => {

@@ -154,7 +154,9 @@ function AvatarSection({ me }: { me: SignedInUser }) {
 function DisplayNameSection({ me }: { me: SignedInUser }) {
   const updateDisplayName = useUpdateDisplayName();
   const submitLock = useSubmitLock();
-  const [displayName, setDisplayName] = useState(me.display_name);
+  // 利用者が編集した値だけを持つ。編集していない間は、取り直した me の表示名を出す
+  const [draft, setDraft] = useState<string | null>(null);
+  const displayName = draft ?? me.display_name;
   const sentCurrentInput = updateDisplayName.variables?.display_name === displayName;
   const validationErrors =
     updateDisplayName.data?.status === "invalid" && sentCurrentInput
@@ -187,7 +189,7 @@ function DisplayNameSection({ me }: { me: SignedInUser }) {
             label="表示名"
             description="30文字まで。ほかの人と同じ名前でもかまいません。"
             value={displayName}
-            onChange={setDisplayName}
+            onChange={setDraft}
             isRequired
           />
           <div className="flex justify-end">
