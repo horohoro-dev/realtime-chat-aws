@@ -5,12 +5,16 @@ from apps.rooms.models import Membership, Room
 
 @pytest.fixture
 def alice(django_user_model):
-    return django_user_model.objects.create_user(username="alice", password="pass-1234")
+    return django_user_model.objects.create_user(
+        username="alice", password="pass-1234", display_name="Alice"
+    )
 
 
 @pytest.fixture
 def bob(django_user_model):
-    return django_user_model.objects.create_user(username="bob", password="pass-1234")
+    return django_user_model.objects.create_user(
+        username="bob", password="pass-1234", display_name="Bob"
+    )
 
 
 def make_room(name, creator, members=()):
@@ -43,7 +47,7 @@ def test_create_returns_201_and_registers_creator_as_member(client, alice):
     body = response.json()
     assert set(body) == {"id", "name", "created_by", "created_at"}
     assert body["name"] == "general"
-    assert body["created_by"] == {"id": alice.id, "username": "alice"}
+    assert body["created_by"] == {"id": alice.id, "public_id": "alice", "display_name": "Alice"}
     assert Membership.objects.filter(room_id=body["id"], user=alice).exists()
 
 
@@ -102,7 +106,11 @@ def test_detail_returns_room_for_member(client, alice):
 
     assert response.status_code == 200
     assert response.json()["id"] == room.id
-    assert response.json()["created_by"] == {"id": alice.id, "username": "alice"}
+    assert response.json()["created_by"] == {
+        "id": alice.id,
+        "public_id": "alice",
+        "display_name": "Alice",
+    }
 
 
 @pytest.mark.django_db

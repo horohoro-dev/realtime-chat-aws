@@ -10,7 +10,7 @@ import { openRoomSocket, parseRoomEvent, reconnectDelay, roomSocketUrl } from ".
 
 const message = {
   id: 10,
-  sender: { id: 1, username: "alice" },
+  sender: { id: 1, public_id: "alice", display_name: "alice" },
   body: "おはようございます",
   created_at: "2026-11-03T09:00:00Z",
   attachments: [],
@@ -44,6 +44,14 @@ describe("parseRoomEvent", () => {
     expect(parseRoomEvent(JSON.stringify({ type: "other", message }))).toBeUndefined();
     expect(parseRoomEvent(JSON.stringify({ type: "pong" }))).toBeUndefined();
     expect(parseRoomEvent(JSON.stringify({ type: "message", message: { id: 1 } }))).toBeUndefined();
+    expect(
+      parseRoomEvent(
+        JSON.stringify({
+          type: "message",
+          message: { ...message, sender: { id: 1, username: "a" } },
+        }),
+      ),
+    ).toBeUndefined();
     expect(parseRoomEvent("{")).toBeUndefined();
   });
 });

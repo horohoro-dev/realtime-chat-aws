@@ -7,8 +7,8 @@ import { S3_UPLOAD_URL, serveS3Upload } from "../test/s3.ts";
 import { server } from "../test/server.ts";
 
 const MB = 1024 * 1024;
-const alice = { id: 1, username: "alice", attachments_enabled: true };
-const bob = { id: 2, username: "bob" };
+const alice = { id: 1, public_id: "alice", display_name: "alice", attachments_enabled: true };
+const bob = { id: 2, public_id: "bob", display_name: "bob" };
 const room = { id: 3, name: "雑談", created_by: alice, created_at: "2026-11-02T09:00:00Z" };
 const firstMessage = {
   id: 10,
@@ -69,7 +69,7 @@ function hiddenAttachment(
 
 function messageWith(
   id: number,
-  sender: { id: number; username: string },
+  sender: { id: number; public_id: string; display_name: string },
   attachments: AttachmentFixture[],
   createdAt = "2026-11-03T09:10:00Z",
 ) {

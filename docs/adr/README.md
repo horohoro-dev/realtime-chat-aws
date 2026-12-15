@@ -16,6 +16,7 @@ ADR（Architecture Decision Record）は、構成や技術を選んだ理由を1
 | [0008](0008-deploy-db-check-and-rollback.md) | デプロイの後にDBへの接続を確かめ、だめなら確かめ済みの版に戻す | 決定 |
 | [0009](0009-attachment-processing-step-functions.md) | 添付ファイルの処理を、添付ごとのStep Functionsの実行で行う | 決定 |
 | [0010](0010-terraform-local-s3-backend.md) | TerraformのstateをS3に置き、planとapplyを手元から動かす | 決定 |
+| [0011](0011-user-public-id-display-name.md) | 利用者にサーバーがIDを振り、変えられる表示名を別に持つ | 決定 |
 
 ## 書き方
 

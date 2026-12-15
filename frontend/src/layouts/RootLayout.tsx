@@ -9,7 +9,7 @@ import { Avatar } from "../components/ui/Avatar.tsx";
 import { Button } from "../components/ui/Button.tsx";
 import { Link } from "../components/ui/Link.tsx";
 import { RoomMark } from "../components/ui/RoomMark.tsx";
-import { UsernamePage } from "../pages/UsernamePage.tsx";
+import { DisplayNamePage } from "../pages/DisplayNamePage.tsx";
 
 type Me = components["schemas"]["Me"];
 
@@ -79,9 +79,9 @@ function LogoutButton() {
   );
 }
 
-// me が undefined なら読み込み中か失敗、null なら未ログイン。username が null なら利用者名を決める前
+// me が undefined なら読み込み中か失敗、null なら未ログイン。display_name が null なら表示名を決める前
 function AppBar({ me }: { me: Me | null | undefined }) {
-  const username = me?.username ?? null;
+  const displayName = me?.display_name ?? null;
   return (
     <div className="bg-kachi flex h-12 shrink-0 items-center justify-between gap-4 px-4 py-2 text-white">
       <h1 className="text-[0.9375rem] font-bold tracking-wide">
@@ -92,11 +92,11 @@ function AppBar({ me }: { me: Me | null | undefined }) {
       </h1>
       {me === undefined || me === null ? null : (
         <div className="flex min-w-0 items-center gap-3">
-          {username === null ? null : (
+          {displayName === null ? null : (
             <p className="flex min-w-0 items-center gap-2 text-sm text-white/85">
-              <Avatar username={username} size="sm" />
+              <Avatar displayName={displayName} publicId={me.public_id} size="sm" />
               <span className="sr-only min-w-0 sm:not-sr-only">
-                <span className="block truncate">{username} でログイン中</span>
+                <span className="block truncate">{displayName} でログイン中</span>
               </span>
             </p>
           )}
@@ -132,8 +132,8 @@ function Workspace() {
   if (me.data === null) {
     return <SignedOut />;
   }
-  if (me.data.username === null) {
-    return <UsernamePage />;
+  if (me.data.display_name === null) {
+    return <DisplayNamePage />;
   }
   return <Outlet context={me.data} />;
 }

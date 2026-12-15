@@ -51,6 +51,7 @@ realtime-chat-aws/
 │   │   ├── architecture.md       # AWS 構成の全体像と、論点ごとの方針
 │   │   ├── step1-app.md          # Step 1 のアプリのモデル、API、画面、仮のログイン
 │   │   ├── step6-attachments.md  # Step 6 の添付ファイルのアップロード、検査、サムネイル、失敗の通知
+│   │   ├── user-id.md            # 利用者の ID と表示名、招待を ID で行うこと
 │   │   └── cicd/
 │   │       ├── terraform.md      # Terraform の plan と apply の仕組み
 │   │       └── app-deploy.md     # バックエンド、フロントエンド、Lambda のデプロイの仕組み

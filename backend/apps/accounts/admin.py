@@ -8,6 +8,6 @@ from apps.accounts.models import User
 class AccountUserAdmin(UserAdmin):
     fieldsets = (
         *UserAdmin.fieldsets,
-        ("Cognito", {"fields": ("cognito_sub", "username_chosen")}),
+        ("Cognito", {"fields": ("cognito_sub", "display_name")}),
     )
-    list_display = (*UserAdmin.list_display, "username_chosen")
+    list_display = (*UserAdmin.list_display, "display_name")

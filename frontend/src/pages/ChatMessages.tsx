@@ -93,15 +93,17 @@ function OtherRow({ row }: { row: MessageRow }) {
   return (
     <div className="flex gap-2.5 pr-12">
       <span className="w-9 shrink-0">
-        {row.startsGroup ? <Avatar username={sender.username} /> : null}
+        {row.startsGroup ? (
+          <Avatar displayName={sender.display_name} publicId={sender.public_id} />
+        ) : null}
       </span>
       <div className="min-w-0">
         {row.startsGroup ? (
           <p className="text-sumi mb-1 text-[0.8125rem] font-semibold [overflow-wrap:anywhere]">
-            {sender.username}
+            {sender.display_name}
           </p>
         ) : (
-          <span className="sr-only">{sender.username}</span>
+          <span className="sr-only">{sender.display_name}</span>
         )}
         <div className="flex gap-2">
           <div className="flex max-w-[36rem] min-w-0 flex-col items-start gap-1.5">
