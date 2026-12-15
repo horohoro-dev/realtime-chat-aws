@@ -27,6 +27,20 @@
 
 Cognito のユーザープールの `username` は、作った後に変えられません。ただし、このアプリは Cognito の `username` を画面に出しておらず、画面に出す名前は Django の DB の `User.username` にあります。Cognito とアプリの利用者は `sub`（`User.cognito_sub`）でつながっているので、DB の名前は Cognito と関係なく変えられます。
 
+ログインは今と変わりません。利用者はメールアドレスとパスワードで Cognito にログインし、Django は `sub` で利用者を探します（いなければ作ります）。この機能で変わるのは、利用者を作るときに `User.username` に入れる値（仮の値の `sub` から ID へ）だけです。
+
+利用者にかかわる値は次の5つです。利用者が扱うのは、メールアドレス、ID、表示名の3つです。
+
+| 値 | 置き場所 | 決める者 | 変えられるか | 使い道 |
+|---|---|---|---|---|
+| メールアドレス | Cognito の `email` | 利用者（登録のとき） | 別のメールアドレスに変えられる。この機能では変える画面を作らない | ログインのときに入力する |
+| Cognito の `username` | Cognito | Cognito（`SignUp` のときに UUID を入れる） | 変えられない | アプリは使わない。利用者にも見せない |
+| `sub` | Cognito の ID トークン。Django の `User.cognito_sub` にも置く | Cognito | 変えられない | Cognito の利用者と Django の利用者をつなぐ |
+| ID（`public_id`） | Django の `User.username` | サーバー（4 章） | 変えられない | 招待。プロフィールの画面でコピーする |
+| 表示名（`display_name`） | Django の `User.display_name` | 利用者 | いつでも変えられる | 画面に出す名前 |
+
+サインインの名前をメールアドレスにしたユーザープール（`infra/modules/aws/cognito/main.tf` の `username_attributes = ["email"]`）では、`SignUp` が `username` に UUID を入れ、その値は ID トークンの `sub` と同じです。作った後の `username` は変えられませんが、メールアドレスは別のメールアドレスに変えられます（[User pool attributes](https://docs.aws.amazon.com/cognito/latest/developerguide/user-pool-settings-attributes.html) の「Username and preferred username」と「Customizing sign-in attributes」。2026-12-15 に確かめた）。
+
 このため、Cognito の制約は ID と表示名の方式の選び方に影響しません。方式は次の2つから、サーバーが ID を振る案を選びました。
 
 | 案 | よいところ | よくないところ |
