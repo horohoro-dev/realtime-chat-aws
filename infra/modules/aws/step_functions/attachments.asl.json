@@ -71,7 +71,7 @@
     },
     "CompressVideo": {
       "Arguments": {
-        "FunctionName": "arn:aws:lambda:ap-northeast-1:${account_id}:function:rc-compress-video-${env}:$LATEST",
+        "FunctionName": "arn:aws:lambda:ap-northeast-1:${account_id}:function:rc-compress-video-${env}:current",
         "Payload": "{% $attachment %}"
       },
       "Catch": [
@@ -138,7 +138,7 @@
     },
     "CreatePdfThumbnail": {
       "Arguments": {
-        "FunctionName": "arn:aws:lambda:ap-northeast-1:${account_id}:function:rc-thumbnail-pdf-${env}:$LATEST",
+        "FunctionName": "arn:aws:lambda:ap-northeast-1:${account_id}:function:rc-thumbnail-pdf-${env}:current",
         "Payload": "{% $attachment %}"
       },
       "Catch": [
@@ -224,7 +224,7 @@
     },
     "NotifyResult": {
       "Arguments": {
-        "FunctionName": "arn:aws:lambda:ap-northeast-1:${account_id}:function:rc-notify-result-${env}:$LATEST",
+        "FunctionName": "arn:aws:lambda:ap-northeast-1:${account_id}:function:rc-notify-result-${env}:current",
         "Payload": {
           "message_id": "{% $messageId %}",
           "results": [
@@ -261,7 +261,7 @@
     },
     "ProcessImage": {
       "Arguments": {
-        "FunctionName": "arn:aws:lambda:ap-northeast-1:${account_id}:function:rc-compress-image-${env}:$LATEST",
+        "FunctionName": "arn:aws:lambda:ap-northeast-1:${account_id}:function:rc-compress-image-${env}:current",
         "Payload": "{% $attachment %}"
       },
       "Catch": [

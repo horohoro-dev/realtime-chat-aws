@@ -25,3 +25,16 @@ resource "aws_ssm_parameter" "frontend" {
   type  = "String"
   value = each.value
 }
+
+/************************************************************
+lambroll が読む値
+************************************************************/
+# backend/ops/<まとまり>/<関数>/lambroll/<env>/function.json が {{ ssm `/realtime-chat/<env>/lambroll/<キー>` }} で読む。
+# function.json はこの値をそのまま埋め込むので、リストは JSON の配列の文字列で渡す
+resource "aws_ssm_parameter" "lambroll" {
+  for_each = var.lambroll
+
+  name  = "/realtime-chat/${var.env}/lambroll/${each.key}"
+  type  = "String"
+  value = each.value
+}

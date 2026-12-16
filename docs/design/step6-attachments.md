@@ -1,7 +1,7 @@
 # Step 6の添付ファイルの設計
 
 作成日：2026-12-07
-更新日：2026-12-10
+更新日：2026-12-16
 
 [作業計画](../roadmap.md)のStep 6（添付ファイル）で作るものの仕様です。メッセージに画像、動画、PDFを添付でき、サムネイルが画面に出るところまでを作ります。画像と動画は画面で見るための小さいファイル（表示用）も作ります。処理の流れにStep Functionsを使う理由は[ADR-0009](../adr/0009-attachment-processing-step-functions.md)にあります。
 
@@ -265,12 +265,12 @@ Choice：結果が failed、infected、または表示用が failed → Fail（�
 
 - ExpressではなくStandardにするのは、動画の圧縮を待つ時間が5分を超えうることと、実行の履歴をコンソールで図として見せるため。料金は状態の遷移の数で決まり、毎月4,000回まで無料（期限なし）、超えると1,000回あたり0.025 USD。検査の結果を待つループがないので、1つの添付で10回ほどになり、この使い方なら無料の範囲に収まる見込み。
 - 実行を始めるのはDjangoのAPI（アップロードの完了のAPIと、検査の結果を受けるAPIのうち、後に来た側）。ECSのタスクロールにこのステートマシンの`states:StartExecution`だけを許す。
-- ステートマシンの実行ロール（`rc-attachments-state-machine-<env>`。`infra/modules/aws/iam_role`）には、4つの関数の`lambda:InvokeFunction`（版を付けないARNと`:$LATEST`のARN）と、S3について`attachments/`の`s3:DeleteObject`、PDFの写しのための`attachments/`の`s3:GetObject`と`display/`の`s3:PutObject`を許す。タグは読まないので、`s3:GetObjectTagging`は許さない。
+- ステートマシンの実行ロール（`rc-attachments-state-machine-<env>`。`infra/modules/aws/iam_role`）には、4つの関数の`lambda:InvokeFunction`（別名`current`を付けたARN）と、S3について`attachments/`の`s3:DeleteObject`、PDFの写しのための`attachments/`の`s3:GetObject`と`display/`の`s3:PutObject`を許す。タグは読まないので、`s3:GetObjectTagging`は許さない。
 
 ステートマシンの定義の持ち方：
 
 - 定義（ASLのJSON）は`infra/modules/aws/step_functions/attachments.asl.json`に置く。Terraformは`templatefile()`で読み、変数は`env`と`account_id`だけにする。アカウントIDはリポジトリに書かず、`data "aws_caller_identity"`から渡す。
-- LambdaのARNやバケットの名前は変数を埋めた文字列で書く（例：`arn:aws:lambda:ap-northeast-1:${account_id}:function:rc-compress-image-${env}:$LATEST`）。Terraformのリソースの参照にはしない。
+- LambdaのARNやバケットの名前は変数を埋めた文字列で書く（例：`arn:aws:lambda:ap-northeast-1:${account_id}:function:rc-compress-image-${env}:current`）。Terraformのリソースの参照にはしない。
 - `templatefile()`は`${...}`と`%{...}`を変数と命令として読む。JSONataの`{% ... %}`はそのまま書ける。定義に`${`や`%{`をそのまま書くときは、`$${`、`%%{`と書く。
 
 流れを変えるときは、stgではコンソールで直し、Terraformはprdへの展開に使う。
@@ -296,7 +296,7 @@ Choice：結果が failed、infected、または表示用が failed → Fail（�
 - サムネイルと表示用のファイルを作るLambdaはVPCの外に置く。S3にしか触らないので、NATを通さずに済む。
 - 結果を知らせるLambdaと検査の結果を知らせるLambdaはVPCの中（プライベートサブネット）に置き、内部向けのALBにHTTPSで送る。2つは同じSG（`rc-notify-result-<env>`）とトークンのシークレットを使い、ALBのSGにこのSGからの443を足す。トークンはSecrets ManagerからNATインスタンスを通って読む。実行ロールは関数ごとに分ける。
 - 検査の結果を知らせるLambdaは、EventBridgeから非同期で呼ばれる。APIが5xxを返すか応えないとき、4xxを返したときは、例外を投げてLambdaの非同期呼び出しの再試行（既定で2回）に任せる。夜間にAPIを止めている間（6.7）は届かないが、その間はメッセージを送れないので、新しい検査も起きない。
-- Lambdaのイメージの更新は、デプロイのワークフローが`aws lambda update-function-code`で行う。Terraformは関数を作るだけで、イメージのURIの変化を無視する（`ignore_changes`）。Step Functionsは`$LATEST`を呼ぶ。
+- Lambdaの関数の作成と、イメージと設定の更新は、デプロイのワークフローが`lambroll deploy`で行う（[アプリのデプロイ](cicd/app-deploy.md)の「Lambdaの関数」、[ADR-0013](../adr/0013-lambda-functions-with-lambroll.md)）。Terraformは関数を作らない。Step FunctionsとEventBridgeは別名`current`を呼ぶ。
 
 動画の関数：
 

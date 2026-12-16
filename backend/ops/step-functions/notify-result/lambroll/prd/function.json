@@ -1,0 +1,23 @@
+{
+  "Architectures": [
+    "x86_64"
+  ],
+  "Code": {
+    "ImageUri": "{{ must_env `IMAGE_URI` }}"
+  },
+  "Environment": {
+    "Variables": {
+      "RESULTS_API_URL": "{{ ssm `/realtime-chat/prd/lambroll/notify-result/api-url` }}",
+      "INTERNAL_TOKEN_SECRET_ID": "{{ ssm `/realtime-chat/prd/lambroll/notify-result/internal-token-secret-arn` }}"
+    }
+  },
+  "FunctionName": "rc-notify-result-prd",
+  "MemorySize": 256,
+  "PackageType": "Image",
+  "Role": "{{ ssm `/realtime-chat/prd/lambroll/notify-result/role-arn` }}",
+  "Timeout": 30,
+  "VpcConfig": {
+    "SecurityGroupIds": {{ ssm `/realtime-chat/prd/lambroll/notify-result/security-group-ids` }},
+    "SubnetIds": {{ ssm `/realtime-chat/prd/lambroll/notify-result/subnet-ids` }}
+  }
+}

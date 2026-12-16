@@ -1,12 +1,12 @@
 # main への push で、プロフィール画像の Lambda の関数（backend/ops/avatar/ の、Dockerfile のあるフォルダ）のうち、
-# 更新が要る関数について、stg の関数（rc-<フォルダ名>-stg）が動かしているイメージを、
-# 同じダイジェストのまま prd の ECR（rc-<フォルダ名>-prd）に写し、prd の関数（rc-<フォルダ名>-prd）を更新する。
+# 更新が要る関数について、stg の関数（rc-<フォルダ名>-stg）の別名 current が指すイメージを、
+# 同じダイジェストのまま prd の ECR（rc-<フォルダ名>-prd）に写し、prd の関数（rc-<フォルダ名>-prd）を lambroll deploy で更新する。
 # prd でイメージを作り直さない。
-# 更新が要るかは、prd の関数が今動かしているイメージのタグ deployed-<commit> の commit と、今の commit とを比べて、
+# 更新が要るかは、prd の関数の別名 current が指すイメージのタグ deployed-<commit> の commit と、今の commit とを比べて、
 # .github/scripts/changed-functions.sh で決める。次のどれかに当たる関数を更新する。更新する関数がなければ、何もせずに成功で終える。
 # - Run workflow（workflow_dispatch）で動かした
-# - 関数がない、動いているイメージのタグが deployed- で始まらない、その commit が git にないか今の commit の祖先でない
-# - 動いている commit から今の commit までに、関数のフォルダかこのファイルが変わった
+# - 関数か別名 current がない、動いているイメージのタグが deployed- で始まらない、その commit が git にないか今の commit の祖先でない
+# - 動いている commit から今の commit までに、関数のフォルダ（lambroll の設定を含む）かこのファイルが変わった
 # 動いている版と比べるので、写せなかった関数や、取り消された run で配置されなかった関数も、次の run で更新する。
 # 関数ごとに stg で動いているイメージを写すので、prd で動いているイメージのタグの commit は関数によって違う。
 # ECR のリポジトリは infra/prd/variables.tf の ecr.avatar の名前で作るので、フォルダを足したらそこにも足す。
@@ -16,8 +16,12 @@
 # - その commit が main に入っていて、その commit から main までに、関数のフォルダ（backend/ops/avatar/<フォルダ名>）が
 #   変わっていない
 #
-# prd の関数は Terraform（infra/prd の module.lambda）が作る。関数を作るときは ECR にあるいちばん新しいイメージを使うので、
-# 関数がまだないときは、イメージを写すだけにする
+# lambroll deploy は、<フォルダ>/lambroll/prd/function.json の設定と写したイメージで関数を更新し（関数がなければ作る）、
+# 版を発行して別名 current を付け替え、新しい3つの版を残して古い版を消す。
+# ECR のライフサイクルポリシーは deployed- のタグのイメージを5つ（infra/prd/variables.tf の ecr.keep_deployed_image_count）残すので、
+# 残した版のイメージは消えない。
+# function.json の環境ごとの値は、Terraform（infra/prd の module.parameter_store）が書く /realtime-chat/prd/lambroll/ の下の
+# Parameter Store の値を読む
 #
 # AWS に触れる手順は、GitHub の Environment prd を付けた1つのジョブにまとめる。
 # Environment の保護のルールで人が承認するまで、ジョブは始まらず、AWS のロールも引き受けない。
@@ -69,7 +73,7 @@ jobs:
           # 公開リポジトリの Actions のログに、AWS のアカウント ID を出さない
           mask-aws-account-id: true
 
-      # 関数がないときは、commit を空にして更新の対象に入れる。後の手順はイメージを写すだけにする
+      # 関数か別名 current がないときは、commit を空にして更新の対象に入れる
       - name: prd の関数が動かしているイメージの commit を調べる
         run: |
           running="$RUNNER_TEMP/running.tsv"
@@ -79,7 +83,7 @@ jobs:
             function_dir=${dockerfile%/Dockerfile}
             function=${function_dir##*/}
             commit=""
-            if image_uri=$(aws lambda get-function --function-name "rc-${function}-prd" \
+            if image_uri=$(aws lambda get-function --function-name "rc-${function}-prd" --qualifier current \
                 --query Code.ImageUri --output text 2> "$error_file"); then
               tag=${image_uri##*:}
               echo "${function}: 動いているイメージのタグ ${tag}"
@@ -87,7 +91,7 @@ jobs:
                 commit=${tag#deployed-}
               fi
             elif grep -q ResourceNotFoundException "$error_file"; then
-              echo "${function}: 関数 rc-${function}-prd がありません"
+              echo "${function}: 関数 rc-${function}-prd か、その別名 current がありません"
             else
               cat "$error_file"
               exit 1
@@ -116,7 +120,7 @@ jobs:
           aws-region: ${{ env.AWS_REGION }}
           mask-aws-account-id: true
 
-      - name: stg の関数が動かしているイメージを決める
+      - name: stg の関数の別名 current が指すイメージを決める
         if: steps.functions.outputs.functions != '[]'
         env:
           REGISTRY_AUTH_FILE: ${{ runner.temp }}/containers-auth.json
@@ -128,7 +132,7 @@ jobs:
           : > "$problems"
           registry=""
           for function in $(jq -r '.[]' <<< "$FUNCTIONS"); do
-            code=$(aws lambda get-function --function-name "rc-${function}-stg" --query Code --output json)
+            code=$(aws lambda get-function --function-name "rc-${function}-stg" --qualifier current --query Code --output json)
             image_uri=$(jq -r .ImageUri <<< "$code")
             digest=$(jq -r .ResolvedImageUri <<< "$code")
             digest=${digest##*@}
@@ -161,6 +165,11 @@ jobs:
           aws-region: ${{ env.AWS_REGION }}
           mask-aws-account-id: true
 
+      - if: steps.functions.outputs.functions != '[]'
+        uses: fujiwara/lambroll@dc19bec9dd162b5d9eba760048d2a0bcb56caa87 # v1.6.1
+        with:
+          version: v1.6.1
+
       # --preserve-digests は、ダイジェストが変わる写し方（圧縮のし直しなど）になるときに失敗する。
       # タグは書き換えられない（immutable）ので、同じタグがあれば写さず、ダイジェストだけを確かめる
       - name: イメージを prd の ECR に写し、関数を更新する
@@ -186,17 +195,9 @@ jobs:
               echo "::error::${function}: prd の ECR のタグ ${tag} のイメージは、stg の関数のイメージとダイジェストが違います"
               exit 1
             fi
-            if ! error=$(aws lambda get-function --function-name "$repository" 2>&1 > /dev/null); then
-              if grep -q ResourceNotFoundException <<< "$error"; then
-                echo "${function}: 関数 ${repository} がまだないので、イメージを写すだけにしました"
-                continue
-              fi
-              echo "$error"
-              exit 1
-            fi
-            aws lambda update-function-code --function-name "$repository" \
-              --image-uri "$registry/$repository:$tag" > /dev/null
-            aws lambda wait function-updated-v2 --function-name "$repository"
+            # 標準入力はループが読む関数の一覧なので、lambroll には渡さない
+            IMAGE_URI="$registry/$repository:$tag" lambroll deploy \
+              --function "$FUNCTIONS_DIR/$function/lambroll/prd/function.json" --alias current --keep-versions 3 < /dev/null
             echo "${function}: ${repository} を ${tag} のイメージに更新しました"
           done < "$RUNNER_TEMP/sources.tsv"
 

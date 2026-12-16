@@ -9,6 +9,7 @@
 | 管理するもの | 道具 | 場所 |
 |---|---|---|
 | ECSのタスク定義とサービス | [ecspresso](https://github.com/kayac/ecspresso) | `backend/ecspresso/<タスク>/<env>/` |
+| Lambdaの関数のイメージと設定、版、別名`current` | [lambroll](https://github.com/fujiwara/lambroll) | `backend/ops/<まとまり>/<関数>/lambroll/<env>/function.json` |
 | それ以外のAWSのリソース | Terraform | `infra/modules/aws/`の、AWSのコンソールのサービスごとのモジュール（下の表） |
 
 | モジュール | 作るもの |
@@ -22,17 +23,19 @@
 | `cloudwatch_log_group` | タスクのロググループ |
 | `secrets_manager` | Djangoの`SECRET_KEY`と、Cognitoのアプリのクライアントシークレットのシークレット |
 | `cognito` | Cognitoのユーザープール、マネージドログインのドメインとそのAレコード、Django用のアプリのクライアントと見た目のスタイル |
-| `parameter_store` | ecspressoが読む値（`/realtime-chat/<env>/ecspresso/*`）と、フロントエンドのデプロイが読む値（`/realtime-chat/<env>/frontend/*`） |
+| `parameter_store` | ecspressoが読む値（`/realtime-chat/<env>/ecspresso/*`）と、lambrollが読む値（`/realtime-chat/<env>/lambroll/*`）と、フロントエンドのデプロイが読む値（`/realtime-chat/<env>/frontend/*`） |
 | `s3` | フロントエンドのバケット（パブリックアクセスをすべてブロックし、CloudFrontのOACからだけ読ませる） |
 | `cloudfront` | 画面とAPIを1つのドメインで配信するディストリビューション、OAC、ALBへのVPCオリジン、画面のURLに`index.html`を返すCloudFront Functions。`websocket_enabled`がtrueの環境では`/ws/*`の経路も作る |
 | `wafv2` | CloudFrontに付けるWAFのWeb ACL（us-east-1）と、そのログのロググループ |
 
 - タスク定義には、デプロイのたびに変わるイメージのタグが入ります。タスク定義をecspressoに任せるので、イメージのタグをTerraformのコードに書かずに済み、Terraformのplanがタグを戻そうとすることもありません。
-- ecspressoの定義は環境ごとの値をTerraformが置いたParameter Storeから`{{ ssm }}`で読みます。リポジトリにはアカウントIDやリソースのIDを書きません。
+- ecspressoの定義は環境ごとの値をTerraformが置いたParameter Storeから`{{ ssm }}`で読みます。リポジトリにはアカウントIDやリソースのIDを書きません。lambrollの`function.json`も同じです。
+- Lambdaの関数はTerraformでは作りません。設定は`function.json`だけに置きます。
 
 | Parameter Storeの名前 | 中身 | 書くもの |
 |---|---|---|
 | `/realtime-chat/<env>/ecspresso/*` | サブネット、SG、ターゲットグループ、ロール、DBの接続先、シークレットのARN、Cognitoの発行者のURLとマネージドログインのURLとクライアントのID、channel layerの接続先 | Terraform（`infra/modules/aws/parameter_store`） |
+| `/realtime-chat/<env>/lambroll/*` | Lambdaの関数の実行ロール、添付のバケットの名前、APIのURL、シークレットのARN、サブネットとSG（JSONの配列の文字列） | Terraform（`infra/modules/aws/parameter_store`） |
 | `/realtime-chat/<env>/backend/image-tag` | デプロイするイメージのタグ（commitのSHAの先頭12文字） | デプロイのワークフロー、または`make update-image-tag` |
 | `/realtime-chat/<env>/backend/verified-image-tag` | DBへの接続を確かめ終えたイメージのタグ。deploy-prdはstgのこの値のイメージを写す | デプロイのワークフロー（「3. 流れ」の手順5） |
 | `/realtime-chat/<env>/backend/verified-task-definition` | DBへの接続を確かめ終えたタスク定義のARN（リビジョンまで）。サービスの更新かDBの確認に失敗したときの戻す先と、手順を省くかの判定に使う | デプロイのワークフロー（「3. 流れ」の手順5） |
@@ -185,7 +188,10 @@ pushで動いたときは、サービスが今動かしているイメージの�
 | RDS | stgのDBインスタンスの状態の読み取り（手順0） |
 | Parameter Store | イメージのタグ（`image-tag`、`verified-image-tag`）と、確かめ終えたタスク定義（`verified-task-definition`）の読み書きと、`/realtime-chat/<env>/ecspresso/*`の読み取り |
 | ECS | タスク定義の登録、stgのクラスターのサービスの作成と更新、更新が終わるまでの待機（サービスのデプロイの読み取り）、マイグレーションと、DBへの接続の確認の1回だけのタスクの実行 |
-| IAM | タスクの実行ロール（API用とマイグレーション用）とタスクロールの`iam:PassRole`（`ecs-tasks.amazonaws.com`に渡すときだけ） |
+| IAM | タスクの実行ロール（API用とマイグレーション用）とタスクロールの`iam:PassRole`（`ecs-tasks.amazonaws.com`に渡すときだけ）と、Lambdaの関数の実行ロールの`iam:PassRole`（`lambda.amazonaws.com`に渡すときだけ） |
+| Lambda | 関数`rc-<フォルダ名>-<env>`の作成、設定とコードの更新、版の発行と一覧、別名の作成と更新と読み取り、版の削除（版を付けたARNだけで、関数そのものは消せない） |
+| EC2 | VPCの中に置く関数の作成と設定の更新で、Lambdaが確かめるサブネット、SG、VPCの読み取り |
+| Parameter Store（Lambda） | `/realtime-chat/<env>/lambroll/*`の読み取り |
 | CloudWatch Logs | 1回だけのタスクのログの読み取り |
 | S3 | フロントエンドのバケットの一覧、オブジェクトの書き込みと削除。ほかのバケットには触れない |
 | CloudFront | stgのディストリビューションのキャッシュの削除と、削除の状態の読み取り |
@@ -342,7 +348,7 @@ stgとprdは別のAWSアカウントです。prdのジョブはstgのアカウ�
 | 引き受けられるジョブ | `repo:horohoro-dev@<オーナーの ID>/realtime-chat-aws@<リポジトリの ID>:environment:prd`（完全一致）。Environment `prd`を付けたジョブだけ |
 | ECR | ログインと、`rc-backend-stg`とLambdaの関数（添付の処理とプロフィール画像）の`rc-<フォルダ名>-stg`のイメージの読み取り（リポジトリのURL、イメージのダイジェスト、イメージの取得）。書き込みはできない |
 | Parameter Store | `/realtime-chat/stg/backend/verified-image-tag`の読み取り |
-| Lambda | Lambdaの関数`rc-<フォルダ名>-stg`の`lambda:GetFunction`（動かしているイメージを読む） |
+| Lambda | Lambdaの関数`rc-<フォルダ名>-stg`とその版と別名の`lambda:GetFunction`（別名`current`が指すイメージを読む） |
 
 ### prdのデプロイ用のロール
 
@@ -352,7 +358,7 @@ stgとprdは別のAWSアカウントです。prdのジョブはstgのアカウ�
 |---|---|
 | 引き受けられるジョブ | `repo:horohoro-dev@<オーナーの ID>/realtime-chat-aws@<リポジトリの ID>:environment:prd`（完全一致）。ジョブにEnvironmentを付けると`sub`の最後はブランチではなくEnvironmentの名前になる。mainだけから動かすことはEnvironmentの保護のルールで決める |
 | ECR | ログインと、`rc-backend-prd`とLambdaの関数（添付の処理とプロフィール画像）の`rc-<フォルダ名>-prd`へのpush（イメージを写す）、`deployed-`のタグの追加 |
-| Lambda | Lambdaの関数`rc-<フォルダ名>-prd`の`lambda:UpdateFunctionCode`と`lambda:GetFunction` |
+| Lambda | Lambdaの関数`rc-<フォルダ名>-prd`のlambrollでの作成と更新（「4. デプロイ用のロール」と同じ） |
 
 ECRのpushの権限があるので、このロールはprdのECRにstgを通らないイメージもpushできます。このロールを引き受けられるのは承認された`deploy`のジョブだけです。
 
@@ -376,21 +382,32 @@ Lambdaの関数は、フォルダのまとまりごとに別のワークフロ�
 
 stgのワークフローはdevelopへのpushで、prdのワークフローはmainへのpushで、まとまりのフォルダか自分のワークフローのファイルが変わったときに動きます。まとまりの関数は、まとまりのフォルダの直下の`Dockerfile`のあるフォルダです。
 
-どのワークフローも、まとまりの中で更新が要る関数だけを更新します。関数ごとに、その環境の関数が今動かしているイメージのタグ`deployed-<commit>`のcommitを`aws lambda get-function`で読み、今のcommit（`github.sha`）と比べます。比べるのは`.github/scripts/changed-functions.sh`で、次のどれかに当たる関数を更新します。
+関数のイメージと設定は、ワークフローが[lambroll](https://github.com/fujiwara/lambroll)の`lambroll deploy`で更新します。
+
+- 設定は関数ごと、環境ごとの`backend/ops/<まとまり>/<関数>/lambroll/<env>/function.json`に置きます。関数の名前、実行ロール、メモリ、タイムアウト、一時ストレージ、VPC、環境変数、アーキテクチャ、`PackageType: Image`を書きます。`Tags`は書かないので、lambrollはタグを変えません。
+- 環境ごとに変わる値は、Terraformが書いた`/realtime-chat/<env>/lambroll/*`を`{{ ssm }}`で読みます。サブネットとSGはJSONの配列の文字列で置き、`function.json`にそのまま埋め込みます。
+- イメージのURIは、ワークフローが環境変数`IMAGE_URI`で渡し、`function.json`が`{{ must_env }}`で読みます。
+- 関数がなければ、`lambroll deploy`が作ります。
+- `lambroll deploy`はデプロイのたびに版を発行し、別名`current`をその版に付け替えます。`lambroll rollback`は`current`を前の版に戻します。
+- `--keep-versions 3`で、新しいほうの3つの版を残し、古い版を消します。ECRのライフサイクルポリシーは`deployed-`のタグのイメージを5個残すので（「ECRのイメージの残し方」）、残した版のイメージは消えません。
+- Step Functions、EventBridge、APIは、別名`current`を付けて関数を呼びます。理由は[ADR-0013](../../adr/0013-lambda-functions-with-lambroll.md)にあります。
+- Terraformは関数を作りません。実行ロール、ECRのリポジトリ、ロググループ、関数を呼ぶ許可を作ります。新しい環境では、apply、デプロイ、もう一度applyの順にします（[Terraformを手元から動かす手順](../../operations/terraform-local.md)の5）。
+
+どのワークフローも、まとまりの中で更新が要る関数だけを更新します。関数ごとに、その環境の関数の別名`current`が指すイメージのタグ`deployed-<commit>`のcommitを`aws lambda get-function --qualifier current`で読み、今のcommit（`github.sha`）と比べます。比べるのは`.github/scripts/changed-functions.sh`で、次のどれかに当たる関数を更新します。
 
 - Run workflow（`workflow_dispatch`）で動かした
-- 関数がない
-- 動いているイメージのタグが`deployed-`で始まらない（Terraformが関数を作ったときのイメージなど）
+- 関数か別名`current`がない
+- 動いているイメージのタグが`deployed-`で始まらない
 - タグのcommitがgitにないか、今のcommitの祖先でない
-- タグのcommitから今のcommitまでに、関数のフォルダかワークフローのファイル自身が変わった
+- タグのcommitから今のcommitまでに、関数のフォルダ（`lambroll/`の設定を含む）かワークフローのファイル自身が変わった
 
 動いている版と比べるので、デプロイが失敗した関数や、concurrencyで待っている間に取り消されたrunで配置されなかった関数も、次のrunで更新します。動いているイメージのタグのcommitは関数によって違います。
 
-stgのワークフローは、最初のジョブ（`changes`）でstgの関数のタグを読んで更新する関数を決め、次のジョブのmatrixにします。更新する関数がなければ、更新のジョブを飛ばします。関数がないときは更新の対象に入れ、更新の手順で失敗します。prdのワークフローは、Environment `prd`を付けたジョブの中で、prdのデプロイ用のロールでprdの関数のタグを読んでから、決めた関数だけを写して更新します。更新する関数がなければ、何もせずに成功で終えます。
+stgのワークフローは、最初のジョブ（`changes`）でstgの関数のタグを読んで更新する関数を決め、次のジョブのmatrixにします。更新する関数がなければ、更新のジョブを飛ばします。prdのワークフローは、Environment `prd`を付けたジョブの中で、prdのデプロイ用のロールでprdの関数のタグを読んでから、決めた関数だけを写して更新します。更新する関数がなければ、何もせずに成功で終えます。
 
-stgのワークフローは、更新する関数のイメージをビルドしてstgのECR（`rc-<フォルダ名>-stg`）にpushし、`deployed-<commit の SHA の先頭12文字>`のタグを足して、stgの関数（`rc-<フォルダ名>-stg`）を`update-function-code`で更新します。
+stgのワークフローは、更新する関数のイメージをビルドしてstgのECR（`rc-<フォルダ名>-stg`）にpushし、`deployed-<commit の SHA の先頭12文字>`のタグを足して、stgの関数（`rc-<フォルダ名>-stg`）を`lambroll deploy`で更新します。
 
-prdのワークフローは、更新する関数について、stgの関数が動かしているイメージを同じダイジェストのままprdのECR（`rc-<フォルダ名>-prd`）に写して、prdの関数（`rc-<フォルダ名>-prd`）を更新します。prdでイメージを作り直しません。ジョブはdeploy-prdと同じEnvironment `prd`を付けた1つで、承認はrunごとに1回です。ロールもdeploy-prdと同じものを使います。
+prdのワークフローは、更新する関数について、stgの関数の別名`current`が指すイメージを同じダイジェストのままprdのECR（`rc-<フォルダ名>-prd`）に写して、prdの関数（`rc-<フォルダ名>-prd`）を`lambroll deploy`で更新します。prdでイメージを作り直しません。ジョブはdeploy-prdと同じEnvironment `prd`を付けた1つで、承認はrunごとに1回です。ロールもdeploy-prdと同じものを使います。
 
 stgの関数のイメージのタグは、stgのワークフローが付ける`deployed-<commit の SHA の先頭12文字>`です。関数ごとに次をすべて満たせば写します。
 
@@ -399,9 +416,3 @@ stgの関数のイメージのタグは、stgのワークフローが付ける`d
 - タグのcommitからmainの今のcommitまでに、関数のフォルダ（`backend/ops/<まとまり>/<フォルダ名>`）が変わっていない
 
 満たさない関数は写さず、ほかの関数を写した後に理由を出して失敗で終えます。写す元はstgの関数の`ResolvedImageUri`（ダイジェスト）で指します。写し方は「イメージの写し方」と同じで、prdのECRには同じタグ`deployed-<SHA>`で置きます。
-
-prdの関数はTerraform（infra/prdの`module.lambda`）が作り、作るときはECRにあるいちばん新しいイメージを使います。そのため最初は次の順で置きます。関数がまだないときはprdのワークフローはイメージを写すだけにします。
-
-1. ECRのリポジトリと、2つのロールの権限をprdとstgにapplyする
-2. deploy-step-functions-prdとdeploy-avatar-prdをmainで動かし、prdのECRにイメージを写す
-3. Lambdaの関数、ステートマシンなどをprdにapplyする

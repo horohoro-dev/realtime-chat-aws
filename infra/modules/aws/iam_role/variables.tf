@@ -18,8 +18,10 @@ variable "github_deploy" {
     ecr_repository_arn = string
     # イメージを push できる、Lambda の関数（添付の処理とプロフィール画像）の ECR のリポジトリ
     lambda_ecr_repository_arns = optional(list(string), [])
-    # イメージを更新できる Lambda の関数の名前
+    # lambroll で作成と更新ができる Lambda の関数の名前
     lambda_function_names = optional(list(string), [])
+    # lambroll が読む値を置いた Parameter Store のパス（/ から始まる）。lambda_function_names を渡すときは渡す
+    lambroll_parameter_prefix = optional(string)
     # デプロイで使うイメージのタグを書き込む Parameter Store の名前（/ から始まる）
     image_tag_parameter_name = string
     # デプロイの後に DB への接続を確かめ終えたイメージのタグを書き込む Parameter Store の名前（/ から始まる）
@@ -124,7 +126,7 @@ variable "ecs" {
     api_avatars = optional(object({
       # 画像を置く S3 のバケット
       bucket_arn = string
-      # API が同期で呼ぶ、プロフィール画像を作る Lambda の関数
+      # API が同期で呼ぶ、プロフィール画像を作る Lambda の関数の、別名を付けた ARN（AVATAR_FUNCTION_NAME で呼ぶもの）
       function_arn = string
     }))
   })
@@ -160,7 +162,7 @@ variable "attachments_state_machine" {
   type = object({
     # 添付ファイルを置く S3 のバケット。ステートマシンは attachments/ を読んで消し、PDF の写しを display/ に置く
     bucket_arn = string
-    # ステートマシンが呼ぶ Lambda の関数（版を付けない ARN）
+    # ステートマシンが呼ぶ Lambda の関数の、別名を付けた ARN（定義が呼ぶ ARN と同じもの）
     lambda_function_arns = list(string)
   })
   default = null

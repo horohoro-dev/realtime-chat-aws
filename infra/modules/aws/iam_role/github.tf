@@ -20,9 +20,10 @@ locals {
 /************************************************************
 GitHub Actions のデプロイ用のロール
 ************************************************************/
-# アプリのデプロイ（イメージの push、ecspresso での ECS の更新、画面のファイルの S3 への配置と CloudFront のキャッシュの削除）にだけ使う。
+# アプリのデプロイ（イメージの push、ecspresso での ECS の更新、lambroll での Lambda の関数の作成と更新、画面のファイルの S3 への配置と CloudFront のキャッシュの削除）にだけ使う。
 # このロールには Terraform の apply の権限を付けない。
-# タスク定義に渡す ECS のロール（main.tf の ECS のタスクの実行ロールと API のタスクロール）が要るので、github_deploy を渡すときは ecs も渡す
+# タスク定義に渡す ECS のロール（main.tf の ECS のタスクの実行ロールと API のタスクロール）が要るので、github_deploy を渡すときは ecs も渡す。
+# lambroll が関数に渡す実行ロール（main.tf の添付の処理とプロフィール画像の Lambda のロール）も PassRole する
 
 resource "aws_iam_openid_connect_provider" "github_actions" {
   count          = local.github_oidc_enabled ? 1 : 0
@@ -59,6 +60,7 @@ resource "aws_iam_role" "github_deploy" {
 # - ecr:GetAuthorizationToken
 # - ecs:RegisterTaskDefinition、ecs:DescribeTaskDefinition
 # - application-autoscaling:DescribeScalableTargets（ecspresso がサービスの状態を見るときに呼ぶ）
+# - ec2:DescribeSecurityGroups、ec2:DescribeSubnets、ec2:DescribeVpcs
 #trivy:ignore:AWS-0057
 resource "aws_iam_role_policy" "github_deploy" {
   count = local.github_deploy_enabled ? 1 : 0
@@ -266,19 +268,95 @@ resource "aws_iam_role_policy" "github_deploy" {
         ]
         Resource = var.github_deploy.lambda_ecr_repository_arns
       },
-      ], length(var.github_deploy.lambda_function_names) == 0 ? [] : [
-      # update-function-code でイメージを替え、aws lambda wait function-updated-v2 で更新の終わりを待つ
-      {
-        Sid    = "UpdateStepFunctionsLambdaCode"
-        Effect = "Allow"
-        Action = ["lambda:UpdateFunctionCode", "lambda:GetFunction"]
-        Resource = [
-          for name in var.github_deploy.lambda_function_names :
-          "${format(local.github_deploy_arn_prefix, "lambda")}:function:${name}"
-        ]
-      },
     ])
   })
+}
+
+# lambroll が関数を作って更新する権限。インラインのポリシーはロールの合計で 10,240 文字までなので、
+# 関数の ARN が多いこの部分は管理ポリシーに分ける
+resource "aws_iam_policy" "github_deploy_lambda" {
+  count       = local.github_deploy_enabled && length(var.github_deploy.lambda_function_names) > 0 ? 1 : 0
+  name        = "github-deploy-lambda-${var.env}"
+  description = "Deploys the Lambda functions with lambroll from GitHub Actions"
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [
+      # lambroll deploy（v1.6.1）が呼ぶ操作。関数がなければ CreateFunction（Publish あり）と CreateAlias、
+      # あれば UpdateFunctionConfiguration、UpdateFunctionCode（Publish あり）、UpdateAlias、
+      # 古い版の一覧と削除。どちらも GetFunction と GetFunctionConfiguration で状態を待つ。
+      # PublishVersion は、Publish を付けた作成と更新で要るかが文書から読み取れないので含める
+      {
+        Sid    = "LambrollDeploy"
+        Effect = "Allow"
+        Action = [
+          "lambda:CreateAlias",
+          "lambda:CreateFunction",
+          "lambda:GetFunction",
+          "lambda:GetFunctionConfiguration",
+          "lambda:ListVersionsByFunction",
+          "lambda:PublishVersion",
+          "lambda:UpdateAlias",
+          "lambda:UpdateFunctionCode",
+          "lambda:UpdateFunctionConfiguration",
+        ]
+        Resource = flatten([
+          for name in var.github_deploy.lambda_function_names : [
+            "${format(local.github_deploy_arn_prefix, "lambda")}:function:${name}",
+            "${format(local.github_deploy_arn_prefix, "lambda")}:function:${name}:*",
+          ]
+        ])
+      },
+      # 版を付けた ARN だけに許し、関数そのものは消せないようにする
+      {
+        Sid    = "LambrollDeleteVersions"
+        Effect = "Allow"
+        Action = "lambda:DeleteFunction"
+        Resource = [
+          for name in var.github_deploy.lambda_function_names :
+          "${format(local.github_deploy_arn_prefix, "lambda")}:function:${name}:*"
+        ]
+      },
+      # VPC の中に置く関数の作成と設定の更新で、呼び出し元に要る権限（Lambda の文書の VPC の設定の節）
+      {
+        Sid    = "LambdaVpcRead"
+        Effect = "Allow"
+        Action = [
+          "ec2:DescribeSecurityGroups",
+          "ec2:DescribeSubnets",
+          "ec2:DescribeVpcs",
+          "ec2:GetSecurityGroupsForVpc",
+        ]
+        Resource = "*"
+      },
+      {
+        Sid    = "PassLambdaRoles"
+        Effect = "Allow"
+        Action = "iam:PassRole"
+        Resource = concat(
+          aws_iam_role.attachments_processing[*].arn,
+          aws_iam_role.attachments_notify_result[*].arn,
+          aws_iam_role.attachments_scan_result[*].arn,
+          aws_iam_role.compress_video[*].arn,
+          aws_iam_role.avatar_image[*].arn,
+        )
+        Condition = {
+          StringEquals = { "iam:PassedToService" = "lambda.amazonaws.com" }
+        }
+      },
+      {
+        Sid      = "LambrollParameters"
+        Effect   = "Allow"
+        Action   = "ssm:GetParameter"
+        Resource = "${format(local.github_deploy_arn_prefix, "ssm")}:parameter${var.github_deploy.lambroll_parameter_prefix}/*"
+      },
+    ]
+  })
+}
+
+resource "aws_iam_role_policy_attachment" "github_deploy_lambda" {
+  count      = length(aws_iam_policy.github_deploy_lambda)
+  role       = aws_iam_role.github_deploy[0].name
+  policy_arn = aws_iam_policy.github_deploy_lambda[0].arn
 }
 
 /************************************************************
@@ -346,15 +424,17 @@ resource "aws_iam_role_policy" "github_image_source" {
         Resource = "${format(local.github_deploy_arn_prefix, "ssm")}:parameter${var.github_image_source.verified_image_tag_parameter_name}"
       },
       ], length(var.github_image_source.lambda_function_names) == 0 ? [] : [
-      # 別のアカウントにデプロイするジョブは、この環境の関数が動かしているイメージを写す
+      # 別のアカウントにデプロイするジョブは、この環境の関数の別名 current が指すイメージを写す
       {
-        Sid    = "ReadStepFunctionsLambdaImage"
+        Sid    = "ReadLambdaImage"
         Effect = "Allow"
         Action = "lambda:GetFunction"
-        Resource = [
-          for name in var.github_image_source.lambda_function_names :
-          "${format(local.github_deploy_arn_prefix, "lambda")}:function:${name}"
-        ]
+        Resource = flatten([
+          for name in var.github_image_source.lambda_function_names : [
+            "${format(local.github_deploy_arn_prefix, "lambda")}:function:${name}",
+            "${format(local.github_deploy_arn_prefix, "lambda")}:function:${name}:*",
+          ]
+        ])
       },
     ])
   })
