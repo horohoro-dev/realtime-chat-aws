@@ -7,8 +7,6 @@
 
 ## 構成図
 
-図は本番環境の構成です。
-
 ![AWSの構成図（本番環境）](docs/drawio/01_aws_realtime_chat/aws-overview.svg)
 
 ## 構成のポイント
@@ -49,7 +47,6 @@
 - [構成の全体像](docs/design/architecture.md)
 - [サービスや道具を選んだ理由](docs/design/choices/README.md)
 - [作業計画](docs/roadmap.md)
-- [issueからPRまでをClaude Codeに進めさせる開発の仕組み](docs/development/loop-engineering.md)
 
 ## ライセンス
 
