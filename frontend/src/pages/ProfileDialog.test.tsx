@@ -1,4 +1,4 @@
-import { fireEvent, screen, within } from "@testing-library/react";
+import { act, fireEvent, screen, within } from "@testing-library/react";
 import { HttpResponse, http } from "msw";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { renderRoute } from "../test/renderRoute.tsx";
@@ -42,8 +42,21 @@ function avatarRegion() {
   return screen.getByRole("region", { name: "画像" });
 }
 
-function profileLink() {
-  return screen.getByRole("link", { name: /^プロフィール/ });
+// ダイアログを開いている間は外側が aria-hidden になるので、hidden の要素も探す
+function profileButton() {
+  return screen.getByRole("button", { name: /^プロフィール（/, hidden: true });
+}
+
+async function openProfile() {
+  const rendered = renderRoute("/rooms/new");
+  fireEvent.click(await screen.findByRole("button", { name: /^プロフィール（/ }));
+  await screen.findByRole("dialog", { name: "プロフィール" });
+  return rendered;
+}
+
+async function reopenProfile() {
+  fireEvent.click(screen.getByRole("button", { name: /^プロフィール（/ }));
+  await screen.findByRole("dialog", { name: "プロフィール" });
 }
 
 function imageSrc(element: HTMLElement) {
@@ -88,17 +101,53 @@ afterEach(() => {
   Reflect.deleteProperty(navigator, "clipboard");
 });
 
-describe("プロフィールの画面", () => {
-  it("上の帯の自分の紋と表示名から開ける", async () => {
-    renderRoute("/");
+describe("プロフィールのダイアログ", () => {
+  it("上の帯の自分の紋と表示名を押すと開き、Esc で閉じると押したボタンにフォーカスを戻す", async () => {
+    renderRoute("/rooms/new");
+    const button = await screen.findByRole("button", {
+      name: "プロフィール（alice でログイン中）",
+    });
 
-    fireEvent.click(
-      await screen.findByRole("link", { name: "プロフィール（alice でログイン中）" }),
-    );
+    act(() => {
+      button.focus();
+    });
+    fireEvent.click(button);
+    const dialog = await screen.findByRole("dialog", { name: "プロフィール" });
+    expect(within(dialog).getByRole("textbox", { name: "表示名" })).toHaveValue("alice");
+    expect(within(dialog).queryByRole("link", { name: "ルームの一覧" })).not.toBeInTheDocument();
 
-    expect(
-      await screen.findByRole("heading", { level: 2, name: "プロフィール" }),
-    ).toBeInTheDocument();
+    fireEvent.keyDown(dialog, { key: "Escape" });
+
+    await vi.waitFor(() => {
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    });
+    await vi.waitFor(() => {
+      expect(button).toHaveFocus();
+    });
+  });
+
+  it("外側を押すと閉じる", async () => {
+    await openProfile();
+    const overlay = screen.getByRole("dialog").closest(".fixed");
+    if (overlay === null) {
+      throw new Error("ダイアログの外側がありません");
+    }
+
+    fireEvent.pointerDown(overlay, { button: 0 });
+    fireEvent.click(overlay, { button: 0 });
+
+    await vi.waitFor(() => {
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    });
+  });
+
+  it("/profile を開くと / に置き換えて移る", async () => {
+    const { router } = renderRoute("/profile");
+
+    await vi.waitFor(() => {
+      expect(router.state.location.pathname).toBe("/");
+    });
+    expect(router.state.historyAction).toBe("REPLACE");
   });
 });
 
@@ -112,7 +161,7 @@ describe("表示名", () => {
       }),
     );
 
-    renderRoute("/profile");
+    await openProfile();
     const input = await screen.findByRole("textbox", { name: "表示名" });
     expect(input).toHaveValue("alice");
     fireEvent.change(input, { target: { value: "山田" } });
@@ -130,7 +179,7 @@ describe("表示名", () => {
       ),
     );
 
-    renderRoute("/profile");
+    await openProfile();
     const input = await screen.findByRole("textbox", { name: "表示名" });
     fireEvent.change(input, { target: { value: "a\tb" } });
     fireEvent.click(screen.getByRole("button", { name: "保存する" }));
@@ -141,7 +190,7 @@ describe("表示名", () => {
   });
 
   it("編集していない間は、取り直した自分の情報の表示名を入力欄に出す", async () => {
-    const { queryClient } = renderRoute("/profile");
+    const { queryClient } = await openProfile();
     const input = await screen.findByRole("textbox", { name: "表示名" });
     expect(input).toHaveValue("alice");
 
@@ -157,7 +206,7 @@ describe("ID", () => {
   it("ID を等幅で出し、コピーのボタンで navigator.clipboard.writeText に渡して「コピーしました」を2秒出す", async () => {
     const writeText = stubClipboard(() => Promise.resolve());
 
-    renderRoute("/profile");
+    await openProfile();
     expect(await screen.findByText("k3x9p2mq", { selector: "code" })).toBeInTheDocument();
     vi.useFakeTimers({ shouldAdvanceTime: true });
     fireEvent.click(screen.getByRole("button", { name: "IDをコピー" }));
@@ -173,10 +222,10 @@ describe("ID", () => {
     });
   });
 
-  it("画面を離れたら、「コピーしました」を消すタイマーを残さない", async () => {
+  it("ダイアログを閉じたら、「コピーしました」を消すタイマーを残さない", async () => {
     stubClipboard(() => Promise.resolve());
 
-    const { unmount } = renderRoute("/profile");
+    await openProfile();
     const copyButton = await screen.findByRole("button", { name: "IDをコピー" });
     const schedule = vi.spyOn(globalThis, "setTimeout");
     fireEvent.click(copyButton);
@@ -184,7 +233,10 @@ describe("ID", () => {
     const resetIndex = schedule.mock.calls.findIndex(([, ms]) => ms === 2_000);
     const resetTimer = schedule.mock.results[resetIndex]?.value;
     const clear = vi.spyOn(globalThis, "clearTimeout");
-    unmount();
+    fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" });
+    await vi.waitFor(() => {
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    });
 
     expect(resetTimer).toBeDefined();
     expect(clear).toHaveBeenCalledWith(resetTimer);
@@ -193,7 +245,7 @@ describe("ID", () => {
   it("コピーできなければ、ID を選んでコピーするよう伝える", async () => {
     stubClipboard(() => Promise.reject(new Error("NotAllowedError")));
 
-    renderRoute("/profile");
+    await openProfile();
     fireEvent.click(await screen.findByRole("button", { name: "IDをコピー" }));
 
     expect(
@@ -210,18 +262,15 @@ describe("画像", () => {
       ),
     );
 
-    renderRoute("/profile");
+    await openProfile();
 
-    expect(
-      await screen.findByRole("heading", { level: 2, name: "プロフィール" }),
-    ).toBeInTheDocument();
     expect(imageSrc(avatarRegion())).toBe(NEW_AVATAR_URL);
     expect(screen.queryByRole("button", { name: "画像を変える" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "画像を外す" })).not.toBeInTheDocument();
   });
 
   it("画像がなければ、画像を外すボタンを出さない", async () => {
-    renderRoute("/profile");
+    await openProfile();
 
     expect(await screen.findByRole("button", { name: "画像を変える" })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "画像を外す" })).not.toBeInTheDocument();
@@ -239,7 +288,7 @@ describe("画像", () => {
       return 204;
     });
 
-    renderRoute("/profile");
+    await openProfile();
     vi.useFakeTimers({ shouldAdvanceTime: true });
     await chooseAvatar(fakeFile("face.png", "image/png", 2 * MB));
 
@@ -253,7 +302,7 @@ describe("画像", () => {
 
     expect(await screen.findByText("画像を変えました。")).toBeInTheDocument();
     expect(imageSrc(avatarRegion())).toBe(NEW_AVATAR_URL);
-    expect(imageSrc(profileLink())).toBe(NEW_AVATAR_URL);
+    expect(imageSrc(profileButton())).toBe(NEW_AVATAR_URL);
     expect(received.start).toHaveBeenCalledExactlyOnceWith({
       content_type: "image/png",
       size: 2 * MB,
@@ -263,12 +312,72 @@ describe("画像", () => {
     expect(screen.getByRole("button", { name: "画像を外す" })).toBeEnabled();
   });
 
+  it("変えている途中でダイアログを閉じても続け、終わったら GET /api/me/ を取り直して上の帯の画像を替える", async () => {
+    const received = serveAvatarChange((call) =>
+      call === 1
+        ? HttpResponse.json({ status: "scanning" }, { status: 202 })
+        : HttpResponse.json({ status: "ready" }),
+    );
+
+    await openProfile();
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    await chooseAvatar(fakeFile("face.png", "image/png", 3));
+    await vi.waitFor(() => {
+      expect(received.complete).toHaveBeenCalledOnce();
+    });
+    fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" });
+    await vi.waitFor(() => {
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    });
+    server.use(
+      http.get("/api/me/", () => HttpResponse.json({ ...alice, avatar_url: NEW_AVATAR_URL })),
+    );
+    await vi.advanceTimersByTimeAsync(2_000);
+
+    await vi.waitFor(() => {
+      expect(imageSrc(profileButton())).toBe(NEW_AVATAR_URL);
+    });
+    expect(received.complete).toHaveBeenCalledTimes(2);
+  });
+
+  it("変えている途中で閉じて開き直すと、読み込み中の印と押せないボタンを出し、終わった結果も出す", async () => {
+    serveAvatarChange((call) =>
+      call === 1
+        ? HttpResponse.json({ status: "scanning" }, { status: 202 })
+        : HttpResponse.json({ status: "infected" }),
+    );
+
+    await openProfile();
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    await chooseAvatar(fakeFile("face.png", "image/png", 3));
+    await screen.findByText("画像を変えています…");
+    fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" });
+    await vi.waitFor(() => {
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    });
+
+    await reopenProfile();
+    expect(screen.getByText("画像を変えています…")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "画像を変える" })).toBeDisabled();
+
+    fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" });
+    await vi.waitFor(() => {
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    });
+    await vi.advanceTimersByTimeAsync(2_000);
+    await reopenProfile();
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "画像を変えられませんでした。別の画像を選んでください。",
+    );
+  });
+
   it.each(["failed", "infected"])(
     "完了の API が %s を返したら、Alert で別の画像を選ぶよう伝える",
     async (status) => {
       serveAvatarChange(() => HttpResponse.json({ status }));
 
-      renderRoute("/profile");
+      await openProfile();
       await chooseAvatar(fakeFile("face.png", "image/png", 3));
 
       expect(await screen.findByRole("alert")).toHaveTextContent(
@@ -284,7 +393,7 @@ describe("画像", () => {
     const received = serveAvatarChange(() => HttpResponse.json({ status: "failed" }));
     serveS3Upload(() => 403);
 
-    renderRoute("/profile");
+    await openProfile();
     await chooseAvatar(fakeFile("face.png", "image/png", 3));
 
     const alert = await screen.findByRole("alert");
@@ -298,7 +407,7 @@ describe("画像", () => {
       HttpResponse.json({ status: "processing" }, { status: 202 }),
     );
 
-    renderRoute("/profile");
+    await openProfile();
     vi.useFakeTimers({ shouldAdvanceTime: true });
     await chooseAvatar(fakeFile("face.png", "image/png", 3));
     await vi.waitFor(() => {
@@ -316,7 +425,7 @@ describe("画像", () => {
   it("決まりに合わないファイルは、API に送らずに理由を出す", async () => {
     const received = serveAvatarChange(() => HttpResponse.json({ status: "ready" }));
 
-    renderRoute("/profile");
+    await openProfile();
     await chooseAvatar(fakeFile("memo.txt", "text/plain", 3));
     expect(await screen.findByRole("alert")).toHaveTextContent("この種類のファイルは使えません");
 
@@ -334,7 +443,7 @@ describe("画像", () => {
       ),
     );
 
-    renderRoute("/profile");
+    await openProfile();
     await chooseAvatar(fakeFile("face.png", "image/png", 3));
 
     expect(await screen.findByRole("alert")).toHaveTextContent("1時間に10回まで");
@@ -350,16 +459,16 @@ describe("画像", () => {
       }),
     );
 
-    renderRoute("/profile");
+    await openProfile();
     fireEvent.click(await screen.findByRole("button", { name: "画像を外す" }));
 
     await vi.waitFor(() => {
       expect(imageSrc(avatarRegion())).toBeNull();
     });
-    expect(within(profileLink()).getByText("A")).toBeInTheDocument();
+    expect(within(profileButton()).getByText("A")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "画像を外す" })).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "画像を変える" })).toHaveFocus();
-    expect(imageSrc(profileLink())).toBeNull();
+    expect(imageSrc(profileButton())).toBeNull();
     expect(receive).toHaveBeenCalledOnce();
   });
 });
