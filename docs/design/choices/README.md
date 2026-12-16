@@ -24,6 +24,7 @@
 | [elasticache.md](elasticache.md) | ElastiCacheを置くメリットと、このアプリでElastiCacheがしていること |
 | [ecs.md](ecs.md) | アプリ本体をECS（Fargate）で動かす理由 |
 | [cloudfront.md](cloudfront.md) | このアプリでのCloudFrontの役割 |
+| [cicd.md](cicd.md) | CI/CDのワークフローがそれぞれ何をしているかと、関係のある変更のときだけ動かす仕組み |
 
 ## 書き方
 
