@@ -111,7 +111,7 @@ function AvatarSection({
               )}
             </div>
             <p className="text-nezumi text-xs leading-relaxed">
-              JPEG、PNG、GIF、WebPで5 MBまで。中央を正方形に切ります。
+              JPEG、PNG、GIF、WebPで10 MBまで。中央を正方形に切ります。
             </p>
           </div>
         ) : null}

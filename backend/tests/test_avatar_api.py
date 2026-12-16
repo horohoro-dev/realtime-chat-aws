@@ -226,12 +226,12 @@ def test_start_creates_uploading_avatar_with_presigned_post(client, alice, aws):
     client.force_login(alice)
     started_at = datetime.now(UTC)
 
-    response = start(client, "image/webp", 5 * MB)
+    response = start(client, "image/webp", 10 * MB)
 
     assert response.status_code == 201
     avatar = Avatar.objects.get()
     assert (avatar.user, avatar.status, avatar.scan_status) == (alice, "uploading", "")
-    assert (avatar.content_type, avatar.size) == ("image/webp", 5 * MB)
+    assert (avatar.content_type, avatar.size) == ("image/webp", 10 * MB)
     body = response.json()
     assert body["id"] == str(avatar.id)
     upload = body["upload"]
@@ -240,7 +240,7 @@ def test_start_creates_uploading_avatar_with_presigned_post(client, alice, aws):
     assert upload["fields"]["Content-Type"] == "image/webp"
     policy = json.loads(base64.b64decode(upload["fields"]["policy"]))
     assert {"Content-Type": "image/webp"} in policy["conditions"]
-    assert ["content-length-range", 1, 5 * MB] in policy["conditions"]
+    assert ["content-length-range", 1, 10 * MB] in policy["conditions"]
     assert {"key": upload_key(avatar)} in policy["conditions"]
     expiration = datetime.fromisoformat(policy["expiration"])
     assert timedelta(minutes=14) < expiration - started_at <= timedelta(minutes=15, seconds=5)
@@ -250,8 +250,8 @@ def test_start_creates_uploading_avatar_with_presigned_post(client, alice, aws):
 @pytest.mark.parametrize(
     ("content_type", "size"),
     [
-        pytest.param("image/png", 6 * MB, id="6MB"),
-        pytest.param("image/png", 5 * MB + 1, id="5MBを1バイト超える"),
+        pytest.param("image/png", 11 * MB, id="11MB"),
+        pytest.param("image/png", 10 * MB + 1, id="10MBを1バイト超える"),
         pytest.param("image/svg+xml", 1234, id="SVG"),
         pytest.param("application/pdf", 1234, id="PDF"),
         pytest.param("image/png", 0, id="空のファイル"),
