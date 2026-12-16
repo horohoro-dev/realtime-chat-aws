@@ -43,7 +43,7 @@ describe("表示名を決める", () => {
     expect(screen.getByRole("button", { name: "ログアウト" })).toBeInTheDocument();
   });
 
-  it("決めたら、PATCH で表示名を送り、ルームの一覧に進む", async () => {
+  it("決めたら、PATCH で表示名を送り、/ の画面に進む", async () => {
     const receive = vi.fn();
     server.use(
       http.get("/api/me/", () => HttpResponse.json(newcomer)),
@@ -57,7 +57,9 @@ describe("表示名を決める", () => {
     renderRoute("/");
     await submitDisplayName("山田");
 
-    expect(await screen.findByRole("heading", { level: 2, name: "ルーム" })).toBeInTheDocument();
+    expect(
+      await screen.findByRole("heading", { level: 2, name: "まだルームがありません" }),
+    ).toBeInTheDocument();
     expect(screen.getByText("山田 でログイン中")).toBeInTheDocument();
     expect(receive).toHaveBeenCalledExactlyOnceWith({ display_name: "山田" });
   });

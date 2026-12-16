@@ -1,0 +1,103 @@
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { HttpResponse, http } from "msw";
+import { beforeEach, describe, expect, it } from "vitest";
+import { renderRoute } from "../test/renderRoute.tsx";
+import { server } from "../test/server.ts";
+
+const alice = { id: 1, public_id: "k3x9p2mq", display_name: "alice" };
+const chat = { id: 3, name: "雑談", created_by: alice, created_at: "2026-11-02T09:00:00Z" };
+const dev = { id: 2, name: "開発の相談", created_by: alice, created_at: "2026-11-01T09:00:00Z" };
+const rooms = [chat, dev];
+
+beforeEach(() => {
+  server.use(
+    http.get("/api/me/", () => HttpResponse.json(alice)),
+    http.get("/api/rooms/", () => HttpResponse.json(rooms)),
+    http.get("/api/rooms/:roomId/", ({ params }) =>
+      HttpResponse.json(rooms.find((room) => String(room.id) === params.roomId)),
+    ),
+    http.get("/api/rooms/:roomId/messages/", () => HttpResponse.json([])),
+    http.get("/api/rooms/:roomId/members/", () =>
+      HttpResponse.json([{ user: alice, joined_at: "2026-11-01T09:00:00Z" }]),
+    ),
+  );
+});
+
+async function openDrawer() {
+  fireEvent.click(await screen.findByRole("button", { name: "ルームの一覧を開く" }));
+  return screen.findByRole("dialog", { name: "ルーム" });
+}
+
+// jsdom は CSS を当てないので、幅 1024px 未満で隠す lg:hidden に関係なくボタンを押せる
+describe("上のバーから引き出すルームの一覧", () => {
+  it("開くと、ルームの一覧と「新しいルーム」を出し、今のルームに印を付ける", async () => {
+    renderRoute("/rooms/3");
+
+    const drawer = await openDrawer();
+
+    expect(within(drawer).getByRole("link", { name: "新しいルーム" })).toHaveAttribute(
+      "href",
+      "/rooms/new",
+    );
+    expect(await within(drawer).findByRole("link", { name: "雑談" })).toHaveAttribute(
+      "aria-current",
+      "page",
+    );
+    expect(within(drawer).getByRole("link", { name: "開発の相談" })).not.toHaveAttribute(
+      "aria-current",
+    );
+  });
+
+  it("ルームを選ぶと、そのルームへ移って閉じる", async () => {
+    const { router } = renderRoute("/rooms/3");
+
+    const drawer = await openDrawer();
+    fireEvent.click(await within(drawer).findByRole("link", { name: "開発の相談" }));
+
+    expect(
+      await screen.findByRole("heading", { level: 2, name: "開発の相談" }),
+    ).toBeInTheDocument();
+    expect(router.state.location.pathname).toBe("/rooms/2");
+    await waitFor(() => {
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    });
+  });
+
+  it("「×」を押すと閉じ、開いたボタンにフォーカスを戻す", async () => {
+    renderRoute("/rooms/3");
+    const trigger = await screen.findByRole("button", { name: "ルームの一覧を開く" });
+    // fireEvent.click はフォーカスを移さないので、押す前にボタンへフォーカスを置く
+    act(() => {
+      trigger.focus();
+    });
+
+    const drawer = await openDrawer();
+    fireEvent.click(within(drawer).getByRole("button", { name: "閉じる" }));
+
+    await waitFor(() => {
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    });
+    await waitFor(() => {
+      expect(trigger).toHaveFocus();
+    });
+  });
+
+  it("Esc を押すと閉じる", async () => {
+    renderRoute("/rooms/3");
+
+    const drawer = await openDrawer();
+    fireEvent.keyDown(drawer, { key: "Escape" });
+
+    await waitFor(() => {
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    });
+  });
+
+  it("チャットの見出しに、/ へ戻るリンクを出さない", async () => {
+    renderRoute("/rooms/3");
+
+    const room = await screen.findByRole("region", { name: "雑談" });
+
+    expect(within(room).queryByRole("link", { name: "ルームの一覧" })).not.toBeInTheDocument();
+  });
+});

@@ -10,6 +10,7 @@ import { Button } from "../components/ui/Button.tsx";
 import { Link } from "../components/ui/Link.tsx";
 import { RoomMark } from "../components/ui/RoomMark.tsx";
 import { DisplayNamePage } from "../pages/DisplayNamePage.tsx";
+import { RoomSidebarDrawer } from "../pages/RoomSidebar.tsx";
 
 type Me = components["schemas"]["Me"];
 
@@ -84,12 +85,15 @@ function AppBar({ me }: { me: Me | null | undefined }) {
   const displayName = me?.display_name ?? null;
   return (
     <div className="bg-kachi flex h-12 shrink-0 items-center justify-between gap-4 px-4 py-2 text-white">
-      <h1 className="text-[0.9375rem] font-bold tracking-wide">
-        <Link variant="brand" href="/">
-          <RoomMark name="チ" size="sm" tone="onDark" />
-          チャット
-        </Link>
-      </h1>
+      <div className="flex items-center gap-2">
+        {displayName === null ? null : <RoomSidebarDrawer />}
+        <h1 className="text-[0.9375rem] font-bold tracking-wide">
+          <Link variant="brand" href="/">
+            <RoomMark name="チ" size="sm" tone="onDark" />
+            チャット
+          </Link>
+        </h1>
+      </div>
       {me === undefined || me === null ? null : (
         <div className="flex min-w-0 items-center gap-3">
           {displayName === null ? null : (
