@@ -24,7 +24,7 @@ beforeEach(() => {
 });
 
 async function openDrawer() {
-  fireEvent.click(await screen.findByRole("button", { name: "ルームの一覧を開く" }));
+  fireEvent.click(await screen.findByRole("button", { name: "ルームの一覧" }));
   return screen.findByRole("dialog", { name: "ルーム" });
 }
 
@@ -62,7 +62,7 @@ describe("上のバーから引き出すルームの一覧", () => {
 
   it("「×」を押すと閉じ、開いたボタンにフォーカスを戻す", async () => {
     renderRoute("/rooms/3");
-    const trigger = await screen.findByRole("button", { name: "ルームの一覧を開く" });
+    const trigger = await screen.findByRole("button", { name: "ルームの一覧" });
     // fireEvent.click はフォーカスを移さないので、押す前にボタンへフォーカスを置く
     act(() => {
       trigger.focus();
@@ -116,7 +116,7 @@ describe("上のバーから引き出すルームの一覧", () => {
       http.get("/api/rooms/7/", () => HttpResponse.json(created)),
     );
     const { router } = renderRoute("/rooms/3");
-    const trigger = await screen.findByRole("button", { name: "ルームの一覧を開く" });
+    const trigger = await screen.findByRole("button", { name: "ルームの一覧" });
     act(() => {
       trigger.focus();
     });
@@ -140,22 +140,51 @@ describe("上のバーから引き出すルームの一覧", () => {
     expect(receive).toHaveBeenCalledExactlyOnceWith({ name: "読書会" });
   });
 
-  it("開いている間は、上のバーの開いたボタンと同じ位置に閉じるボタンを出し、押すと閉じる", async () => {
+  it("上のバーのボタンは押すたびに開閉し、開いている間は aria-expanded を true にする", async () => {
     renderRoute("/rooms/3");
-    const trigger = await screen.findByRole("button", { name: "ルームの一覧を開く" });
-    act(() => {
-      trigger.focus();
-    });
+    const toggle = await screen.findByRole("button", { name: "ルームの一覧" });
+    expect(toggle).toHaveAttribute("aria-expanded", "false");
 
-    const drawer = await openDrawer();
-    fireEvent.click(within(drawer).getByRole("button", { name: "ルームの一覧を閉じる" }));
+    fireEvent.click(toggle);
+    const drawer = await screen.findByRole("dialog", { name: "ルーム" });
+    expect(toggle).toHaveAttribute("aria-expanded", "true");
+    expect(toggle).toHaveAttribute("aria-controls", drawer.id);
 
+    fireEvent.click(toggle);
     await waitFor(() => {
       expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     });
+    expect(toggle).toHaveAttribute("aria-expanded", "false");
+  });
+
+  it("開くと引き出しにフォーカスを移し、開いている間は上のバーを残して下の欄を操作できなくする", async () => {
+    renderRoute("/rooms/3");
+    await screen.findByRole("heading", { level: 2, name: "雑談" });
+
+    const drawer = await openDrawer();
+
+    expect(drawer).toHaveFocus();
+    expect(screen.getByRole("main", { hidden: true })).toHaveAttribute("inert");
+    expect(screen.getByRole("button", { name: "ログアウト" }).closest("[inert]")).toBeNull();
+
+    fireEvent.click(within(drawer).getByRole("button", { name: "閉じる" }));
     await waitFor(() => {
-      expect(trigger).toHaveFocus();
+      expect(screen.getByRole("main")).not.toHaveAttribute("inert");
     });
+  });
+
+  it("開いたままログインが切れると、引き出しを消し、下の欄を操作できるように戻す", async () => {
+    const { queryClient } = renderRoute("/rooms/3");
+    await openDrawer();
+
+    server.use(
+      http.get("/api/me/", () => HttpResponse.json({ detail: "forbidden" }, { status: 403 })),
+    );
+    await act(() => queryClient.invalidateQueries({ queryKey: ["me"] }));
+
+    expect(await screen.findByRole("link", { name: "ログインする" })).toBeInTheDocument();
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(screen.getByRole("main")).not.toHaveAttribute("inert");
   });
 
   it("Esc を押すと閉じる", async () => {

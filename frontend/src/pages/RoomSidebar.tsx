@@ -3,7 +3,6 @@ import { useParams } from "react-router";
 import { useRooms } from "../api/queries/rooms.ts";
 import { Alert } from "../components/ui/Alert.tsx";
 import { Button } from "../components/ui/Button.tsx";
-import { DialogTrigger } from "../components/ui/Dialog.tsx";
 import { Drawer } from "../components/ui/Drawer.tsx";
 import { Link } from "../components/ui/Link.tsx";
 import { RoomMark } from "../components/ui/RoomMark.tsx";
@@ -62,27 +61,44 @@ export function RoomSidebar({ currentRoomId }: { currentRoomId: number | null })
   );
 }
 
-// 幅 1024px 未満では RoomSidebar が隠れるので、上のバーのボタンから同じ中身を引き出す
-export function RoomSidebarDrawer() {
+type RoomSidebarToggleProps = {
+  drawerId: string;
+  isOpen: boolean;
+  onToggle: () => void;
+  id: string;
+};
+
+// 幅 1024px 未満では RoomSidebar が隠れるので、上のバーのこのボタンで同じ中身を引き出す。
+// 押すたびに開閉する
+export function RoomSidebarToggle({ id, drawerId, isOpen, onToggle }: RoomSidebarToggleProps) {
+  return (
+    <div className="lg:hidden">
+      <Button
+        id={id}
+        variant="onDark"
+        size="icon"
+        aria-label="ルームの一覧"
+        aria-expanded={isOpen}
+        aria-controls={isOpen ? drawerId : undefined}
+        onPress={onToggle}
+      >
+        <Menu aria-hidden="true" className="size-5" />
+      </Button>
+    </div>
+  );
+}
+
+export function RoomSidebarDrawer({ id, onClose }: { id: string; onClose: () => void }) {
   const roomIdParam = useParams().roomId;
   const currentRoomId = roomIdParam === undefined ? null : Number(roomIdParam);
   return (
-    <div className="lg:hidden">
-      <DialogTrigger>
-        <Button variant="onDark" size="icon" aria-label="ルームの一覧を開く">
-          <Menu aria-hidden="true" className="size-5" />
-        </Button>
-        <Drawer title="ルーム" toggleIcon={<Menu aria-hidden="true" className="size-5" />}>
-          {(close) => (
-            <nav aria-label="ルーム" className="px-2 pb-4">
-              <div className="px-2 pb-2">
-                <NewRoomButton variant="quiet" onCreated={close} />
-              </div>
-              <SidebarRooms currentRoomId={currentRoomId} onNavigate={close} />
-            </nav>
-          )}
-        </Drawer>
-      </DialogTrigger>
-    </div>
+    <Drawer id={id} title="ルーム" onClose={onClose}>
+      <nav aria-label="ルーム" className="px-2 pb-4">
+        <div className="px-2 pb-2">
+          <NewRoomButton variant="quiet" onCreated={onClose} />
+        </div>
+        <SidebarRooms currentRoomId={currentRoomId} onNavigate={onClose} />
+      </nav>
+    </Drawer>
   );
 }
