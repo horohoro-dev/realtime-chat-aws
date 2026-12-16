@@ -842,6 +842,11 @@ async function openInviteDialog() {
   return screen.findByRole("dialog", { name: "メンバーを招待" });
 }
 
+async function openMembersDialog(name = "メンバー（2人）") {
+  fireEvent.click(await screen.findByRole("button", { name }));
+  return screen.findByRole("dialog", { name: "メンバー" });
+}
+
 function closeDialog() {
   fireEvent.click(screen.getByRole("button", { name: "閉じる" }));
 }
@@ -868,7 +873,8 @@ describe("メンバー", () => {
 
     renderRoute("/rooms/3");
 
-    const list = await screen.findByRole("list", { name: "メンバー" });
+    const dialog = await openMembersDialog();
+    const list = within(dialog).getByRole("list", { name: "メンバー" });
     const items = within(list).getAllByRole("listitem");
     expect(items).toHaveLength(2);
     expect(items[0]).toHaveTextContent("alice");
@@ -879,7 +885,7 @@ describe("メンバー", () => {
     expect(items[1]).not.toHaveTextContent("あなた");
     expect(within(list).getByText("k3x9p2mq")).toHaveClass("font-mono");
     expect(within(list).getByText("b7nw4hzr")).toHaveClass("font-mono");
-    expect(await screen.findByRole("complementary", { name: "メンバー 2人" })).toBeInTheDocument();
+    expect(screen.queryByRole("complementary")).not.toBeInTheDocument();
   });
 
   it("メンバーのボタンを押すと、メンバーの一覧のダイアログを開く", async () => {
@@ -888,7 +894,10 @@ describe("メンバー", () => {
     );
 
     renderRoute("/rooms/3");
-    fireEvent.click(await screen.findByRole("button", { name: "メンバー（2人）" }));
+    const button = await screen.findByRole("button", { name: "メンバー（2人）" });
+    // jsdom は幅を判定できないので、幅で隠すクラス（xl:hidden など）がボタンとその親に付いていないことで、どの幅でも出ることを確かめる
+    expect(button.closest('[class~="hidden"], [class*=":hidden"]')).toBeNull();
+    fireEvent.click(button);
 
     const dialog = await screen.findByRole("dialog", { name: "メンバー" });
     const items = within(within(dialog).getByRole("list", { name: "メンバー" })).getAllByRole(
@@ -937,7 +946,7 @@ describe("メンバー", () => {
     );
 
     renderRoute("/rooms/3");
-    await screen.findByRole("list", { name: "メンバー" });
+    await screen.findByRole("button", { name: "メンバー（1人）" });
     const input = await submitPublicId("c8rt5vyd");
 
     expect(await screen.findByRole("status")).toHaveTextContent("carol さんをメンバーに加えました");
@@ -948,8 +957,8 @@ describe("メンバー", () => {
     expect(input).toHaveValue("");
 
     closeDialog();
-    const list = await screen.findByRole("list", { name: "メンバー" });
-    expect(await within(list).findByText("carol")).toBeInTheDocument();
+    const dialog = await openMembersDialog("メンバー（2人）");
+    expect(await within(dialog).findByText("carol")).toBeInTheDocument();
   });
 
   it("招待の途中にもう一度送っても POST は1回で、途中で打った次のIDは残す", async () => {
@@ -1067,13 +1076,13 @@ describe("メンバー", () => {
     );
 
     renderRoute("/rooms/3");
-    await screen.findByRole("list", { name: "メンバー" });
+    await screen.findByRole("button", { name: "メンバー（1人）" });
     await submitPublicId("c8rt5vyd");
 
     expect(await screen.findByText("すでにこのルームのメンバーです。")).toBeInTheDocument();
     closeDialog();
-    const list = await screen.findByRole("list", { name: "メンバー" });
-    expect(await within(list).findByText("carol")).toBeInTheDocument();
+    const dialog = await openMembersDialog("メンバー（2人）");
+    expect(await within(dialog).findByText("carol")).toBeInTheDocument();
   });
 
   it("400 以外の招待の失敗なら、エラーの Alert を出す", async () => {
@@ -1097,7 +1106,7 @@ describe("メンバー", () => {
     );
 
     renderRoute("/rooms/3");
-    await screen.findByRole("list", { name: "メンバー" });
+    await screen.findByRole("button", { name: "メンバー（1人）" });
     await submitPublicId("c8rt5vyd");
 
     expect(await screen.findByRole("alert")).toHaveTextContent("招待できませんでした");
@@ -1139,8 +1148,11 @@ describe("メンバー", () => {
     server.use(http.get("/api/rooms/3/members/", () => new HttpResponse(null, { status: 500 })));
 
     renderRoute("/rooms/3");
+    const dialog = await openMembersDialog("メンバー");
 
-    expect(await screen.findByRole("alert")).toHaveTextContent("メンバーを読み込めませんでした");
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent(
+      "メンバーを読み込めませんでした",
+    );
   });
 
   it("招待が 404 で、ルームも 404 になったら、「ルームが見つかりません」を出す", async () => {

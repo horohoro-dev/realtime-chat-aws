@@ -19,7 +19,7 @@ import { Noren } from "../components/ui/Noren.tsx";
 import { useSignedInUser } from "../hooks/useSignedInUser.ts";
 import { useSubmitLock } from "../hooks/useSubmitLock.ts";
 import { ChatMessages } from "./ChatMessages.tsx";
-import { InviteButton, MembersButton, MembersPanel } from "./RoomMembers.tsx";
+import { InviteButton, MembersButton } from "./RoomMembers.tsx";
 import { RoomSidebar } from "./RoomSidebar.tsx";
 
 // バックエンドの URL は room_id を正の整数としてだけ受け付ける
@@ -261,25 +261,22 @@ function ChatRoom({ roomId }: { roomId: number }) {
     return <RoomNotFound />;
   }
   return (
-    <>
-      <section aria-label={room.data.name} className="flex min-w-0 flex-1 flex-col">
-        <Noren>
-          <span className="lg:hidden">
-            <Link variant="onDark" href="/" aria-label="ルームの一覧">
-              <ChevronLeft aria-hidden="true" className="size-5" />
-            </Link>
-          </span>
-          <h2 className="min-w-0 flex-1 truncate text-lg font-bold tracking-wide">
-            {room.data.name}
-          </h2>
-          <MembersButton roomId={roomId} />
-          <InviteButton roomId={roomId} />
-        </Noren>
-        <ChatMessages roomId={roomId} />
-        <MessageForm roomId={roomId} roomName={room.data.name} />
-      </section>
-      <MembersPanel roomId={roomId} />
-    </>
+    <section aria-label={room.data.name} className="flex min-w-0 flex-1 flex-col">
+      <Noren>
+        <span className="lg:hidden">
+          <Link variant="onDark" href="/" aria-label="ルームの一覧">
+            <ChevronLeft aria-hidden="true" className="size-5" />
+          </Link>
+        </span>
+        <h2 className="min-w-0 flex-1 truncate text-lg font-bold tracking-wide">
+          {room.data.name}
+        </h2>
+        <MembersButton roomId={roomId} />
+        <InviteButton roomId={roomId} />
+      </Noren>
+      <ChatMessages roomId={roomId} />
+      <MessageForm roomId={roomId} roomName={room.data.name} />
+    </section>
   );
 }
 

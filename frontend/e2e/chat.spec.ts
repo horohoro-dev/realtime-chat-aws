@@ -77,7 +77,10 @@ it("2人の利用者が同じルームでメッセージを送り合える", asy
       `${e2eUsers.bob} さんをメンバーに加えました`,
     );
     await inviteDialog.getByRole("button", { name: "閉じる" }).click();
-    await expect(alice.getByRole("list", { name: "メンバー" })).toContainText(e2eUsers.bob);
+    await alice.getByRole("button", { name: "メンバー（2人）" }).click();
+    const membersDialog = alice.getByRole("dialog", { name: "メンバー" });
+    await expect(membersDialog.getByRole("list", { name: "メンバー" })).toContainText(e2eUsers.bob);
+    await membersDialog.getByRole("button", { name: "閉じる" }).click();
 
     await bob.goto("/");
     const bobSocketCreated = waitForRoomSocket(bob);
