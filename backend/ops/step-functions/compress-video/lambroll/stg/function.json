@@ -1,0 +1,21 @@
+{
+  "Architectures": [
+    "x86_64"
+  ],
+  "Code": {
+    "ImageUri": "{{ must_env `IMAGE_URI` }}"
+  },
+  "Environment": {
+    "Variables": {
+      "ATTACHMENTS_BUCKET": "{{ ssm `/realtime-chat/stg/lambroll/attachments-bucket` }}"
+    }
+  },
+  "EphemeralStorage": {
+    "Size": 2048
+  },
+  "FunctionName": "rc-compress-video-stg",
+  "MemorySize": 3008,
+  "PackageType": "Image",
+  "Role": "{{ ssm `/realtime-chat/stg/lambroll/compress-video/role-arn` }}",
+  "Timeout": 900
+}

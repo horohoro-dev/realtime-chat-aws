@@ -18,8 +18,10 @@ variable "github_deploy" {
     ecr_repository_arn = string
     # イメージを push できる、Lambda の関数（添付の処理とプロフィール画像）の ECR のリポジトリ
     lambda_ecr_repository_arns = optional(list(string), [])
-    # イメージを更新できる Lambda の関数の名前
+    # lambroll で作成と更新ができる Lambda の関数の名前
     lambda_function_names = optional(list(string), [])
+    # lambroll が読む値を置いた Parameter Store のパス（/ から始まる）。lambda_function_names を渡すときは渡す
+    lambroll_parameter_prefix = optional(string)
     # デプロイで使うイメージのタグを書き込む Parameter Store の名前（/ から始まる）
     image_tag_parameter_name = string
     # デプロイの後に DB への接続を確かめ終えたイメージのタグを書き込む Parameter Store の名前（/ から始まる）

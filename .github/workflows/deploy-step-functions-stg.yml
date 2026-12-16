@@ -1,18 +1,21 @@
 # develop への push で、Step Functions から呼ぶ Lambda の関数（backend/ops/step-functions/ の、Dockerfile のあるフォルダ）のうち、
 # 更新が要る関数だけのイメージをビルドし、stg の ECR の rc-<フォルダ名>-stg に、commit の SHA の先頭12文字をタグにして push する。
-# 更新が要るかは、最初のジョブ（changes）が、stg の関数（rc-<フォルダ名>-stg）が今動かしているイメージのタグ
+# 更新が要るかは、最初のジョブ（changes）が、stg の関数（rc-<フォルダ名>-stg）の別名 current が指すイメージのタグ
 # deployed-<commit> の commit と、今の commit とを比べて、.github/scripts/changed-functions.sh で決める。
 # 次のどれかに当たる関数を更新する。更新する関数がなければ、更新のジョブを飛ばす。
 # - Run workflow（workflow_dispatch）で動かした
-# - 関数がない、動いているイメージのタグが deployed- で始まらない、その commit が git にないか今の commit の祖先でない
-# - 動いている commit から今の commit までに、関数のフォルダかこのファイルが変わった
+# - 関数か別名 current がない、動いているイメージのタグが deployed- で始まらない、その commit が git にないか今の commit の祖先でない
+# - 動いている commit から今の commit までに、関数のフォルダ（lambroll の設定を含む）かこのファイルが変わった
 # 動いている版と比べるので、デプロイが失敗した関数や、取り消された run で配置されなかった関数も、次の run で更新する。
 # 動いているイメージのタグの commit は、関数によって違う。
 # ECR のリポジトリは infra/stg/variables.tf の ecr.step_functions の名前で作るので、フォルダを足したらそこにも足す。
-# push したイメージに deployed-<タグ> のタグを足してから、同じ名前の Lambda の関数（rc-<フォルダ名>-stg）を
-# update-function-code で更新する。
-# ECR のライフサイクルポリシーは、deployed- のタグのイメージを数を決めて残すので、関数が使っているイメージが消えない。
-# 関数は Terraform（infra/stg の module.lambda）が作る。関数とこのロールの Lambda の権限がない間は、更新の手順で失敗する
+# push したイメージに deployed-<タグ> のタグを足してから、lambroll deploy で、同じ名前の Lambda の関数（rc-<フォルダ名>-stg）を
+# <フォルダ>/lambroll/stg/function.json の設定とそのイメージで更新する（関数がなければ作る）。
+# lambroll deploy は版を発行して別名 current を付け替え、新しい3つの版を残して古い版を消す。
+# ECR のライフサイクルポリシーは deployed- のタグのイメージを5つ（infra/stg/variables.tf の ecr.keep_deployed_image_count）残すので、
+# 残した版のイメージは消えない。
+# function.json の環境ごとの値は、Terraform（infra/stg の module.parameter_store）が書く /realtime-chat/stg/lambroll/ の下の
+# Parameter Store の値を読む
 #
 # レイヤーのキャッシュは、GitHub Actions のキャッシュに、フォルダごとの scope で置く（ci.yml の step-functions と同じ scope）。
 # Dockerfile の ffmpeg の層は、コードの層より前にあるので、ffmpeg の版を変えないかぎりキャッシュから使う
@@ -65,7 +68,7 @@ jobs:
           # 公開リポジトリの Actions のログに、AWS のアカウント ID を出さない
           mask-aws-account-id: true
 
-      # 関数がないときは、commit を空にして更新の対象に入れる。更新の手順は関数がないので失敗する
+      # 関数か別名 current がないときは、commit を空にして更新の対象に入れる
       - name: 関数が動かしているイメージの commit を調べる
         run: |
           running="$RUNNER_TEMP/running.tsv"
@@ -75,7 +78,7 @@ jobs:
             function_dir=${dockerfile%/Dockerfile}
             function=${function_dir##*/}
             commit=""
-            if image_uri=$(aws lambda get-function --function-name "rc-${function}-stg" \
+            if image_uri=$(aws lambda get-function --function-name "rc-${function}-stg" --qualifier current \
                 --query Code.ImageUri --output text 2> "$error_file"); then
               tag=${image_uri##*:}
               echo "${function}: 動いているイメージのタグ ${tag}"
@@ -83,7 +86,7 @@ jobs:
                 commit=${tag#deployed-}
               fi
             elif grep -q ResourceNotFoundException "$error_file"; then
-              echo "${function}: 関数 rc-${function}-stg がありません"
+              echo "${function}: 関数 rc-${function}-stg か、その別名 current がありません"
             else
               cat "$error_file"
               exit 1
@@ -180,12 +183,14 @@ jobs:
             --image-manifest "$(jq -r .imageManifest <<< "$image")" \
             --image-manifest-media-type "$(jq -r .imageManifestMediaType <<< "$image")" > /dev/null
 
-      - name: 関数のイメージを更新する
-        env:
-          FUNCTION_NAME: rc-${{ matrix.function }}-stg
-        run: |
-          aws lambda update-function-code --function-name "$FUNCTION_NAME" \
-            --image-uri "$ECR_REGISTRY/$ECR_REPOSITORY:deployed-$IMAGE_TAG" > /dev/null
-          aws lambda wait function-updated-v2 --function-name "$FUNCTION_NAME"
-          echo "$FUNCTION_NAME を deployed-$IMAGE_TAG のイメージに更新しました"
+      - uses: fujiwara/lambroll@dc19bec9dd162b5d9eba760048d2a0bcb56caa87 # v1.6.1
+        with:
+          version: v1.6.1
 
+      - name: 関数を更新する
+        env:
+          FUNCTION: ${{ matrix.function }}
+        run: |
+          IMAGE_URI="$ECR_REGISTRY/$ECR_REPOSITORY:deployed-$IMAGE_TAG" lambroll deploy \
+            --function "$FUNCTIONS_DIR/$FUNCTION/lambroll/stg/function.json" --alias current --keep-versions 3
+          echo "rc-${FUNCTION}-stg を deployed-$IMAGE_TAG のイメージに更新しました"

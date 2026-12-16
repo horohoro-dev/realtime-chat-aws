@@ -19,6 +19,7 @@
   - `scripts/modern-screenshot.umd.js`は、npmのmodern-screenshot 4.7.0の`dist/index.js`そのものです。ライセンスの全文は`scripts/modern-screenshot.LICENSE`にあります。
   - `reference/ios.md`と`reference/android.md`は、impeccableの上流がplatform-design-skillsをもとに書き直したものです。ライセンスの全文は`reference/platform-design-skills.LICENSE`にあります。
 - [kayac/ecspresso](https://github.com/kayac/ecspresso)（MIT、KAYAC Inc.）はCIとデプロイでコマンドとして使い、ファイルはこのリポジトリに含めていません。
+- [fujiwara/lambroll](https://github.com/fujiwara/lambroll)（MIT、FUJIWARA Shunichiro）はデプロイでコマンドとして使い、ファイルはこのリポジトリに含めていません。
 - [suzuki-shunsuke/pinact](https://github.com/suzuki-shunsuke/pinact)（MIT、Shunsuke Suzuki）はCIでコマンドとして使い、ファイルはこのリポジトリに含めていません。
 - [FFmpeg](https://ffmpeg.org/)（LGPL-2.1-or-later、the FFmpeg developers）は、動画の圧縮とサムネイルのLambda（`backend/ops/step-functions/compress-video/`）でコマンドとして使い、ファイルはこのリポジトリに含めていません。コンテナイメージのビルドのときに公式のソースのtarを取ってきて（版とチェックサムは`Dockerfile`に固定）、GPLとnonfreeの機能を付けずにビルドします。OpenSSLを使わず、`--enable-version3`を付けないので、LGPL-2.1-or-laterのビルドになります。H.264のエンコーダーは、GPLのlibx264ではなく、下のOpenH264を組み込みます。
 - [OpenH264](https://github.com/cisco/openh264)（BSD-2-Clause、Cisco Systems, Inc.）は、動画の圧縮とサムネイルのLambda（`backend/ops/step-functions/compress-video/`）のffmpegに、H.264のエンコーダーとして静的にリンクします。ファイルはこのリポジトリに含めていません。コンテナイメージのビルドのときにGitHubのリポジトリのタグを取ってきて（版とコミットのSHAは`Dockerfile`に固定）、ソースからビルドします。

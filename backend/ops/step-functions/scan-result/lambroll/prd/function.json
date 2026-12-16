@@ -1,0 +1,23 @@
+{
+  "Architectures": [
+    "x86_64"
+  ],
+  "Code": {
+    "ImageUri": "{{ must_env `IMAGE_URI` }}"
+  },
+  "Environment": {
+    "Variables": {
+      "SCAN_RESULTS_API_URL": "{{ ssm `/realtime-chat/prd/lambroll/scan-result/api-url` }}",
+      "INTERNAL_TOKEN_SECRET_ID": "{{ ssm `/realtime-chat/prd/lambroll/scan-result/internal-token-secret-arn` }}"
+    }
+  },
+  "FunctionName": "rc-scan-result-prd",
+  "MemorySize": 256,
+  "PackageType": "Image",
+  "Role": "{{ ssm `/realtime-chat/prd/lambroll/scan-result/role-arn` }}",
+  "Timeout": 30,
+  "VpcConfig": {
+    "SecurityGroupIds": {{ ssm `/realtime-chat/prd/lambroll/scan-result/security-group-ids` }},
+    "SubnetIds": {{ ssm `/realtime-chat/prd/lambroll/scan-result/subnet-ids` }}
+  }
+}
