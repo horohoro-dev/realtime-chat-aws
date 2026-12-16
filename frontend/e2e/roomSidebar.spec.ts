@@ -42,7 +42,25 @@ it("幅 1024px 未満では、上のバーのボタンからルームの一覧�
 
     await openButton.click();
     await expect(drawer).toBeVisible();
-    await drawer.getByRole("button", { name: "閉じる" }).click();
+    await drawer.getByRole("button", { name: "閉じる", exact: true }).click();
+    await expect(drawer).toBeHidden();
+    await expect(openButton).toBeFocused();
+
+    // 開いている間も、上のバーの同じ位置を押すと閉じる
+    const openButtonBox = await openButton.boundingBox();
+    if (openButtonBox === null) {
+      throw new Error("ルームの一覧を開くボタンが見えない");
+    }
+    await openButton.click();
+    await expect(drawer).toBeVisible();
+    // 左から出終えると、閉じるボタンが開いたボタンにぴったり重なる
+    await expect
+      .poll(() => drawer.getByRole("button", { name: "ルームの一覧を閉じる" }).boundingBox())
+      .toEqual(openButtonBox);
+    await page.mouse.click(
+      openButtonBox.x + openButtonBox.width / 2,
+      openButtonBox.y + openButtonBox.height / 2,
+    );
     await expect(drawer).toBeHidden();
     await expect(openButton).toBeFocused();
   } finally {

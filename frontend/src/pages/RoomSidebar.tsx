@@ -74,7 +74,7 @@ export function RoomSidebarDrawer() {
         <Button variant="onDark" size="icon" aria-label="ルームの一覧を開く">
           <Menu aria-hidden="true" className="size-5" />
         </Button>
-        <Drawer title="ルーム">
+        <Drawer title="ルーム" toggleIcon={<Menu aria-hidden="true" className="size-5" />}>
           {(close) => (
             <nav aria-label="ルーム" className="px-2 pb-4">
               <div className="px-2 pb-2">
