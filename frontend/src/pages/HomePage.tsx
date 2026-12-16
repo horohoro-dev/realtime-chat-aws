@@ -34,12 +34,13 @@ function NoRooms({ publicId }: { publicId: string }) {
 }
 
 // 最後に開いたルームがまだ一覧にあればそこへ、なければ一覧の先頭のルームへ移る。
-// ルームが1つもないときは、ここに留まって案内を出す
+// ルームが1つもないときは、ここに留まって案内を出す。
+// キャッシュの一覧には、外されたルームや消えたルームが残っていることがあるので、取り直し終えてから移る
 export function HomePage() {
   const me = useSignedInUser();
   const rooms = useRooms();
 
-  if (rooms.data !== undefined) {
+  if (rooms.data !== undefined && !rooms.isFetching) {
     const lastRoomId = readLastRoomId(me.public_id);
     const target = rooms.data.find((room) => room.id === lastRoomId) ?? rooms.data[0];
     if (target !== undefined) {

@@ -1,4 +1,4 @@
-import { fireEvent, screen, within } from "@testing-library/react";
+import { act, fireEvent, screen, within } from "@testing-library/react";
 import { HttpResponse, http } from "msw";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { renderRoute } from "../test/renderRoute.tsx";
@@ -53,6 +53,23 @@ describe("/ を開いたとき", () => {
     localStorage.setItem("rc:last-room:k3x9p2mq", "99");
 
     const { router } = renderRoute("/");
+
+    expect(await screen.findByRole("heading", { level: 2, name: "雑談" })).toBeInTheDocument();
+    expect(router.state.location.pathname).toBe("/rooms/3");
+  });
+
+  it("最後に開いたルームから外された後に / へ戻ると、キャッシュの古い一覧ではなく取り直した一覧で移る", async () => {
+    const { router } = renderRoute("/rooms/2");
+    expect(
+      await screen.findByRole("heading", { level: 2, name: "開発の相談" }),
+    ).toBeInTheDocument();
+    expect(await screen.findByRole("link", { name: "雑談" })).toBeInTheDocument();
+    server.use(
+      http.get("/api/rooms/", () => HttpResponse.json([chat])),
+      http.get("/api/rooms/2/", () => new HttpResponse(null, { status: 404 })),
+    );
+
+    await act(() => router.navigate("/"));
 
     expect(await screen.findByRole("heading", { level: 2, name: "雑談" })).toBeInTheDocument();
     expect(router.state.location.pathname).toBe("/rooms/3");

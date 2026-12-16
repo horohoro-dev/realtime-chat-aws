@@ -1,5 +1,5 @@
 import { X } from "lucide-react";
-import type { ReactNode } from "react";
+import { type ReactNode, useEffect } from "react";
 import {
   Button as AriaButton,
   Dialog as AriaDialog,
@@ -7,6 +7,30 @@ import {
   Modal,
   ModalOverlay,
 } from "react-aria-components";
+
+// 引き出しを出すのは幅 1024px 未満だけ。開いたまま広げると、見えない引き出しが
+// ほかの要素を操作できなくしたまま残るので、閉じる
+const WIDE_SCREEN = "(min-width: 64rem)";
+
+function CloseOnWideScreen({ close }: { close: () => void }) {
+  useEffect(() => {
+    const query = window.matchMedia(WIDE_SCREEN);
+    if (query.matches) {
+      close();
+      return;
+    }
+    const handleChange = (event: MediaQueryListEvent) => {
+      if (event.matches) {
+        close();
+      }
+    };
+    query.addEventListener("change", handleChange);
+    return () => {
+      query.removeEventListener("change", handleChange);
+    };
+  }, [close]);
+  return null;
+}
 
 type DrawerProps = {
   title: string;
@@ -23,6 +47,7 @@ export function Drawer({ title, children }: DrawerProps) {
         <AriaDialog className="bg-paper flex h-full flex-col outline-none">
           {({ close }) => (
             <>
+              <CloseOnWideScreen close={close} />
               <div className="flex h-12 shrink-0 items-center justify-between gap-4 px-4">
                 <Heading slot="title" className="text-kachi text-sm font-bold">
                   {title}
