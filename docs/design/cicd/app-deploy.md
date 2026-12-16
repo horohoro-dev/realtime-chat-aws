@@ -30,7 +30,7 @@
 
 - タスク定義には、デプロイのたびに変わるイメージのタグが入ります。タスク定義をecspressoに任せるので、イメージのタグをTerraformのコードに書かずに済み、Terraformのplanがタグを戻そうとすることもありません。
 - ecspressoの定義は環境ごとの値をTerraformが置いたParameter Storeから`{{ ssm }}`で読みます。リポジトリにはアカウントIDやリソースのIDを書きません。lambrollの`function.json`も同じです。
-- Lambdaの関数はTerraform（`infra/modules/aws/lambda`）も作ります。`function.json`の設定は、Terraformの設定と同じ値にします。
+- Lambdaの関数はTerraformでは作りません。設定は`function.json`だけに置きます。
 
 | Parameter Storeの名前 | 中身 | 書くもの |
 |---|---|---|
@@ -390,7 +390,8 @@ stgのワークフローはdevelopへのpushで、prdのワークフローはmai
 - 関数がなければ、`lambroll deploy`が作ります。
 - `lambroll deploy`はデプロイのたびに版を発行し、別名`current`をその版に付け替えます。`lambroll rollback`は`current`を前の版に戻します。
 - `--keep-versions 3`で、新しいほうの3つの版を残し、古い版を消します。ECRのライフサイクルポリシーは`deployed-`のタグのイメージを5個残すので（「ECRのイメージの残し方」）、残した版のイメージは消えません。
-- Step Functions、EventBridge、APIは、別名を付けずに関数を呼びます。そのため、呼ばれるのは最新のコード（`$LATEST`）です。
+- Step Functions、EventBridge、APIは、別名`current`を付けて関数を呼びます。理由は[ADR-0013](../../adr/0013-lambda-functions-with-lambroll.md)にあります。
+- Terraformは関数を作りません。実行ロール、ECRのリポジトリ、ロググループ、関数を呼ぶ許可を作ります。新しい環境では、apply、デプロイ、もう一度applyの順にします（[Terraformを手元から動かす手順](../../operations/terraform-local.md)の5）。
 
 どのワークフローも、まとまりの中で更新が要る関数だけを更新します。関数ごとに、その環境の関数の別名`current`が指すイメージのタグ`deployed-<commit>`のcommitを`aws lambda get-function --qualifier current`で読み、今のcommit（`github.sha`）と比べます。比べるのは`.github/scripts/changed-functions.sh`で、次のどれかに当たる関数を更新します。
 
@@ -415,5 +416,3 @@ stgの関数のイメージのタグは、stgのワークフローが付ける`d
 - タグのcommitからmainの今のcommitまでに、関数のフォルダ（`backend/ops/<まとまり>/<フォルダ名>`）が変わっていない
 
 満たさない関数は写さず、ほかの関数を写した後に理由を出して失敗で終えます。写す元はstgの関数の`ResolvedImageUri`（ダイジェスト）で指します。写し方は「イメージの写し方」と同じで、prdのECRには同じタグ`deployed-<SHA>`で置きます。
-
-関数はTerraform（`infra/modules/aws/lambda`）とlambrollのどちらも作れます。Terraformは関数を作るときにECRにあるいちばん新しいイメージを使い、イメージがないとapplyが止まります。lambrollが先に関数を作ると、Terraformのapplyは同じ名前の関数を作れずに失敗します。そのため、関数がまだない環境には、ワークフローとapplyのどちらを先に動かしても、手を加えずには関数を置けません。

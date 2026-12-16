@@ -25,7 +25,7 @@ module "iam_role" {
     }
     api_avatars = {
       bucket_arn   = module.s3.arn_attachments
-      function_arn = module.lambda.arn_avatar_image
+      function_arn = module.lambda.alias_arn_avatar_image
     }
   }
   github_deploy = {
@@ -66,7 +66,7 @@ module "iam_role" {
   }
   attachments_state_machine = {
     bucket_arn           = module.s3.arn_attachments
-    lambda_function_arns = module.lambda.arns_state_machine_functions
+    lambda_function_arns = module.lambda.alias_arns_state_machine_functions
   }
   compress_video = {
     bucket_arn    = module.s3.arn_attachments
@@ -367,29 +367,11 @@ module "secrets_manager" {
 # Step Functions から呼ぶ、添付ファイルのサムネイルと表示用のファイルを作る関数と、結果を API に知らせる関数。
 # API が同期で呼ぶ、プロフィール画像を作る関数と、GuardDuty の検査の結果を EventBridge から受けて API に知らせる関数も置く
 module "lambda" {
-  source                  = "../modules/aws/lambda"
-  env                     = local.env
-  ecr_repository_names    = merge(module.ecr.names_step_functions, module.ecr.names_avatar)
-  bucket_name             = module.s3.bucket_attachments
-  processing_role_arn     = module.iam_role.role_arn_attachments_processing
-  compress_video_role_arn = module.iam_role.role_arn_compress_video
-  avatar_image_role_arn   = module.iam_role.role_arn_avatar_image
-  notify_result = {
-    role_arn                  = module.iam_role.role_arn_attachments_notify_result
-    subnet_ids                = values(local.private_subnet_ids)
-    security_group_ids        = [module.security_group.notify_result_id]
-    results_api_url           = local.attachments.results_api_url
-    internal_token_secret_arn = module.secrets_manager.arn_internal_token
-  }
-  # SG は結果を知らせる関数と同じものを使う。どちらも内部向けの ALB に HTTPS で送るだけ
-  scan_result = {
-    role_arn                  = module.iam_role.role_arn_attachments_scan_result
-    subnet_ids                = values(local.private_subnet_ids)
-    security_group_ids        = [module.security_group.notify_result_id]
-    scan_results_api_url      = local.attachments.scan_results_api_url
-    internal_token_secret_arn = module.secrets_manager.arn_internal_token
-    object_key_prefixes       = local.attachments.scan_prefixes
-  }
+  source                          = "../modules/aws/lambda"
+  env                             = local.env
+  ecr_repository_names            = merge(module.ecr.names_step_functions, module.ecr.names_avatar)
+  bucket_name                     = module.s3.bucket_attachments
+  scan_result_object_key_prefixes = local.attachments.scan_prefixes
 }
 
 # 開発者への通知。添付の処理の失敗を SNS のトピックに送り、Slack のチャンネルに届ける
@@ -482,7 +464,8 @@ module "parameter_store" {
     "scan-result/api-url"                     = local.attachments.scan_results_api_url
     "scan-result/internal-token-secret-arn"   = module.secrets_manager.arn_internal_token
     "scan-result/subnet-ids"                  = jsonencode(values(local.private_subnet_ids))
-    "scan-result/security-group-ids"          = jsonencode([module.security_group.notify_result_id])
+    # SG は結果を知らせる関数と同じものを使う。どちらも内部向けの ALB に HTTPS で送るだけ
+    "scan-result/security-group-ids" = jsonencode([module.security_group.notify_result_id])
   }
 }
 
