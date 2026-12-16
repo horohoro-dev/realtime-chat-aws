@@ -10,6 +10,7 @@ import { Button } from "../components/ui/Button.tsx";
 import { DialogTrigger } from "../components/ui/Dialog.tsx";
 import { Link } from "../components/ui/Link.tsx";
 import { RoomMark } from "../components/ui/RoomMark.tsx";
+import { useAvatarMutations } from "../hooks/useAvatarMutations.ts";
 import { DisplayNamePage } from "../pages/DisplayNamePage.tsx";
 import { ProfileDialog } from "../pages/ProfileDialog.tsx";
 
@@ -84,6 +85,7 @@ function LogoutButton() {
 // me が undefined なら読み込み中か失敗、null なら未ログイン。display_name が null なら表示名を決める前
 function AppBar({ me }: { me: Me | null | undefined }) {
   const displayName = me?.display_name ?? null;
+  const avatarMutations = useAvatarMutations();
   return (
     <div className="bg-kachi flex h-12 shrink-0 items-center justify-between gap-4 px-4 py-2 text-white">
       <h1 className="text-[0.9375rem] font-bold tracking-wide">
@@ -111,7 +113,10 @@ function AppBar({ me }: { me: Me | null | undefined }) {
                   <span className="block truncate">{displayName} でログイン中</span>
                 </span>
               </Button>
-              <ProfileDialog me={{ ...me, display_name: displayName }} />
+              <ProfileDialog
+                me={{ ...me, display_name: displayName }}
+                avatarMutations={avatarMutations}
+              />
             </DialogTrigger>
           )}
           <LogoutButton />

@@ -1,7 +1,7 @@
 import { Check, Copy, ImageUp, LoaderCircle, Trash2 } from "lucide-react";
 import { type FormEvent, type ReactNode, useEffect, useId, useRef, useState } from "react";
 import { ACCEPTED_AVATAR_TYPES, checkAvatarFile } from "../api/avatarRules.ts";
-import { useChangeAvatar, useRemoveAvatar, useUpdateDisplayName } from "../api/queries/me.ts";
+import { useUpdateDisplayName } from "../api/queries/me.ts";
 import { Alert } from "../components/ui/Alert.tsx";
 import { Avatar } from "../components/ui/Avatar.tsx";
 import { Button } from "../components/ui/Button.tsx";
@@ -9,6 +9,7 @@ import { Dialog } from "../components/ui/Dialog.tsx";
 import { FileButton } from "../components/ui/FileButton.tsx";
 import { Form } from "../components/ui/Form.tsx";
 import { TextField } from "../components/ui/TextField.tsx";
+import type { AvatarMutations } from "../hooks/useAvatarMutations.ts";
 import type { SignedInUser } from "../hooks/useSignedInUser.ts";
 import { useSubmitLock } from "../hooks/useSubmitLock.ts";
 
@@ -34,9 +35,13 @@ function Section({
   );
 }
 
-function AvatarSection({ me }: { me: SignedInUser }) {
-  const changeAvatar = useChangeAvatar();
-  const removeAvatar = useRemoveAvatar();
+function AvatarSection({
+  me,
+  mutations: { changeAvatar, removeAvatar },
+}: {
+  me: SignedInUser;
+  mutations: AvatarMutations;
+}) {
   const [fileError, setFileError] = useState<string | null>(null);
   const changeButton = useRef<HTMLButtonElement>(null);
   const outcome = changeAvatar.data?.status;
@@ -271,11 +276,17 @@ function IdSection({ publicId }: { publicId: string }) {
   );
 }
 
-export function ProfileDialog({ me }: { me: SignedInUser }) {
+export function ProfileDialog({
+  me,
+  avatarMutations,
+}: {
+  me: SignedInUser;
+  avatarMutations: AvatarMutations;
+}) {
   return (
     <Dialog title="プロフィール" size="lg">
       <div className="space-y-4 sm:grid sm:grid-cols-[11rem_minmax(0,1fr)] sm:gap-8 sm:space-y-0">
-        <AvatarSection me={me} />
+        <AvatarSection me={me} mutations={avatarMutations} />
         <div className="border-rule space-y-4 border-t pt-4 sm:space-y-5 sm:border-t-0 sm:border-l sm:pt-0 sm:pl-8">
           <DisplayNameSection me={me} />
           <IdSection publicId={me.public_id} />

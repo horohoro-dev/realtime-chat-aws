@@ -54,6 +54,11 @@ async function openProfile() {
   return rendered;
 }
 
+async function reopenProfile() {
+  fireEvent.click(screen.getByRole("button", { name: /^プロフィール（/ }));
+  await screen.findByRole("dialog", { name: "プロフィール" });
+}
+
 function imageSrc(element: HTMLElement) {
   return element.querySelector("img")?.getAttribute("src") ?? null;
 }
@@ -333,6 +338,38 @@ describe("画像", () => {
       expect(imageSrc(profileButton())).toBe(NEW_AVATAR_URL);
     });
     expect(received.complete).toHaveBeenCalledTimes(2);
+  });
+
+  it("変えている途中で閉じて開き直すと、読み込み中の印と押せないボタンを出し、終わった結果も出す", async () => {
+    serveAvatarChange((call) =>
+      call === 1
+        ? HttpResponse.json({ status: "scanning" }, { status: 202 })
+        : HttpResponse.json({ status: "infected" }),
+    );
+
+    await openProfile();
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    await chooseAvatar(fakeFile("face.png", "image/png", 3));
+    await screen.findByText("画像を変えています…");
+    fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" });
+    await vi.waitFor(() => {
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    });
+
+    await reopenProfile();
+    expect(screen.getByText("画像を変えています…")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "画像を変える" })).toBeDisabled();
+
+    fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" });
+    await vi.waitFor(() => {
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    });
+    await vi.advanceTimersByTimeAsync(2_000);
+    await reopenProfile();
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "画像を変えられませんでした。別の画像を選んでください。",
+    );
   });
 
   it.each(["failed", "infected"])(
