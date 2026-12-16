@@ -140,6 +140,24 @@ describe("上のバーから引き出すルームの一覧", () => {
     expect(receive).toHaveBeenCalledExactlyOnceWith({ name: "読書会" });
   });
 
+  it("開いている間は、上のバーの開いたボタンと同じ位置に閉じるボタンを出し、押すと閉じる", async () => {
+    renderRoute("/rooms/3");
+    const trigger = await screen.findByRole("button", { name: "ルームの一覧を開く" });
+    act(() => {
+      trigger.focus();
+    });
+
+    const drawer = await openDrawer();
+    fireEvent.click(within(drawer).getByRole("button", { name: "ルームの一覧を閉じる" }));
+
+    await waitFor(() => {
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    });
+    await waitFor(() => {
+      expect(trigger).toHaveFocus();
+    });
+  });
+
   it("Esc を押すと閉じる", async () => {
     renderRoute("/rooms/3");
 
