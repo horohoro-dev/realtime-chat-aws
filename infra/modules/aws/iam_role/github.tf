@@ -281,19 +281,18 @@ resource "aws_iam_policy" "github_deploy_lambda" {
   policy = jsonencode({
     Version = "2012-10-17"
     Statement = [
-      # lambroll deploy は、関数がなければ作り、設定とコードを更新して版を発行し、別名 current をその版に付け替え、
-      # 残す数を超えた古い版を消す。lambroll diff と lambroll versions は、関数と版と別名とタグを読む
+      # lambroll deploy（v1.6.1）が呼ぶ操作。関数がなければ CreateFunction（Publish あり）と CreateAlias、
+      # あれば UpdateFunctionConfiguration、UpdateFunctionCode（Publish あり）、UpdateAlias、
+      # 古い版の一覧と削除。どちらも GetFunction と GetFunctionConfiguration で状態を待つ。
+      # PublishVersion は、Publish を付けた作成と更新で要るかが文書から読み取れないので含める
       {
         Sid    = "LambrollDeploy"
         Effect = "Allow"
         Action = [
           "lambda:CreateAlias",
           "lambda:CreateFunction",
-          "lambda:GetAlias",
           "lambda:GetFunction",
           "lambda:GetFunctionConfiguration",
-          "lambda:ListAliases",
-          "lambda:ListTags",
           "lambda:ListVersionsByFunction",
           "lambda:PublishVersion",
           "lambda:UpdateAlias",
@@ -317,11 +316,16 @@ resource "aws_iam_policy" "github_deploy_lambda" {
           "${format(local.github_deploy_arn_prefix, "lambda")}:function:${name}:*"
         ]
       },
-      # VPC の中に置く関数の作成と設定の更新では、Lambda が呼び出し元の権限でサブネットと SG と VPC を読む
+      # VPC の中に置く関数の作成と設定の更新で、呼び出し元に要る権限（Lambda の文書の VPC の設定の節）
       {
-        Sid      = "LambdaVpcRead"
-        Effect   = "Allow"
-        Action   = ["ec2:DescribeSecurityGroups", "ec2:DescribeSubnets", "ec2:DescribeVpcs"]
+        Sid    = "LambdaVpcRead"
+        Effect = "Allow"
+        Action = [
+          "ec2:DescribeSecurityGroups",
+          "ec2:DescribeSubnets",
+          "ec2:DescribeVpcs",
+          "ec2:GetSecurityGroupsForVpc",
+        ]
         Resource = "*"
       },
       {
@@ -342,7 +346,7 @@ resource "aws_iam_policy" "github_deploy_lambda" {
       {
         Sid      = "LambrollParameters"
         Effect   = "Allow"
-        Action   = ["ssm:GetParameter", "ssm:GetParameters"]
+        Action   = "ssm:GetParameter"
         Resource = "${format(local.github_deploy_arn_prefix, "ssm")}:parameter${var.github_deploy.lambroll_parameter_prefix}/*"
       },
     ]
