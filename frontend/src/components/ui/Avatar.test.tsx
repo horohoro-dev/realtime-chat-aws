@@ -47,6 +47,19 @@ describe("Avatar", () => {
     expect(container.firstElementChild).not.toHaveTextContent("山");
   });
 
+  it("画像を出すときは、IDから決まる色を付けず、白の背景にする", () => {
+    const { container } = render(
+      <Avatar displayName="山田" publicId="k3x9p2mq" avatarUrl="https://example.com/a.webp" />,
+    );
+    const mark = container.firstElementChild;
+    if (mark === null) {
+      throw new Error("Avatar が描かれていません");
+    }
+
+    expect(dyeClass(mark)).toBeUndefined();
+    expect(mark).toHaveClass("bg-white");
+  });
+
   it("画像を読めなければ、頭文字と色に戻す", () => {
     const { container } = render(
       <Avatar
@@ -65,6 +78,7 @@ describe("Avatar", () => {
     expect(container.querySelector("img")).not.toBeInTheDocument();
     expect(container.firstElementChild).toHaveTextContent("山");
     expect(container.firstElementChild?.className).toMatch(/bg-dye-/);
+    expect(container.firstElementChild).not.toHaveClass("bg-white");
   });
 
   it("読めなかった後に別の URL を受けたら、その画像を出す", () => {

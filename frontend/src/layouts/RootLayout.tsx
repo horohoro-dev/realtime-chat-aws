@@ -7,9 +7,11 @@ import { LinkRouterProvider } from "../components/LinkRouterProvider.tsx";
 import { Alert } from "../components/ui/Alert.tsx";
 import { Avatar } from "../components/ui/Avatar.tsx";
 import { Button } from "../components/ui/Button.tsx";
+import { DialogTrigger } from "../components/ui/Dialog.tsx";
 import { Link } from "../components/ui/Link.tsx";
 import { RoomMark } from "../components/ui/RoomMark.tsx";
 import { DisplayNamePage } from "../pages/DisplayNamePage.tsx";
+import { ProfileDialog } from "../pages/ProfileDialog.tsx";
 
 type Me = components["schemas"]["Me"];
 
@@ -93,21 +95,24 @@ function AppBar({ me }: { me: Me | null | undefined }) {
       {me === undefined || me === null ? null : (
         <div className="flex min-w-0 items-center gap-3">
           {displayName === null ? null : (
-            <Link
-              variant="account"
-              href="/profile"
-              aria-label={`プロフィール（${displayName} でログイン中）`}
-            >
-              <Avatar
-                displayName={displayName}
-                publicId={me.public_id}
-                avatarUrl={me.avatar_url}
-                size="sm"
-              />
-              <span className="sr-only min-w-0 sm:not-sr-only">
-                <span className="block truncate">{displayName} でログイン中</span>
-              </span>
-            </Link>
+            <DialogTrigger>
+              <Button
+                variant="account"
+                size="account"
+                aria-label={`プロフィール（${displayName} でログイン中）`}
+              >
+                <Avatar
+                  displayName={displayName}
+                  publicId={me.public_id}
+                  avatarUrl={me.avatar_url}
+                  size="sm"
+                />
+                <span className="sr-only min-w-0 sm:not-sr-only">
+                  <span className="block truncate">{displayName} でログイン中</span>
+                </span>
+              </Button>
+              <ProfileDialog me={{ ...me, display_name: displayName }} />
+            </DialogTrigger>
           )}
           <LogoutButton />
         </div>
