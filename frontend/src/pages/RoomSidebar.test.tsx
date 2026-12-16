@@ -35,10 +35,7 @@ describe("上のバーから引き出すルームの一覧", () => {
 
     const drawer = await openDrawer();
 
-    expect(within(drawer).getByRole("link", { name: "新しいルーム" })).toHaveAttribute(
-      "href",
-      "/rooms/new",
-    );
+    expect(within(drawer).getByRole("button", { name: "新しいルーム" })).toBeInTheDocument();
     expect(await within(drawer).findByRole("link", { name: "雑談" })).toHaveAttribute(
       "aria-current",
       "page",
@@ -80,6 +77,67 @@ describe("上のバーから引き出すルームの一覧", () => {
     await waitFor(() => {
       expect(trigger).toHaveFocus();
     });
+  });
+
+  it("「新しいルーム」で開いたダイアログを Esc で閉じると、引き出しは開いたままで、フォーカスを「新しいルーム」に戻す", async () => {
+    renderRoute("/rooms/3");
+
+    const drawer = await openDrawer();
+    const newRoom = within(drawer).getByRole("button", { name: "新しいルーム" });
+    act(() => {
+      newRoom.focus();
+    });
+    fireEvent.click(newRoom);
+    const dialog = await screen.findByRole("dialog", { name: "新しいルーム" });
+    fireEvent.keyDown(dialog, { key: "Escape" });
+
+    await waitFor(() => {
+      expect(screen.queryByRole("dialog", { name: "新しいルーム" })).not.toBeInTheDocument();
+    });
+    expect(screen.getByRole("dialog", { name: "ルーム" })).toBeInTheDocument();
+    await waitFor(() => {
+      expect(newRoom).toHaveFocus();
+    });
+  });
+
+  it("「新しいルーム」から作ると、ダイアログと引き出しを閉じて作ったルームへ移り、フォーカスを開いたボタンに戻す", async () => {
+    const created = {
+      id: 7,
+      name: "読書会",
+      created_by: alice,
+      created_at: "2026-11-03T09:00:00Z",
+    };
+    const receive = vi.fn();
+    server.use(
+      http.post("/api/rooms/", async ({ request }) => {
+        receive(await request.json());
+        return HttpResponse.json(created, { status: 201 });
+      }),
+      http.get("/api/rooms/7/", () => HttpResponse.json(created)),
+    );
+    const { router } = renderRoute("/rooms/3");
+    const trigger = await screen.findByRole("button", { name: "ルームの一覧を開く" });
+    act(() => {
+      trigger.focus();
+    });
+
+    const drawer = await openDrawer();
+    fireEvent.click(within(drawer).getByRole("button", { name: "新しいルーム" }));
+    const dialog = await screen.findByRole("dialog", { name: "新しいルーム" });
+    fireEvent.change(within(dialog).getByRole("textbox", { name: "ルーム名" }), {
+      target: { value: "読書会" },
+    });
+    fireEvent.click(within(dialog).getByRole("button", { name: "ルームを作成" }));
+
+    expect(await screen.findByRole("heading", { level: 2, name: "読書会" })).toBeInTheDocument();
+    expect(router.state.location.pathname).toBe("/rooms/7");
+    await waitFor(() => {
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    });
+    await waitFor(() => {
+      expect(trigger).toHaveFocus();
+    });
+    expect(receive).toHaveBeenCalledExactlyOnceWith({ name: "読書会" });
   });
 
   it("Esc を押すと閉じる", async () => {

@@ -101,10 +101,7 @@ describe("/ を開いたとき", () => {
     const { router } = renderRoute("/");
 
     const guide = await screen.findByRole("region", { name: "まだルームがありません" });
-    expect(within(guide).getByRole("link", { name: "新しいルーム" })).toHaveAttribute(
-      "href",
-      "/rooms/new",
-    );
+    expect(within(guide).getByRole("button", { name: "新しいルーム" })).toBeInTheDocument();
     expect(within(guide).getByText("k3x9p2mq")).toBeInTheDocument();
     expect(within(guide).getByRole("button", { name: "IDをコピー" })).toBeInTheDocument();
     expect(screen.getByRole("navigation", { name: "ルーム" })).toBeInTheDocument();

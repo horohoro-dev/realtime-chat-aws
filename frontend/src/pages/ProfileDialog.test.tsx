@@ -48,7 +48,7 @@ function profileButton() {
 }
 
 async function openProfile() {
-  const rendered = renderRoute("/rooms/new");
+  const rendered = renderRoute("/");
   fireEvent.click(await screen.findByRole("button", { name: /^プロフィール（/ }));
   await screen.findByRole("dialog", { name: "プロフィール" });
   return rendered;
@@ -103,7 +103,7 @@ afterEach(() => {
 
 describe("プロフィールのダイアログ", () => {
   it("上の帯の自分の紋と表示名を押すと開き、Esc で閉じると押したボタンにフォーカスを戻す", async () => {
-    renderRoute("/rooms/new");
+    renderRoute("/");
     const button = await screen.findByRole("button", {
       name: "プロフィール（alice でログイン中）",
     });
@@ -207,7 +207,8 @@ describe("ID", () => {
     const writeText = stubClipboard(() => Promise.resolve());
 
     await openProfile();
-    expect(await screen.findByText("k3x9p2mq", { selector: "code" })).toBeInTheDocument();
+    const dialog = screen.getByRole("dialog", { name: "プロフィール" });
+    expect(await within(dialog).findByText("k3x9p2mq", { selector: "code" })).toBeInTheDocument();
     vi.useFakeTimers({ shouldAdvanceTime: true });
     fireEvent.click(screen.getByRole("button", { name: "IDをコピー" }));
 

@@ -25,3 +25,16 @@ export async function openLoggedInPage(context: BrowserContext, username: string
   await expect(page.getByText(`${username} でログイン中`)).toBeVisible();
   return page;
 }
+
+// 広い画面のサイドバーの「新しいルーム」から、ルームを作るダイアログを開く。
+// / はルームがあればルームの画面へ移るので、見出しが出て画面が決まってから押す
+export async function openRoomCreateDialog(page: Page): Promise<Locator> {
+  await expect(page.getByRole("heading", { level: 2 }).first()).toBeVisible();
+  await page
+    .getByRole("navigation", { name: "ルーム" })
+    .getByRole("button", { name: "新しいルーム" })
+    .click();
+  const dialog = page.getByRole("dialog", { name: "新しいルーム" });
+  await expect(dialog).toBeVisible();
+  return dialog;
+}

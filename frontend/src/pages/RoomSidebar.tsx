@@ -1,4 +1,4 @@
-import { Menu, Plus } from "lucide-react";
+import { Menu } from "lucide-react";
 import { useParams } from "react-router";
 import { useRooms } from "../api/queries/rooms.ts";
 import { Alert } from "../components/ui/Alert.tsx";
@@ -8,6 +8,7 @@ import { Drawer } from "../components/ui/Drawer.tsx";
 import { Link } from "../components/ui/Link.tsx";
 import { RoomMark } from "../components/ui/RoomMark.tsx";
 import { Skeleton } from "../components/ui/Skeleton.tsx";
+import { NewRoomButton } from "./RoomCreateDialog.tsx";
 
 type SidebarRoomsProps = {
   currentRoomId: number | null;
@@ -52,10 +53,7 @@ export function RoomSidebar({ currentRoomId }: { currentRoomId: number | null })
         <Link variant="quiet" href="/">
           ルーム
         </Link>
-        <Link variant="quiet" href="/rooms/new">
-          <Plus aria-hidden="true" className="size-4" />
-          新しいルーム
-        </Link>
+        <NewRoomButton variant="quiet" />
       </div>
       <div className="min-h-0 flex-1 overflow-y-auto px-2 pb-4">
         <SidebarRooms currentRoomId={currentRoomId} />
@@ -78,10 +76,7 @@ export function RoomSidebarDrawer() {
           {(close) => (
             <nav aria-label="ルーム" className="px-2 pb-4">
               <div className="px-2 pb-2">
-                <Link variant="quiet" href="/rooms/new" onPress={close}>
-                  <Plus aria-hidden="true" className="size-4" />
-                  新しいルーム
-                </Link>
+                <NewRoomButton variant="quiet" onCreated={close} />
               </div>
               <SidebarRooms currentRoomId={currentRoomId} onNavigate={close} />
             </nav>

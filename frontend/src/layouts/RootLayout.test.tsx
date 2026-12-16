@@ -8,12 +8,12 @@ describe("ログインの確認", () => {
   it("未ログイン（403）なら、今の URL を next に付けたログインの画面へのリンクを出す", async () => {
     server.use(http.get("/api/me/", () => new HttpResponse(null, { status: 403 })));
 
-    renderRoute("/rooms/new?from=top#form");
+    renderRoute("/rooms/5?from=top#form");
 
     const link = await screen.findByRole("link", { name: "ログインする" });
     expect(link).toHaveAttribute(
       "href",
-      `/api/login/?next=${encodeURIComponent("/rooms/new?from=top#form")}`,
+      `/api/login/?next=${encodeURIComponent("/rooms/5?from=top#form")}`,
     );
     expect(screen.getByRole("status")).toContainElement(link);
     expect(screen.queryByRole("heading", { level: 2 })).not.toBeInTheDocument();
@@ -24,12 +24,15 @@ describe("ログインの確認", () => {
       http.get("/api/me/", () =>
         HttpResponse.json({ id: 1, public_id: "k3x9p2mq", display_name: "alice" }),
       ),
+      http.get("/api/rooms/", () => HttpResponse.json([])),
     );
 
-    renderRoute("/rooms/new");
+    renderRoute("/");
 
     expect(await screen.findByText("alice でログイン中")).toBeInTheDocument();
-    expect(screen.getByRole("heading", { level: 2 })).toHaveTextContent("新しいルーム");
+    expect(
+      await screen.findByRole("heading", { level: 2, name: "まだルームがありません" }),
+    ).toBeInTheDocument();
   });
 
   it("未ログインなら、ログアウトのボタンを出さない", async () => {
