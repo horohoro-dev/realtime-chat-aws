@@ -12,7 +12,7 @@
 | [overview.md](overview.md) | このリポジトリは何か、作る機能と作らない機能 |
 | [roadmap.md](roadmap.md) | Stepごとの作業計画と、各Stepの完了条件 |
 | [design/architecture.md](design/architecture.md) | AWS構成の全体像と、論点ごとの方針 |
-| [design/service-choices.md](design/service-choices.md) | ecspressoとlambroll、添付の処理のStep Functions、Cognito、ElastiCache、ECS、CloudFrontを選んだ理由と、引き換えにしたこと |
+| [design/choices/](design/choices/README.md) | サービスや道具ごとの、取り入れた理由とメリットとデメリット（ecspressoとlambroll、添付の処理のStep Functions、Cognito、ElastiCache、ECS、CloudFront） |
 | [design/step1-app.md](design/step1-app.md) | Step 1のアプリのモデル、API、画面、仮のログイン |
 | [design/step6-attachments.md](design/step6-attachments.md) | Step 6の添付ファイルのアップロード、検査、サムネイル、失敗の通知 |
 | [design/user-id.md](design/user-id.md) | 利用者のIDと表示名、招待をIDで行うこと、データの移し替え |
