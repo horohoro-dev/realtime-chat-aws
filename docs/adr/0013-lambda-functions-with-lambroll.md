@@ -7,9 +7,25 @@
 
 添付の処理とプロフィール画像のLambdaの関数（6つ）は、コンテナイメージで動きます。関数を作るにはECRにイメージが要ります。
 
-Terraformで関数を作ると、applyの時点でECRにイメージがなければ、関数を作れずにapplyが止まります。ECRのリポジトリもTerraformで作るので、新しい環境では、リポジトリを作るapply、イメージの手での登録、残りのapplyと、手順が分かれます。stgやprdのような環境をTerraformで同じように作れるという目的に合いません。
+### それまでの形
 
-ECSのサービスとタスク定義は、すでにecspressoで管理しています。Terraformは土台（ロール、リポジトリ、Parameter Storeの値）を作り、ecspressoがアプリの配置を受け持ちます。
+- Terraform（`infra/modules/aws/lambda`）が関数を作っていました。作るときのイメージは、`data "aws_ecr_image"`でECRのいちばん新しいイメージを探して使い、その後のイメージの変化は`ignore_changes`で無視していました。
+- イメージの更新は、デプロイのワークフローが`aws lambda update-function-code`で行っていました。
+- 呼び出し側（Step Functions、EventBridge、API）は、別名を付けずに関数を呼んでいました（Step Functionsは`:$LATEST`）。
+
+### 起きた問題
+
+プロフィール画像の関数（avatar-image）を足した変更をprdに出すとき（#338）、次のことが起きました。
+
+1. prdには、avatar-imageのECRのリポジトリがまだありませんでした。リポジトリはTerraformが作るので、イメージを先に登録できませんでした。
+2. prdでplanを作ると、`reading ECR Images: couldn't find resource`で止まりました。`data "aws_ecr_image"`はplanの時点でイメージを読むので、空のリポジトリでは値を返せません。
+3. 避けるには、ECRのリポジトリだけを`-target`でapplyし、手でイメージを登録してから、残りをapplyすることになります。
+
+Terraformを使うのは、stgやprdのような環境を同じ手順で作るためです。新しい環境を作るときだけ手作業が要る形では、その目的に合いません。
+
+問題の元は、関数を作るのに「ECRのリポジトリ → イメージ → 関数」の順番が要り、リポジトリと関数はTerraformが、イメージはワークフローか人が受け持っていたことです。1回のapplyの中に、Terraformの外の作業（イメージの登録）が挟まっていました。
+
+ECSのサービスとタスク定義は、すでにecspressoで管理しています。Terraformは土台（ロール、リポジトリ、Parameter Storeの値）を作り、ecspressoがアプリの配置を受け持ちます。Lambdaも同じ分け方にできます。
 
 ## 決定
 
@@ -20,6 +36,12 @@ ECSのサービスとタスク定義は、すでにecspressoで管理してい�
   1. applyする（許可の作成だけが失敗する）
   2. デプロイのワークフローで、関数と別名を作る
   3. もう一度applyする
+
+### これで問題が解ける理由
+
+- Terraformは、関数もイメージも参照しなくなります。ECRのリポジトリは空のまま作れるので、イメージがなくてもplanとapplyが通ります。
+- 「リポジトリ → イメージ → 関数」の後ろの2つは、デプロイのワークフローの中で続けて行います。stgはイメージをビルドしてpushしてから、prdはstgのイメージを写してから、`lambroll deploy`を動かします。`lambroll deploy`は、関数がなければ作り、あれば更新します。順番がワークフローの中で閉じるので、人がイメージを先に登録する必要がなくなります。
+- 残る順番は、関数を呼ぶ許可だけです。許可は関数の別名に付けるので、別名を作るデプロイの後でないと作れません。これを「apply、デプロイ、もう一度apply」で受けます。手作業はなく、Terraformとワークフローを決まった順に動かすだけで済みます。
 
 ## 検討した案
 
@@ -56,3 +78,29 @@ ECSのサービスとタスク定義は、すでにecspressoで管理してい�
 - 新しい環境では、applyを2回します。
 - 関数の設定（メモリ、タイムアウト、環境変数など）がTerraformから`function.json`に移り、Terraformのplanには出ません。
 - 古い版を消すために、デプロイのロールに版の削除の権限が要ります（`--keep-versions 3`）。
+
+### 移すときに起きたこと：planの循環
+
+すでにある環境（stg）でこの変更をapplyするとき、同じapplyで次の2つが起きます。
+
+- 関数を`removed`でTerraformの管理から外す（stateから消すだけで、AWSの関数は残す）
+- scan-resultを呼ぶ許可を作り直す（`qualifier = "current"`が加わるので、置き換えになる）
+
+最初の変更（#343）では、作り直しの間に許可がなくなる時間を避けようとして、許可に`create_before_destroy`を付けていました。stgのplanは、次のエラーで止まりました。
+
+```
+Error: Cycle:
+  module.lambda.aws_lambda_function.scan_result (forget)
+  module.lambda.aws_lambda_permission.scan_result_from_eventbridge (destroy deposed ...)
+  module.lambda.aws_lambda_permission.scan_result_from_eventbridge
+```
+
+原因は、古い許可がstateの上でscan-resultの関数に依存していたことです（古い設定では、許可の`function_name`が関数のリソースを参照していた）。
+
+- 依存があるので、Terraformは「古い許可を消す」を「関数を管理から外す」より前に置きます。
+- `create_before_destroy`を付けると、「新しい許可を作る」を「古い許可を消す」より前に置きます。
+- この2つの順番に、`create_before_destroy`が依存先（ここでは関数）の扱いに加える順番が組み合わさり、エラーに出た3つの処理が互いの終わりを待つ形になりました。`create_before_destroy`を外すとplanが通ったので、循環の元はこの組み合わせです。Terraformが依存先のforgetをどの順に置くかの細かい規則までは、確かめていません。
+
+`terraform validate`は、stateを読まないので、このエラーを出しません。stgのstateでplanを作って初めて分かりました。
+
+`create_before_destroy`を外して直しました（#344）。既定の順番では、古い許可を消し、関数を管理から外し、新しい許可を作ります。新しい許可は関数のリソースを参照しない（名前の文字列と`qualifier`で指す）ので、関数を外す処理を待つ必要がなく、循環しません。代わりに、古い許可を消してから新しい許可ができるまでの数秒、EventBridgeはscan-resultを呼べません。添付やプロフィール画像を送っていないときにapplyして避けます。新しい環境では古い許可がないので、この置き換えは起きません。
