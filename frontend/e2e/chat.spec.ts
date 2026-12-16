@@ -1,5 +1,5 @@
 import { expect, test as it, type Page, type WebSocket } from "@playwright/test";
-import { fillIn, openLoggedInPage } from "./session.ts";
+import { fillIn, openLoggedInPage, openRoomCreateDialog } from "./session.ts";
 import { e2eUsers } from "./users.ts";
 
 function waitForRoomSocket(page: Page, roomId = "\\d+"): Promise<WebSocket> {
@@ -68,10 +68,11 @@ it("2人の利用者が同じルームでメッセージを送り合える", asy
     await alice.clock.install();
     await bob.clock.install();
 
-    await alice.goto("/rooms/new");
-    await fillIn(alice.getByRole("textbox", { name: "ルーム名" }), roomName);
+    const createDialog = await openRoomCreateDialog(alice);
+    await fillIn(createDialog.getByRole("textbox", { name: "ルーム名" }), roomName);
     const aliceSocketCreated = waitForRoomSocket(alice);
-    await alice.getByRole("button", { name: "ルームを作成" }).click();
+    await createDialog.getByRole("button", { name: "ルームを作成" }).click();
+    await expect(createDialog).toBeHidden();
     await expect(alice).toHaveURL(/\/rooms\/\d+$/);
     await expect(alice.getByRole("heading", { name: roomName })).toBeVisible();
     const aliceSocket = await aliceSocketCreated;
@@ -133,9 +134,9 @@ it("メッセージが画面に収まらないとき、ページ全体はスク�
   const context = await browser.newContext({ viewport: { width: 1280, height: 700 } });
   try {
     const page = await openLoggedInPage(context, e2eUsers.bob);
-    await page.goto("/rooms/new");
-    await fillIn(page.getByRole("textbox", { name: "ルーム名" }), roomName);
-    await page.getByRole("button", { name: "ルームを作成" }).click();
+    const createDialog = await openRoomCreateDialog(page);
+    await fillIn(createDialog.getByRole("textbox", { name: "ルーム名" }), roomName);
+    await createDialog.getByRole("button", { name: "ルームを作成" }).click();
     await expect(page.getByRole("heading", { name: roomName })).toBeVisible();
 
     // 送った順に表示されるのを待ってから次を送る

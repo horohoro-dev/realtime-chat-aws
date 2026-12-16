@@ -1,12 +1,11 @@
-import { Plus } from "lucide-react";
 import { useId } from "react";
 import { Navigate } from "react-router";
 import { useRooms } from "../api/queries/rooms.ts";
 import { Alert } from "../components/ui/Alert.tsx";
-import { Link } from "../components/ui/Link.tsx";
 import { PublicIdField } from "../components/ui/PublicIdField.tsx";
 import { useSignedInUser } from "../hooks/useSignedInUser.ts";
 import { readLastRoomId } from "../lastRoom.ts";
+import { NewRoomButton } from "./RoomCreateDialog.tsx";
 import { RoomSidebar } from "./RoomSidebar.tsx";
 
 function NoRooms({ publicId }: { publicId: string }) {
@@ -24,10 +23,7 @@ function NoRooms({ publicId }: { publicId: string }) {
           ルームを作るか、ほかの人にルームへ招待してもらいましょう。招待してもらうときは、次のIDを相手に伝えてください。
         </p>
       </div>
-      <Link variant="primary" href="/rooms/new">
-        <Plus aria-hidden="true" className="size-4" strokeWidth={2.5} />
-        新しいルーム
-      </Link>
+      <NewRoomButton variant="primary" />
       <PublicIdField publicId={publicId} />
     </section>
   );

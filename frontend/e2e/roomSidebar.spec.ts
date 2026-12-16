@@ -2,11 +2,19 @@ import { expect, test as it, type Page } from "@playwright/test";
 import { fillIn, openLoggedInPage } from "./session.ts";
 import { e2eUsers } from "./users.ts";
 
-async function createRoom(page: Page, name: string) {
-  await page.goto("/rooms/new");
-  await fillIn(page.getByRole("textbox", { name: "ルーム名" }), name);
-  await page.getByRole("button", { name: "ルームを作成" }).click();
+// 引き出したサイドバーの「新しいルーム」から作る。作ると、ダイアログと引き出しの両方が閉じる
+async function createRoomFromDrawer(page: Page, name: string) {
+  const openButton = page.getByRole("button", { name: "ルームの一覧を開く" });
+  await openButton.click();
+  const drawer = page.getByRole("dialog", { name: "ルーム" });
+  await drawer.getByRole("button", { name: "新しいルーム" }).click();
+  const dialog = page.getByRole("dialog", { name: "新しいルーム" });
+  await fillIn(dialog.getByRole("textbox", { name: "ルーム名" }), name);
+  await dialog.getByRole("button", { name: "ルームを作成" }).click();
   await expect(page.getByRole("heading", { level: 2, name })).toBeVisible();
+  await expect(dialog).toBeHidden();
+  await expect(drawer).toBeHidden();
+  await expect(openButton).toBeFocused();
 }
 
 it("幅 1024px 未満では、上のバーのボタンからルームの一覧を引き出して切り替える", async ({
@@ -18,8 +26,8 @@ it("幅 1024px 未満では、上のバーのボタンからルームの一覧�
   const context = await browser.newContext({ viewport: { width: 390, height: 844 } });
   try {
     const page = await openLoggedInPage(context, e2eUsers.alice);
-    await createRoom(page, firstRoom);
-    await createRoom(page, secondRoom);
+    await createRoomFromDrawer(page, firstRoom);
+    await createRoomFromDrawer(page, secondRoom);
     const secondRoomUrl = page.url();
 
     // 広い画面のサイドバーは隠れている
@@ -33,7 +41,7 @@ it("幅 1024px 未満では、上のバーのボタンからルームの一覧�
     await expect
       .poll(() => drawer.boundingBox())
       .toEqual({ x: 0, y: 48, width: 390, height: 844 - 48 });
-    await expect(drawer.getByRole("link", { name: "新しいルーム" })).toBeVisible();
+    await expect(drawer.getByRole("button", { name: "新しいルーム" })).toBeVisible();
 
     await drawer.getByRole("link", { name: firstRoom }).click();
     await expect(drawer).toBeHidden();
