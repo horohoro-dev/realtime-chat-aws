@@ -1,48 +1,52 @@
 # realtime-chat-aws
 
 作成日：2026-11-25
-更新日：2026-12-14
+更新日：2026-12-16
 
-ルーム（チャットの部屋）の中で、メッセージや画像、動画、PDFを送り合えるチャットサービスをAWS上に作るリポジトリです。主題はインフラ、CI/CD、セキュリティ、運用です。フロントエンドとバックエンドはインフラの上で動かすための最小限にしています。
+メッセージや画像、動画、PDFを送り合えるチャットサービスを、AWS上に本番環境と検証環境の2つで動かしているリポジトリです。主題はインフラ、CI/CD、セキュリティ、運用で、フロントエンドとバックエンドは最小限にしています。
 
-- 初めて読む方は[docs/overview.md](docs/overview.md)から読んでください。何を作り、何を作らないかをまとめています。
-- AWS構成の全体像は[docs/design/architecture.md](docs/design/architecture.md)、構成を選んだ理由は[docs/adr/](docs/adr/README.md)にあります。
-- 文書の一覧と用語表は[docs/README.md](docs/README.md)、リポジトリのフォルダ構成は[INDEX.md](INDEX.md)にあります。
+## 構成図
 
-## リポジトリにあるもの
+![AWSの構成図（本番環境）](docs/drawio/01_aws_realtime_chat/aws-overview.svg)
 
-- バックエンド（Django、Django Channels）とフロントエンド（React、Vite）。ルーム、メンバーの招待、WebSocketでのメッセージの送受信、画像、動画、PDFの添付、Cognitoのログイン
-- 添付ファイルとプロフィール画像を処理するLambda（`backend/ops/step-functions/`、`backend/ops/avatar/`）
-- stgとprdのTerraform（`infra/`）
-- 検査とテストの入口（Makefile）
-- GitHub ActionsのCIと、stgとprdへのデプロイ。Dependabot、issueとPRのテンプレート
-- Claude Codeの設定とskill
-- 構成の全体像、作業計画、ADR、運用の手順
+## 構成のポイント
 
-## 構成
+- インターネットからの入口はCloudFrontだけにし、WAFを付けています。ALBは公開せず、CloudFrontからのリクエストだけを受けます。
+- チャットのメッセージはWebSocketで届けます。アプリのタスクが複数あっても全員に届くように、タスクの間の配信にElastiCacheを使っています。
+- 添付ファイルは、GuardDutyのマルウェア検査を通ったものだけをStep FunctionsとLambdaで表示用に変換します。動画の圧縮のような重い処理をアプリの外に出すことで、チャットの応答を遅くせず、複数の添付も同時に処理できます。処理に失敗するとSlackに通知が来ます。
+- 本番環境はアプリ（ECS）とデータベース（RDS）を2つのAZ（アベイラビリティーゾーン。互いに離れた場所にあるデータセンターの群）に置き、片方が止まっても動き続けるようにしています。
+- 使わない時間帯（3:00〜12:00）はアプリとデータベースを自動で止めて、費用を抑えています。
 
-```
-ブラウザ → CloudFront ＋ WAF → ALB → ECS on Fargate（Django、2つの AZ）
-                                          ├─ RDS for PostgreSQL（メッセージの保存）
-                                          ├─ ElastiCache（タスクの間のメッセージの配信）
-                                          └─ S3（添付ファイル）→ Step Functions ＋ Lambda（サムネイル）
-```
+構成や技術を選んだ理由と、比べたほかの案は[ADR（設計の判断の記録）](docs/adr/README.md)に1件ずつ残しています。
 
-詳しくは[docs/design/architecture.md](docs/design/architecture.md)にあります。
+## CI/CD
 
-## 開発の始め方
+- PRを出すと、lint、テスト、E2Eテスト、Trivyでの脆弱性の検査が動きます。
+- 検査もデプロイも、変更のあったファイルに関係するものだけを動かし、待ち時間を減らしています。文書だけを変えたPRでは、テストは動きません。
+- developにマージすると検証環境に自動でデプロイし、mainにマージすると承認の後に本番環境にデプロイします。本番環境には、検証環境で動作を確かめたものと同じコンテナイメージを使います。
+- デプロイの後にデータベースへの接続を確かめ、失敗したら前の版に戻します。
+- GitHub ActionsからAWSへは一時的な権限（OIDC）で接続し、アクセスキーを保存していません。
 
-1. [docs/development/local-setup.md](docs/development/local-setup.md)の手順で開発者のPCで動かします。
-2. `make help`で検査とテストの入口の一覧を見られます。
+## 今後の課題
 
-ブランチとPRの決まりは[docs/development/contributing.md](docs/development/contributing.md)にあります。
+- 監視とアラート（CloudWatchのアラームとSlackへの通知）を作っている途中です。
+- SLO（サービスの品質の目標値）を決め、わざと障害を起こして対応を記録する試験はこれからです。
+- ログとセキュリティの検知の結果を集める専用のAWSアカウントを、アカウントの数の上限のためにまだ作れていません。
+
+## 使った技術
 
 | 種類 | 使うもの |
 |---|---|
-| バックエンド | Python、Django、Django REST framework、uv |
-| フロントエンド | TypeScript、React、Vite、React Aria Components、Tailwind CSS、pnpm |
-| インフラ | Terraform、AWS |
-| CI/CD | GitHub Actions |
+| インフラ | AWS、Terraform、ecspresso、lambroll |
+| CI/CD | GitHub Actions、Trivy |
+| バックエンド | Python、Django、Django Channels |
+| フロントエンド | TypeScript、React、Vite |
+
+## 詳しい文書
+
+- [構成の全体像](docs/design/architecture.md)
+- [サービスや道具を選んだ理由](docs/design/choices/README.md)
+- [作業計画](docs/roadmap.md)
 
 ## ライセンス
 
