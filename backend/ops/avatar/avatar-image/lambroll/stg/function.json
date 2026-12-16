@@ -1,0 +1,21 @@
+{
+  "Architectures": [
+    "x86_64"
+  ],
+  "Code": {
+    "ImageUri": "{{ must_env `IMAGE_URI` }}"
+  },
+  "Environment": {
+    "Variables": {
+      "ATTACHMENTS_BUCKET": "{{ ssm `/realtime-chat/stg/lambroll/attachments-bucket` }}"
+    }
+  },
+  "EphemeralStorage": {
+    "Size": 512
+  },
+  "FunctionName": "rc-avatar-image-stg",
+  "MemorySize": 1024,
+  "PackageType": "Image",
+  "Role": "{{ ssm `/realtime-chat/stg/lambroll/avatar-image/role-arn` }}",
+  "Timeout": 30
+}

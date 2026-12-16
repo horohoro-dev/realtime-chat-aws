@@ -1,0 +1,21 @@
+{
+  "Architectures": [
+    "x86_64"
+  ],
+  "Code": {
+    "ImageUri": "{{ must_env `IMAGE_URI` }}"
+  },
+  "Environment": {
+    "Variables": {
+      "ATTACHMENTS_BUCKET": "{{ ssm `/realtime-chat/prd/lambroll/attachments-bucket` }}"
+    }
+  },
+  "EphemeralStorage": {
+    "Size": 2048
+  },
+  "FunctionName": "rc-compress-video-prd",
+  "MemorySize": 3008,
+  "PackageType": "Image",
+  "Role": "{{ ssm `/realtime-chat/prd/lambroll/compress-video/role-arn` }}",
+  "Timeout": 900
+}

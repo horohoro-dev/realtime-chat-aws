@@ -5,3 +5,7 @@ output "ecspresso_prefix" {
 output "frontend_prefix" {
   value = "/realtime-chat/${var.env}/frontend"
 }
+
+output "lambroll_prefix" {
+  value = "/realtime-chat/${var.env}/lambroll"
+}

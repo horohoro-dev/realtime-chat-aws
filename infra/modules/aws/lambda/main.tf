@@ -53,8 +53,9 @@ locals {
 }
 
 # 関数を作るときだけ、ECR にある最も新しいイメージを使う。
-# その後のイメージの更新は、デプロイのワークフロー（.github/workflows/deploy-step-functions-stg.yml、deploy-avatar-stg.yml）が
-# update-function-code で行うので、関数の image_uri の変化は無視する
+# その後のイメージの更新は、デプロイのワークフロー（.github/workflows/deploy-step-functions-<env>.yml、deploy-avatar-<env>.yml）が
+# lambroll deploy で行うので、関数の image_uri の変化は無視する。
+# lambroll の設定（backend/ops/<まとまり>/<関数>/lambroll/<env>/function.json）は、ここと同じ設定にする
 data "aws_ecr_image" "initial" {
   for_each        = local.function_names
   repository_name = var.ecr_repository_names[each.key]
@@ -74,7 +75,9 @@ resource "aws_ecr_repository_policy" "lambda_pull" {
         Principal = { Service = "lambda.amazonaws.com" }
         Action    = ["ecr:BatchGetImage", "ecr:GetDownloadUrlForLayer"]
         Condition = {
-          StringLike = { "aws:sourceArn" = "${local.function_arn_prefix}${each.value}" }
+          StringLike = {
+            "aws:sourceArn" = ["${local.function_arn_prefix}${each.value}", "${local.function_arn_prefix}${each.value}:*"]
+          }
         }
       }
     ]

@@ -296,7 +296,7 @@ Choice：結果が failed、infected、または表示用が failed → Fail（�
 - サムネイルと表示用のファイルを作るLambdaはVPCの外に置く。S3にしか触らないので、NATを通さずに済む。
 - 結果を知らせるLambdaと検査の結果を知らせるLambdaはVPCの中（プライベートサブネット）に置き、内部向けのALBにHTTPSで送る。2つは同じSG（`rc-notify-result-<env>`）とトークンのシークレットを使い、ALBのSGにこのSGからの443を足す。トークンはSecrets ManagerからNATインスタンスを通って読む。実行ロールは関数ごとに分ける。
 - 検査の結果を知らせるLambdaは、EventBridgeから非同期で呼ばれる。APIが5xxを返すか応えないとき、4xxを返したときは、例外を投げてLambdaの非同期呼び出しの再試行（既定で2回）に任せる。夜間にAPIを止めている間（6.7）は届かないが、その間はメッセージを送れないので、新しい検査も起きない。
-- Lambdaのイメージの更新は、デプロイのワークフローが`aws lambda update-function-code`で行う。Terraformは関数を作るだけで、イメージのURIの変化を無視する（`ignore_changes`）。Step Functionsは`$LATEST`を呼ぶ。
+- Lambdaのイメージと設定の更新は、デプロイのワークフローが`lambroll deploy`で行う（[アプリのデプロイ](cicd/app-deploy.md)の「Lambdaの関数」）。Terraformも関数を作り、イメージのURIの変化を無視する（`ignore_changes`）。Step Functionsは`$LATEST`を呼ぶ。
 
 動画の関数：
 

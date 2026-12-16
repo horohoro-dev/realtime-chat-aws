@@ -47,6 +47,7 @@ module "iam_role" {
     frontend_bucket_arn                     = module.s3.arn_frontend
     cloudfront_distribution_arn             = module.cloudfront.distribution_arn
     frontend_parameter_prefix               = module.parameter_store.frontend_prefix
+    lambroll_parameter_prefix               = module.parameter_store.lambroll_prefix
     lambda_ecr_repository_arns              = values(merge(module.ecr.arns_step_functions, module.ecr.arns_avatar))
     lambda_function_names                   = values(module.lambda.function_names)
   }
@@ -463,6 +464,25 @@ module "parameter_store" {
   frontend = {
     "bucket-name"                = module.s3.bucket_frontend
     "cloudfront-distribution-id" = module.cloudfront.distribution_id
+  }
+  # backend/ops/<まとまり>/<関数>/lambroll/<env>/function.json が読む関数の設定。
+  # function.json は値をそのまま埋め込むので、リストは JSON の配列の文字列にする
+  lambroll = {
+    "attachments-bucket"                      = module.s3.bucket_attachments
+    "compress-image/role-arn"                 = module.iam_role.role_arn_attachments_processing
+    "thumbnail-pdf/role-arn"                  = module.iam_role.role_arn_attachments_processing
+    "compress-video/role-arn"                 = module.iam_role.role_arn_compress_video
+    "avatar-image/role-arn"                   = module.iam_role.role_arn_avatar_image
+    "notify-result/role-arn"                  = module.iam_role.role_arn_attachments_notify_result
+    "notify-result/api-url"                   = local.attachments.results_api_url
+    "notify-result/internal-token-secret-arn" = module.secrets_manager.arn_internal_token
+    "notify-result/subnet-ids"                = jsonencode(values(local.private_subnet_ids))
+    "notify-result/security-group-ids"        = jsonencode([module.security_group.notify_result_id])
+    "scan-result/role-arn"                    = module.iam_role.role_arn_attachments_scan_result
+    "scan-result/api-url"                     = local.attachments.scan_results_api_url
+    "scan-result/internal-token-secret-arn"   = module.secrets_manager.arn_internal_token
+    "scan-result/subnet-ids"                  = jsonencode(values(local.private_subnet_ids))
+    "scan-result/security-group-ids"          = jsonencode([module.security_group.notify_result_id])
   }
 }
 
