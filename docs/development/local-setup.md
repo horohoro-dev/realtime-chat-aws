@@ -30,7 +30,7 @@
    1. 初回は`frontend/`で`pnpm exec playwright install chromium`を実行してブラウザを入れます。
    2. `make db-up`でPostgreSQLとValkeyを起動しておきます。WebSocketの配信にValkeyを使います。既定の接続先は開発のDjangoと同じ`redis://127.0.0.1:6379/0`で、ほかの接続先は`E2E_CHANNEL_LAYER_URL`で渡します。配信はValkeyのPub/Subで、DBの番号では分かれないので、channel layerのprefixを`e2e`にして開発のDjangoと配信が混ざらないようにしています。
    3. `make e2e`を実行します。Playwright（`frontend/playwright.config.ts`の`webServer`）が次の2つを起動し、テストが終わると止めます。
-      - Django（`http://127.0.0.1:8001`、設定は`config.settings.e2e`）。WebSocketを受けるため、`runserver`ではなくASGIのサーバー（uvicorn）で動かします。起動の前に`manage.py prepare_e2e`が、E2EのDBがなければ作り、マイグレーションを適用し、テストの利用者`e2e-alice`、`e2e-bob`、`e2e-carol`を作ります。
+      - Django（`http://127.0.0.1:8001`、設定は`config.settings.e2e`）。WebSocketを受けるため、`runserver`ではなくASGIのサーバー（uvicorn）で動かします。起動の前に`manage.py prepare_e2e`が、E2EのDBがなければ作り、マイグレーションを適用し、テストの利用者`e2e-alice`、`e2e-bob`、`e2e-carol`、`e2e-dave`を作ります。`e2e-dave`はプロフィールの画面のテストだけが使います。このテストは表示名を変えるので、ほかのテストと利用者を分けています。
       - 画面をビルドして配信する`vite preview`（`http://localhost:4173`）。`/api`へのリクエストと`/ws`のWebSocketは8001番のDjangoに転送します。画面とAPIが同じオリジンになるので、セッションCookieとCSRFトークンがそのまま使えます。
    - E2EのDBは開発に使うDBと分けます。既定は`postgres://postgres:postgres@localhost:5432/e2e`で、ほかの接続先は`E2E_DATABASE_URL`で渡します（例：`E2E_DATABASE_URL=postgres://postgres:postgres@localhost:5433/e2e make e2e`）。`DATABASE_URL`はE2Eでは使いません。
    - テストの利用者のパスワードは公開してよいテスト用の固定の値で、`frontend/e2e/users.ts`にあります。E2EのDBのほかでは使いません。
@@ -50,6 +50,7 @@
 | `mk/lambda.mk` | Lambdaのコンテナイメージを手元で起動して呼ぶ入口（`run-local`、`invoke-local`） |
 | `backend/Makefile`、`frontend/Makefile` | 上の`.mk`をincludeし、サービスに固有の入口（`migrate`、`schema`、`gen-api`、`e2e`など）を足す |
 | `backend/ops/step-functions/*/Makefile` | 添付の処理のLambdaごとの入口。`mk/python.mk`、`mk/aws.mk`、`mk/lambda.mk`をincludeする。リポジトリ直下の`*-step-functions`の入口がすべてのフォルダを順に呼ぶ |
+| `backend/ops/avatar/*/Makefile` | プロフィール画像のLambdaごとの入口。`mk/python.mk`、`mk/aws.mk`、`mk/lambda.mk`をincludeする。リポジトリ直下の`*-avatar`の入口がすべてのフォルダを順に呼ぶ |
 
 サービスを足すときは、次の3つを行います。
 

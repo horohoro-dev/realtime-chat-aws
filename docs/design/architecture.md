@@ -10,7 +10,8 @@
 - アプリはECS on Fargateで動かし、プライベートサブネットに置きます。外への通信はNATインスタンスが中継します。
 - チャットのリアルタイム通信はWebSocketで行います。ALBがWebSocketをそのままECSに通し、複数のタスクの間のメッセージの配信はElastiCache（Valkey）のPub/Subで行います（[ADR-0001](../adr/0001-realtime-websocket-elasticache.md)）。
 - 添付ファイルはブラウザからS3に直接アップロードします。アップロードの完了とGuardDutyの検査の結果がそろったら、APIが添付ごとにStep Functionsの実行を始め、ファイルの種類ごとにLambdaで表示用のファイルとサムネイルを作ります（[ADR-0009](../adr/0009-attachment-processing-step-functions.md)）。
-- API Gatewayは使いません。LambdaはStep Functionsの中の処理と、GuardDutyの検査の結果をAPIに知らせることにだけ使います。
+- プロフィール画像も、ブラウザから添付と同じS3のバケットに直接アップロードし、GuardDutyで検査します。検査を通ったら、APIがLambdaを同期で呼んで画像を作ります（[プロフィールの設計](profile.md)の3、[ADR-0012](../adr/0012-avatar-without-step-functions.md)）。
+- API Gatewayは使いません。LambdaはStep Functionsの中の処理、GuardDutyの検査の結果をAPIに知らせること、APIが呼ぶプロフィール画像の作成にだけ使います。
 
 ## 2. 構成図（目標の形）
 
@@ -48,6 +49,10 @@ Route 53 → CloudFront ＋ WAF
                                サムネイル）     サムネイル）     PDF を写す）
                                     \             |            /
                            元のファイルを消す → 結果を API に通知 → WebSocket で画面に反映
+
+プロフィール画像：S3（avatar-uploads/）→ GuardDuty → EventBridge → 検査の結果の Lambda → API が記録
+                  → 検査を通ったら、API がプロフィール画像の Lambda を同期で呼ぶ → S3（avatars/）
+                  → API が署名付き GET の URL で配る
 
 失敗したとき：Step Functions の失敗 → EventBridge → SNS → Slack
 監視：CloudWatch のアラーム → SNS → Slack
@@ -110,6 +115,7 @@ Step 1ではメッセージを数秒ごとに取りに行く方式（ポーリ�
 
 - LambdaはStep Functionsの中のサムネイル作りと、表示用の画像と動画の作成、結果をAPIに知らせる処理に使います。どれもコンテナイメージのLambdaにします。動画の圧縮はffmpegが要り、1回の上限はLambdaの上限の15分です。添付できる動画の大きさは100 MBまでにします。
 - GuardDutyの検査の結果のイベント（EventBridge）を受けてAPIに知らせる処理にも、Lambdaを使います（[ADR-0009](../adr/0009-attachment-processing-step-functions.md)）。
+- プロフィール画像を作るLambda（`rc-avatar-image-<env>`）は、Step Functionsを通さず、APIが同期で呼びます（[ADR-0012](../adr/0012-avatar-without-step-functions.md)）。VPCの外に置き、実行ロールは`avatar-uploads/`の読み取りと削除、`avatars/`への書き込みだけを許します。
 - API Gatewayは使いません。APIはALBとECSで受けます。入口を2つにすると、認証とWAFの設定が2か所に分かれるためです。
 
 ### 3.5 ネットワーク
@@ -132,8 +138,9 @@ Step 1ではメッセージを数秒ごとに取りに行く方式（ポーリ�
 
 方針（決定）：添付ファイルのS3のバケット（`rc-attachments-<env>`）は、バックアップを取らず、バージョニングもしません（[Step 6の設計](step6-attachments.md)の6.1）。
 
-- オブジェクトは作ってから90日で消える一時的なデータで、添付を消す機能も上書きもありません（キーは毎回新しいUUID）。
+- 添付のオブジェクトは作ってから90日で消える一時的なデータで、添付を消す機能も上書きもありません（キーは毎回新しいUUID）。
 - 誤って消しうるのはTerraformの操作だけなので、バケットに`prevent_destroy`を付けて防ぎます。
+- 同じバケットの`avatars/`のプロフィール画像は期限を付けずに残し、古い画像はAPIが消します。失っても利用者が上げ直せるので、バックアップは取りません。
 
 方針（決定）：
 

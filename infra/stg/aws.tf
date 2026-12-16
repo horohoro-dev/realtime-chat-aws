@@ -23,6 +23,10 @@ module "iam_role" {
       bucket_arn        = module.s3.arn_attachments
       state_machine_arn = module.step_functions.arn_attachments
     }
+    api_avatars = {
+      bucket_arn   = module.s3.arn_attachments
+      function_arn = module.lambda.arn_avatar_image
+    }
   }
   github_deploy = {
     repository               = local.github_repository
@@ -47,20 +51,20 @@ module "iam_role" {
     cloudfront_distribution_arn = module.cloudfront.distribution_arn
     frontend_parameter_prefix   = module.parameter_store.frontend_prefix
 
-    step_functions_ecr_repository_arns   = values(module.ecr.arns_step_functions)
-    step_functions_lambda_function_names = values(module.lambda.function_names)
+    lambda_ecr_repository_arns = values(merge(module.ecr.arns_step_functions, module.ecr.arns_avatar))
+    lambda_function_names      = values(module.lambda.function_names)
   }
-  # prd には、stg で DB への接続を確かめたイメージと、stg の添付の処理の関数が動かしているイメージを、
+  # prd には、stg で DB への接続を確かめたイメージと、stg の Lambda の関数（添付の処理とプロフィール画像）が動かしているイメージを、
   # 同じダイジェストのまま写して使う
   github_image_source = {
-    repository                           = local.github_repository
-    owner_id                             = local.github_owner_id
-    repository_id                        = local.github_repository_id
-    environment                          = local.prd_deploy_environment
-    ecr_repository_arn                   = module.ecr.arn_backend
-    verified_image_tag_parameter_name    = local.verified_image_tag_parameter_name_backend
-    step_functions_ecr_repository_arns   = values(module.ecr.arns_step_functions)
-    step_functions_lambda_function_names = values(module.lambda.function_names)
+    repository                        = local.github_repository
+    owner_id                          = local.github_owner_id
+    repository_id                     = local.github_repository_id
+    environment                       = local.prd_deploy_environment
+    ecr_repository_arn                = module.ecr.arn_backend
+    verified_image_tag_parameter_name = local.verified_image_tag_parameter_name_backend
+    lambda_ecr_repository_arns        = values(merge(module.ecr.arns_step_functions, module.ecr.arns_avatar))
+    lambda_function_names             = values(module.lambda.function_names)
   }
   malware_protection = {
     bucket_arn      = module.s3.arn_attachments
@@ -71,7 +75,7 @@ module "iam_role" {
     # compress-video は自分の実行ロール（compress_video）を使う
     processing_log_group_arns = [
       for name in ["compress-image", "thumbnail-pdf"] :
-      module.cloudwatch_log_group.arns_lambda[local.step_functions_lambda_function_names[name]]
+      module.cloudwatch_log_group.arns_lambda[local.lambda_function_names[name]]
     ]
     internal_token_secret_arn = module.secrets_manager.arn_internal_token
   }
@@ -81,7 +85,11 @@ module "iam_role" {
   }
   compress_video = {
     bucket_arn    = module.s3.arn_attachments
-    log_group_arn = module.cloudwatch_log_group.arns_lambda[local.step_functions_lambda_function_names["compress-video"]]
+    log_group_arn = module.cloudwatch_log_group.arns_lambda[local.lambda_function_names["compress-video"]]
+  }
+  avatar_image = {
+    bucket_arn    = module.s3.arn_attachments
+    log_group_arn = module.cloudwatch_log_group.arns_lambda[local.lambda_function_names["avatar-image"]]
   }
   scheduler = {
     ecs_service_arns  = ["${replace(module.ecs.cluster_arn, ":cluster/", ":service/")}/${local.ecs.service_name_api}"]
@@ -231,6 +239,7 @@ module "ecr" {
   keep_image_count          = local.ecr.keep_image_count
   keep_deployed_image_count = local.ecr.keep_deployed_image_count
   step_functions            = local.ecr.step_functions
+  avatar                    = local.ecr.avatar
 }
 
 module "alb" {
@@ -268,7 +277,7 @@ module "cloudfront" {
   websocket_enabled                    = true
 }
 
-# 添付ファイルの元のファイルだけを検査する。サムネイルと表示用のファイルは検査しない
+# 添付ファイルとプロフィール画像の元のファイルだけを検査する。サムネイル、表示用のファイル、作ったプロフィール画像は検査しない
 module "guardduty" {
   source   = "../modules/aws/guardduty"
   env      = local.env
@@ -316,7 +325,7 @@ module "cloudwatch_log_group" {
   source                   = "../modules/aws/cloudwatch_log_group"
   env                      = local.env
   ecs_retention_in_days    = local.ecs.log_retention_in_days
-  lambda_function_names    = values(local.step_functions_lambda_function_names)
+  lambda_function_names    = values(local.lambda_function_names)
   lambda_retention_in_days = local.attachments.lambda_log_retention_in_days
 }
 
@@ -343,14 +352,15 @@ module "secrets_manager" {
 }
 
 # Step Functions から呼ぶ、添付ファイルのサムネイルと表示用のファイルを作る関数と、結果を API に知らせる関数。
-# GuardDuty の検査の結果を EventBridge から受けて API に知らせる関数も置く
+# API が同期で呼ぶ、プロフィール画像を作る関数と、GuardDuty の検査の結果を EventBridge から受けて API に知らせる関数も置く
 module "lambda" {
   source                  = "../modules/aws/lambda"
   env                     = local.env
-  ecr_repository_names    = module.ecr.names_step_functions
+  ecr_repository_names    = merge(module.ecr.names_step_functions, module.ecr.names_avatar)
   bucket_name             = module.s3.bucket_attachments
   processing_role_arn     = module.iam_role.role_arn_attachments_processing
   compress_video_role_arn = module.iam_role.role_arn_compress_video
+  avatar_image_role_arn   = module.iam_role.role_arn_avatar_image
   notify_result = {
     role_arn                  = module.iam_role.role_arn_attachments_notify_result
     subnet_ids                = values(local.private_subnet_ids)

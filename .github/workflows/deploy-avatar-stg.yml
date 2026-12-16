@@ -1,0 +1,190 @@
+# develop への push で、プロフィール画像の Lambda の関数（backend/ops/avatar/ の、Dockerfile のあるフォルダ）のうち、
+# 更新が要る関数だけのイメージをビルドし、stg の ECR の rc-<フォルダ名>-stg に、commit の SHA の先頭12文字をタグにして push する。
+# 更新が要るかは、最初のジョブ（changes）が、stg の関数（rc-<フォルダ名>-stg）が今動かしているイメージのタグ
+# deployed-<commit> の commit と、今の commit とを比べて、.github/scripts/changed-functions.sh で決める。
+# 次のどれかに当たる関数を更新する。更新する関数がなければ、更新のジョブを飛ばす。
+# - Run workflow（workflow_dispatch）で動かした
+# - 関数がない、動いているイメージのタグが deployed- で始まらない、その commit が git にないか今の commit の祖先でない
+# - 動いている commit から今の commit までに、関数のフォルダかこのファイルが変わった
+# 動いている版と比べるので、デプロイが失敗した関数や、取り消された run で配置されなかった関数も、次の run で更新する。
+# 動いているイメージのタグの commit は、関数によって違う。
+# ECR のリポジトリは infra/stg/variables.tf の ecr.avatar の名前で作るので、フォルダを足したらそこにも足す。
+# push したイメージに deployed-<タグ> のタグを足してから、同じ名前の Lambda の関数（rc-<フォルダ名>-stg）を
+# update-function-code で更新する。
+# ECR のライフサイクルポリシーは、deployed- のタグのイメージを数を決めて残すので、関数が使っているイメージが消えない。
+# 関数は Terraform（infra/stg の module.lambda）が作る。関数とこのロールの Lambda の権限がない間は、更新の手順で失敗する
+#
+# レイヤーのキャッシュは、GitHub Actions のキャッシュに、フォルダごとの scope で置く（ci.yml の avatar と同じ scope）
+#
+# AWS には GitHub Actions の OIDC で、ロール github-deploy-stg を引き受けて入る。
+# ロールの ARN は、リポジトリの Secrets の AWS_DEPLOY_ROLE_ARN_STG に置く（値は infra/stg の output role_arn_github_deploy）。
+# ロールは develop ブランチのジョブだけが引き受けられる。ジョブに environment を付けると引き受けられなくなる。
+name: deploy-avatar-stg
+
+on:
+  push:
+    branches: [develop]
+    paths:
+      - "backend/ops/avatar/**"
+      - ".github/workflows/deploy-avatar-stg.yml"
+  workflow_dispatch:
+
+concurrency:
+  group: deploy-avatar-stg
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+env:
+  AWS_REGION: ap-northeast-1
+  FUNCTIONS_DIR: backend/ops/avatar
+
+jobs:
+  changes:
+    if: github.ref == 'refs/heads/develop'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      id-token: write
+    outputs:
+      functions: ${{ steps.functions.outputs.functions }}
+    steps:
+      # 動いているイメージの commit との差分を見るので、履歴をすべて取る
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      - uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
+        with:
+          role-to-assume: ${{ secrets.AWS_DEPLOY_ROLE_ARN_STG }}
+          aws-region: ${{ env.AWS_REGION }}
+          # 公開リポジトリの Actions のログに、AWS のアカウント ID を出さない
+          mask-aws-account-id: true
+
+      # 関数がないときは、commit を空にして更新の対象に入れる。更新の手順は関数がないので失敗する
+      - name: 関数が動かしているイメージの commit を調べる
+        run: |
+          running="$RUNNER_TEMP/running.tsv"
+          error_file="$RUNNER_TEMP/get-function-error.txt"
+          : > "$running"
+          for dockerfile in "$FUNCTIONS_DIR"/*/Dockerfile; do
+            function_dir=${dockerfile%/Dockerfile}
+            function=${function_dir##*/}
+            commit=""
+            if image_uri=$(aws lambda get-function --function-name "rc-${function}-stg" \
+                --query Code.ImageUri --output text 2> "$error_file"); then
+              tag=${image_uri##*:}
+              echo "${function}: 動いているイメージのタグ ${tag}"
+              if [[ "$tag" == deployed-* ]]; then
+                commit=${tag#deployed-}
+              fi
+            elif grep -q ResourceNotFoundException "$error_file"; then
+              echo "${function}: 関数 rc-${function}-stg がありません"
+            else
+              cat "$error_file"
+              exit 1
+            fi
+            printf '%s\t%s\n' "$function" "$commit" >> "$running"
+          done
+
+      - name: 更新する関数を決める
+        id: functions
+        env:
+          UPDATE_ALL: ${{ github.event_name == 'workflow_dispatch' }}
+        run: |
+          functions=$(.github/scripts/changed-functions.sh "$FUNCTIONS_DIR" "$GITHUB_SHA" \
+            .github/workflows/deploy-avatar-stg.yml "$UPDATE_ALL" < "$RUNNER_TEMP/running.tsv")
+          echo "更新する関数: ${functions}"
+          echo "functions=${functions}" >> "$GITHUB_OUTPUT"
+
+  image:
+    needs: changes
+    if: needs.changes.outputs.functions != '[]'
+    name: image (${{ matrix.function }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      id-token: write
+    strategy:
+      fail-fast: false
+      matrix:
+        function: ${{ fromJSON(needs.changes.outputs.functions) }}
+    env:
+      ECR_REPOSITORY: rc-${{ matrix.function }}-stg
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
+        with:
+          role-to-assume: ${{ secrets.AWS_DEPLOY_ROLE_ARN_STG }}
+          aws-region: ${{ env.AWS_REGION }}
+          # 公開リポジトリの Actions のログに、AWS のアカウント ID を出さない
+          mask-aws-account-id: true
+
+      - name: イメージのタグとレジストリを決める
+        run: |
+          echo "IMAGE_TAG=${GITHUB_SHA::12}" >> "$GITHUB_ENV"
+          account=$(aws sts get-caller-identity --query Account --output text)
+          echo "::add-mask::${account}"
+          echo "ECR_REGISTRY=${account}.dkr.ecr.${AWS_REGION}.amazonaws.com" >> "$GITHUB_ENV"
+
+      - name: ECR にログインする
+        run: aws ecr get-login-password | docker login --username AWS --password-stdin "$ECR_REGISTRY"
+
+      # タグは書き換えられない（immutable）ので、同じ commit でやり直したときは push しない
+      - name: 同じタグのイメージが ECR にあるかを確かめる
+        id: image
+        run: |
+          if aws ecr describe-images --repository-name "$ECR_REPOSITORY" \
+              --image-ids "imageTag=$IMAGE_TAG" > /dev/null 2>&1; then
+            echo "タグ $IMAGE_TAG のイメージは ECR にあるので、ビルドしません"
+            echo "exists=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "exists=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - if: steps.image.outputs.exists != 'true'
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      - name: イメージをビルドして push する
+        if: steps.image.outputs.exists != 'true'
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: ${{ env.FUNCTIONS_DIR }}/${{ matrix.function }}
+          platforms: linux/amd64
+          push: true
+          provenance: false
+          tags: ${{ env.ECR_REGISTRY }}/${{ env.ECR_REPOSITORY }}:${{ env.IMAGE_TAG }}
+          cache-from: type=gha,scope=avatar-${{ matrix.function }}
+          cache-to: type=gha,scope=avatar-${{ matrix.function }},mode=max
+
+      # put-image は、ECR にある同じマニフェストに、タグを1つ足す
+      - name: イメージに deployed- のタグを付ける
+        run: |
+          tag="deployed-$IMAGE_TAG"
+          if aws ecr describe-images --repository-name "$ECR_REPOSITORY" \
+              --image-ids "imageTag=$tag" > /dev/null 2>&1; then
+            echo "タグ $tag はすでにあります"
+            exit 0
+          fi
+          image=$(aws ecr batch-get-image --repository-name "$ECR_REPOSITORY" \
+            --image-ids "imageTag=$IMAGE_TAG" --query 'images[0]' --output json)
+          aws ecr put-image --repository-name "$ECR_REPOSITORY" --image-tag "$tag" \
+            --image-manifest "$(jq -r .imageManifest <<< "$image")" \
+            --image-manifest-media-type "$(jq -r .imageManifestMediaType <<< "$image")" > /dev/null
+
+      - name: 関数のイメージを更新する
+        env:
+          FUNCTION_NAME: rc-${{ matrix.function }}-stg
+        run: |
+          aws lambda update-function-code --function-name "$FUNCTION_NAME" \
+            --image-uri "$ECR_REGISTRY/$ECR_REPOSITORY:deployed-$IMAGE_TAG" > /dev/null
+          aws lambda wait function-updated-v2 --function-name "$FUNCTION_NAME"
+          echo "$FUNCTION_NAME を deployed-$IMAGE_TAG のイメージに更新しました"
+

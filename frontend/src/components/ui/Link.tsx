@@ -15,6 +15,9 @@ const variants = {
   onDark:
     "inline-flex size-9 shrink-0 items-center justify-center rounded-md text-white hover:bg-white/15 focus-visible:outline-white",
   brand: "inline-flex items-center gap-2 rounded-sm text-white focus-visible:outline-white",
+  // 上のバーの、自分の紋と表示名
+  account:
+    "flex min-w-0 items-center gap-2 rounded-md px-1.5 py-1 text-sm text-white/85 hover:bg-white/15 hover:text-white focus-visible:outline-white",
   // サムネイルの画像を入れる正方形のリンク
   tile: "relative inline-flex size-24 shrink-0 items-center justify-center overflow-hidden rounded-md border border-rule bg-aijiro hover:border-asagi focus-visible:outline-hanada",
   stretched:

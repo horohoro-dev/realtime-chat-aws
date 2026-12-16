@@ -250,7 +250,7 @@ resource "aws_iam_role_policy" "github_deploy" {
         Action   = ["cloudfront:CreateInvalidation", "cloudfront:GetInvalidation"]
         Resource = var.github_deploy.cloudfront_distribution_arn
       },
-      ], length(var.github_deploy.step_functions_ecr_repository_arns) == 0 ? [] : [
+      ], length(var.github_deploy.lambda_ecr_repository_arns) == 0 ? [] : [
       {
         Sid    = "EcrPushStepFunctions"
         Effect = "Allow"
@@ -264,16 +264,16 @@ resource "aws_iam_role_policy" "github_deploy" {
           "ecr:PutImage",
           "ecr:UploadLayerPart",
         ]
-        Resource = var.github_deploy.step_functions_ecr_repository_arns
+        Resource = var.github_deploy.lambda_ecr_repository_arns
       },
-      ], length(var.github_deploy.step_functions_lambda_function_names) == 0 ? [] : [
+      ], length(var.github_deploy.lambda_function_names) == 0 ? [] : [
       # update-function-code でイメージを替え、aws lambda wait function-updated-v2 で更新の終わりを待つ
       {
         Sid    = "UpdateStepFunctionsLambdaCode"
         Effect = "Allow"
         Action = ["lambda:UpdateFunctionCode", "lambda:GetFunction"]
         Resource = [
-          for name in var.github_deploy.step_functions_lambda_function_names :
+          for name in var.github_deploy.lambda_function_names :
           "${format(local.github_deploy_arn_prefix, "lambda")}:function:${name}"
         ]
       },
@@ -285,7 +285,7 @@ resource "aws_iam_role_policy" "github_deploy" {
 GitHub Actions がイメージを読むロール
 ************************************************************/
 # 別のアカウントの環境にデプロイするジョブが、この環境で DB への接続を確かめたイメージのタグを読み、
-# そのイメージを取得する。Step Functions から呼ぶ関数は、この環境の関数が動かしているイメージを取得する。
+# そのイメージを取得する。Lambda の関数（添付の処理とプロフィール画像）は、この環境の関数が動かしているイメージを取得する。
 # 書き込みの権限は付けない
 
 resource "aws_iam_role" "github_image_source" {
@@ -337,7 +337,7 @@ resource "aws_iam_role_policy" "github_image_source" {
           "ecr:DescribeRepositories",
           "ecr:GetDownloadUrlForLayer",
         ]
-        Resource = concat([var.github_image_source.ecr_repository_arn], var.github_image_source.step_functions_ecr_repository_arns)
+        Resource = concat([var.github_image_source.ecr_repository_arn], var.github_image_source.lambda_ecr_repository_arns)
       },
       {
         Sid      = "VerifiedImageTagParameter"
@@ -345,14 +345,14 @@ resource "aws_iam_role_policy" "github_image_source" {
         Action   = "ssm:GetParameter"
         Resource = "${format(local.github_deploy_arn_prefix, "ssm")}:parameter${var.github_image_source.verified_image_tag_parameter_name}"
       },
-      ], length(var.github_image_source.step_functions_lambda_function_names) == 0 ? [] : [
+      ], length(var.github_image_source.lambda_function_names) == 0 ? [] : [
       # 別のアカウントにデプロイするジョブは、この環境の関数が動かしているイメージを写す
       {
         Sid    = "ReadStepFunctionsLambdaImage"
         Effect = "Allow"
         Action = "lambda:GetFunction"
         Resource = [
-          for name in var.github_image_source.step_functions_lambda_function_names :
+          for name in var.github_image_source.lambda_function_names :
           "${format(local.github_deploy_arn_prefix, "lambda")}:function:${name}"
         ]
       },

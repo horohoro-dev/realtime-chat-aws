@@ -6,6 +6,19 @@ import { renderRoute } from "../test/renderRoute.tsx";
 import { server } from "../test/server.ts";
 
 const newcomer = { id: 3, public_id: "k3x9p2mq", display_name: null };
+const bob = { id: 3, public_id: "k3x9p2mq", display_name: "bob" };
+const room = { id: 5, name: "読書会", created_by: bob, created_at: "2026-11-03T09:00:00Z" };
+
+function serveRoom() {
+  server.use(
+    http.get("/api/rooms/", () => HttpResponse.json([room])),
+    http.get("/api/rooms/5/", () => HttpResponse.json(room)),
+    http.get("/api/rooms/5/messages/", () => HttpResponse.json([])),
+    http.get("/api/rooms/5/members/", () =>
+      HttpResponse.json([{ user: bob, joined_at: "2026-11-03T09:00:00Z" }]),
+    ),
+  );
+}
 
 async function submitDisplayName(displayName: string) {
   const input = await screen.findByRole("textbox", { name: "表示名" });
@@ -31,19 +44,21 @@ describe("表示名を決める", () => {
   it("表示名が null なら、元の画面の代わりに表示名を決める画面を出し、IDは自動で決まることを伝える", async () => {
     server.use(http.get("/api/me/", () => HttpResponse.json(newcomer)));
 
-    renderRoute("/rooms/new");
+    renderRoute("/rooms/5");
 
     expect(
       await screen.findByRole("heading", { level: 2, name: "表示名を決めてください" }),
     ).toBeInTheDocument();
     expect(
-      screen.getByText(/IDは自動で決まります。ルームのメンバーの一覧で確かめられます/),
+      screen.getByText(
+        /IDは自動で決まります。右上の自分の名前から開くプロフィールで確かめられます/,
+      ),
     ).toBeInTheDocument();
     expect(screen.queryByText(/でログイン中/)).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "ログアウト" })).toBeInTheDocument();
   });
 
-  it("決めたら、PATCH で表示名を送り、ルームの一覧に進む", async () => {
+  it("決めたら、PATCH で表示名を送り、/ の画面に進む", async () => {
     const receive = vi.fn();
     server.use(
       http.get("/api/me/", () => HttpResponse.json(newcomer)),
@@ -57,13 +72,16 @@ describe("表示名を決める", () => {
     renderRoute("/");
     await submitDisplayName("山田");
 
-    expect(await screen.findByRole("heading", { level: 2, name: "ルーム" })).toBeInTheDocument();
+    expect(
+      await screen.findByRole("heading", { level: 2, name: "まだルームがありません" }),
+    ).toBeInTheDocument();
     expect(screen.getByText("山田 でログイン中")).toBeInTheDocument();
     expect(receive).toHaveBeenCalledExactlyOnceWith({ display_name: "山田" });
   });
 
   it("決めたら、表示名を出して元の画面に戻る", async () => {
     const receive = vi.fn();
+    serveRoom();
     server.use(
       http.get("/api/me/", () => HttpResponse.json(newcomer)),
       http.patch("/api/me/", async ({ request }) => {
@@ -72,12 +90,10 @@ describe("表示名を決める", () => {
       }),
     );
 
-    renderRoute("/rooms/new");
+    renderRoute("/rooms/5");
     await submitDisplayName("bob");
 
-    expect(
-      await screen.findByRole("heading", { level: 2, name: "新しいルーム" }),
-    ).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { level: 2, name: "読書会" })).toBeInTheDocument();
     expect(screen.getByText("bob でログイン中")).toBeInTheDocument();
     expect(receive).toHaveBeenCalledExactlyOnceWith({ display_name: "bob" });
   });
@@ -85,6 +101,7 @@ describe("表示名を決める", () => {
   it("保存の前に始まった利用者の取得が後で返っても、決めた表示名を残す", async () => {
     const staleMeRequest = vi.fn();
     const { promise: staleMeGate, resolve: releaseStaleMe } = gate();
+    serveRoom();
     server.use(
       http.get("/api/me/", () => HttpResponse.json(newcomer), { once: true }),
       http.get("/api/me/", async () => {
@@ -97,7 +114,7 @@ describe("表示名を決める", () => {
       ),
     );
 
-    const { queryClient } = renderRoute("/rooms/new");
+    const { queryClient } = renderRoute("/rooms/5");
     await screen.findByRole("textbox", { name: "表示名" });
     void queryClient.refetchQueries({ queryKey: meKeys.all });
     await vi.waitFor(() => {
@@ -117,7 +134,7 @@ describe("表示名を決める", () => {
       display_name: "bob",
     });
     expect(screen.getByText("bob でログイン中")).toBeInTheDocument();
-    expect(screen.getByRole("heading", { level: 2 })).toHaveTextContent("新しいルーム");
+    expect(await screen.findByRole("heading", { level: 2, name: "読書会" })).toBeInTheDocument();
   });
 
   it("400 のときは、入力欄の下に display_name の項目の誤りを出す", async () => {

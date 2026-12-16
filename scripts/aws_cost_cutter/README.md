@@ -8,13 +8,13 @@ stgとprdはEventBridge Schedulerが決めた時刻に止めて動かします�
 
 ## 準備
 
-IAM Identity Centerにログインしておきます。プロファイルはほかの入口（`mk/aws.mk`）と同じく、環境変数`AWS_PROFILE`があればそれを、なければ`realtime-chat-<環境>`を使います。スクリプトは始めに使うプロファイルを表示します。
+プロファイルはほかの入口（`mk/aws.mk`）と同じく、環境変数`AWS_PROFILE`があればそれを、なければ`rc-terraform-<環境>`を使います。スクリプトは始めに使うプロファイルを表示します。IAM Identity Centerのプロファイルなら、先にログインしておきます。
 
 ```bash
 make -C backend aws-login ENV=stg
 ```
 
-ログインの期限が切れていると、スクリプトは何も変えずに止まり、ログインのコマンドを表示します。
+認証情報が使えない（ログインの期限が切れているなど）と、スクリプトは何も変えずに止まり、ログインのコマンドを表示します。
 
 ## 使い方
 
@@ -50,7 +50,7 @@ MODE=up ENV=stg ./scripts/aws_cost_cutter/main.sh
 |---|---|---|
 | `MODE` | `up`（起動）か`down`（停止） | なし（必須） |
 | `ENV` | 環境。`stg`か`prd` | `stg` |
-| `AWS_PROFILE` | AWSのプロファイル | `realtime-chat-<ENV>` |
+| `AWS_PROFILE` | AWSのプロファイル | `rc-terraform-<ENV>` |
 | `WITH_ECS` | `up`のとき、APIのタスクも起動するか | `true` |
 | `DESIRED_COUNT` | `up`のときのAPIのタスク数 | stgは`1`、prdは`2` |
 

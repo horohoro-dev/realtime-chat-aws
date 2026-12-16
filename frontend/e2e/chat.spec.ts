@@ -1,32 +1,18 @@
-import {
-  type BrowserContext,
-  expect,
-  test as it,
-  type Locator,
-  type Page,
-  type WebSocket,
-} from "@playwright/test";
-import { E2E_PUBLIC_TEST_PASSWORD, e2eUsers } from "./users.ts";
+import { expect, test as it, type Page, type WebSocket } from "@playwright/test";
+import { fillIn, openLoggedInPage, openRoomCreateDialog } from "./session.ts";
+import { e2eUsers } from "./users.ts";
 
-async function fillIn(field: Locator, value: string) {
-  // biome-ignore lint/plugin: Playwright の Locator.fill は入力欄に文字を入れるメソッドで、配列を書き換えない
-  await field.fill(value);
+function waitForRoomSocket(page: Page, roomId = "\\d+"): Promise<WebSocket> {
+  const pattern = new RegExp(`/ws/rooms/${roomId}/$`);
+  return page.waitForEvent("websocket", (socket) => pattern.test(socket.url()));
 }
 
-async function openLoggedInPage(context: BrowserContext, username: string): Promise<Page> {
-  const page = await context.newPage();
-  await page.goto("/");
-  await page.getByRole("link", { name: "ログインする" }).click();
-  // ログインの画面は DRF の rest_framework/login.html
-  await fillIn(page.getByLabel("ユーザー名"), username);
-  await fillIn(page.getByLabel("パスワード"), E2E_PUBLIC_TEST_PASSWORD);
-  await page.getByRole("button", { name: "Log in" }).click();
-  await expect(page.getByText(`${username} でログイン中`)).toBeVisible();
-  return page;
-}
-
-function waitForRoomSocket(page: Page): Promise<WebSocket> {
-  return page.waitForEvent("websocket", (socket) => /\/ws\/rooms\/\d+\/$/.test(socket.url()));
+function roomIdOf(page: Page): string {
+  const roomId = /\/rooms\/(\d+)$/.exec(new URL(page.url()).pathname)?.[1];
+  if (roomId === undefined) {
+    throw new Error(`ルームの URL ではありません: ${page.url()}`);
+  }
+  return roomId;
 }
 
 const PING_INTERVAL_MS = 30_000;
@@ -82,10 +68,11 @@ it("2人の利用者が同じルームでメッセージを送り合える", asy
     await alice.clock.install();
     await bob.clock.install();
 
-    await alice.goto("/rooms/new");
-    await fillIn(alice.getByRole("textbox", { name: "ルーム名" }), roomName);
+    const createDialog = await openRoomCreateDialog(alice);
+    await fillIn(createDialog.getByRole("textbox", { name: "ルーム名" }), roomName);
     const aliceSocketCreated = waitForRoomSocket(alice);
-    await alice.getByRole("button", { name: "ルームを作成" }).click();
+    await createDialog.getByRole("button", { name: "ルームを作成" }).click();
+    await expect(createDialog).toBeHidden();
     await expect(alice).toHaveURL(/\/rooms\/\d+$/);
     await expect(alice.getByRole("heading", { name: roomName })).toBeVisible();
     const aliceSocket = await aliceSocketCreated;
@@ -100,11 +87,20 @@ it("2人の利用者が同じルームでメッセージを送り合える", asy
       `${e2eUsers.bob} さんをメンバーに加えました`,
     );
     await inviteDialog.getByRole("button", { name: "閉じる" }).click();
-    await expect(alice.getByRole("list", { name: "メンバー" })).toContainText(e2eUsers.bob);
+    await alice.getByRole("button", { name: "メンバー（2人）" }).click();
+    const membersDialog = alice.getByRole("dialog", { name: "メンバー" });
+    await expect(membersDialog.getByRole("list", { name: "メンバー" })).toContainText(e2eUsers.bob);
+    await membersDialog.getByRole("button", { name: "閉じる" }).click();
 
+    // / は bob が最後に開いたルームか一覧の先頭のルームに移るので、サイドバーからルームを選ぶ。
+    // 移った先がこのルームなら、そこで WebSocket がつながる
+    const bobSocketCreated = waitForRoomSocket(bob, roomIdOf(alice));
     await bob.goto("/");
-    const bobSocketCreated = waitForRoomSocket(bob);
-    await bob.getByRole("link", { name: roomName }).click();
+    await expect(bob).toHaveURL(/\/rooms\/\d+$/);
+    await bob
+      .getByRole("navigation", { name: "ルーム" })
+      .getByRole("link", { name: roomName })
+      .click();
     await expect(bob.getByRole("heading", { name: roomName })).toBeVisible();
     const bobSocket = await bobSocketCreated;
     await expectRoomSocketOpen(bob, bobSocket);
@@ -138,9 +134,9 @@ it("メッセージが画面に収まらないとき、ページ全体はスク�
   const context = await browser.newContext({ viewport: { width: 1280, height: 700 } });
   try {
     const page = await openLoggedInPage(context, e2eUsers.bob);
-    await page.goto("/rooms/new");
-    await fillIn(page.getByRole("textbox", { name: "ルーム名" }), roomName);
-    await page.getByRole("button", { name: "ルームを作成" }).click();
+    const createDialog = await openRoomCreateDialog(page);
+    await fillIn(createDialog.getByRole("textbox", { name: "ルーム名" }), roomName);
+    await createDialog.getByRole("button", { name: "ルームを作成" }).click();
     await expect(page.getByRole("heading", { name: roomName })).toBeVisible();
 
     // 送った順に表示されるのを待ってから次を送る

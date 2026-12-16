@@ -15,6 +15,7 @@
 | [design/step1-app.md](design/step1-app.md) | Step 1のアプリのモデル、API、画面、仮のログイン |
 | [design/step6-attachments.md](design/step6-attachments.md) | Step 6の添付ファイルのアップロード、検査、サムネイル、失敗の通知 |
 | [design/user-id.md](design/user-id.md) | 利用者のIDと表示名、招待をIDで行うこと、データの移し替え |
+| [design/profile.md](design/profile.md) | プロフィールの画面（表示名の変更、IDのコピー、プロフィール画像）の仕様 |
 | [adr/](adr/README.md) | 設計の判断の記録（ADR） |
 | [ideas/](ideas/README.md) | 作業計画にまだ入れていない機能の案と下調べ。機能ごとのフォルダに、設計とissueの案を置く |
 | [design/cicd/terraform.md](design/cicd/terraform.md) | Terraformのplanとapplyの仕組み（stateをS3に置き、手元から動かす） |

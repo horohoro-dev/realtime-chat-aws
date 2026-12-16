@@ -47,7 +47,12 @@ def test_create_returns_201_and_registers_creator_as_member(client, alice):
     body = response.json()
     assert set(body) == {"id", "name", "created_by", "created_at"}
     assert body["name"] == "general"
-    assert body["created_by"] == {"id": alice.id, "public_id": "alice", "display_name": "Alice"}
+    assert body["created_by"] == {
+        "id": alice.id,
+        "public_id": "alice",
+        "display_name": "Alice",
+        "avatar_url": None,
+    }
     assert Membership.objects.filter(room_id=body["id"], user=alice).exists()
 
 
@@ -110,6 +115,7 @@ def test_detail_returns_room_for_member(client, alice):
         "id": alice.id,
         "public_id": "alice",
         "display_name": "Alice",
+        "avatar_url": None,
     }
 
 

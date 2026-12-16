@@ -1,4 +1,4 @@
-import { render } from "@testing-library/react";
+import { fireEvent, render } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import { Avatar } from "./Avatar.tsx";
 
@@ -36,5 +36,65 @@ describe("Avatar", () => {
     expect(first).toBeDefined();
     expect(second).toBeDefined();
     expect(second).not.toBe(first);
+  });
+
+  it("画像の URL があれば、頭文字の代わりに画像を出す", () => {
+    const { container } = render(
+      <Avatar displayName="山田" publicId="k3x9p2mq" avatarUrl="https://example.com/a.webp" />,
+    );
+
+    expect(container.querySelector("img")).toHaveAttribute("src", "https://example.com/a.webp");
+    expect(container.firstElementChild).not.toHaveTextContent("山");
+  });
+
+  it("画像を出すときは、IDから決まる色を付けず、白の背景にする", () => {
+    const { container } = render(
+      <Avatar displayName="山田" publicId="k3x9p2mq" avatarUrl="https://example.com/a.webp" />,
+    );
+    const mark = container.firstElementChild;
+    if (mark === null) {
+      throw new Error("Avatar が描かれていません");
+    }
+
+    expect(dyeClass(mark)).toBeUndefined();
+    expect(mark).toHaveClass("bg-white");
+  });
+
+  it("画像を読めなければ、頭文字と色に戻す", () => {
+    const { container } = render(
+      <Avatar
+        displayName="山田"
+        publicId="k3x9p2mq"
+        avatarUrl="https://example.com/expired.webp"
+      />,
+    );
+    const image = container.querySelector("img");
+    if (image === null) {
+      throw new Error("画像が描かれていません");
+    }
+
+    fireEvent.error(image);
+
+    expect(container.querySelector("img")).not.toBeInTheDocument();
+    expect(container.firstElementChild).toHaveTextContent("山");
+    expect(container.firstElementChild?.className).toMatch(/bg-dye-/);
+    expect(container.firstElementChild).not.toHaveClass("bg-white");
+  });
+
+  it("読めなかった後に別の URL を受けたら、その画像を出す", () => {
+    const { container, rerender } = render(
+      <Avatar displayName="山田" publicId="k3x9p2mq" avatarUrl="https://example.com/old.webp" />,
+    );
+    const image = container.querySelector("img");
+    if (image === null) {
+      throw new Error("画像が描かれていません");
+    }
+    fireEvent.error(image);
+
+    rerender(
+      <Avatar displayName="山田" publicId="k3x9p2mq" avatarUrl="https://example.com/new.webp" />,
+    );
+
+    expect(container.querySelector("img")).toHaveAttribute("src", "https://example.com/new.webp");
   });
 });

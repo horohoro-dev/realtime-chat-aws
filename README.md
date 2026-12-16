@@ -12,7 +12,7 @@
 ## リポジトリにあるもの
 
 - バックエンド（Django、Django Channels）とフロントエンド（React、Vite）。ルーム、メンバーの招待、WebSocketでのメッセージの送受信、画像、動画、PDFの添付、Cognitoのログイン
-- 添付ファイルを処理するLambda（`backend/ops/step-functions/`）
+- 添付ファイルとプロフィール画像を処理するLambda（`backend/ops/step-functions/`、`backend/ops/avatar/`）
 - stgとprdのTerraform（`infra/`）
 - 検査とテストの入口（Makefile）
 - GitHub ActionsのCIと、stgとprdへのデプロイ。Dependabot、issueとPRのテンプレート

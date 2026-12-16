@@ -94,6 +94,14 @@ output "role_arn_compress_video" {
   depends_on = [aws_iam_role_policy.compress_video]
 }
 
+/************************************************************
+プロフィール画像を作る Lambda
+************************************************************/
+output "role_arn_avatar_image" {
+  value      = try(aws_iam_role.avatar_image[0].arn, null)
+  depends_on = [aws_iam_role_policy.avatar_image]
+}
+
 output "role_arn_chatbot" {
   value = try(aws_iam_role.chatbot[0].arn, null)
 }

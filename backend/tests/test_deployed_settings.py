@@ -61,6 +61,7 @@ def load_deployed(monkeypatch: pytest.MonkeyPatch) -> Callable[..., ModuleType]:
             "CHANNEL_LAYER_URL",
             "ATTACHMENTS_BUCKET",
             "ATTACHMENTS_STATE_MACHINE_ARN",
+            "AVATAR_FUNCTION_NAME",
             "AWS_REGION",
             "INTERNAL_API_TOKEN",
         ]:
@@ -159,11 +160,13 @@ def test_reads_attachments_settings_from_env(load_deployed):
         **REQUIRED_ENV,
         ATTACHMENTS_BUCKET=" rc-attachments-stg ",
         ATTACHMENTS_STATE_MACHINE_ARN=arn,
+        AVATAR_FUNCTION_NAME=" rc-avatar-image-stg ",
         AWS_REGION="ap-northeast-1",
     )
 
     assert settings.ATTACHMENTS_BUCKET == "rc-attachments-stg"
     assert arn == settings.ATTACHMENTS_STATE_MACHINE_ARN
+    assert settings.AVATAR_FUNCTION_NAME == "rc-avatar-image-stg"
     assert settings.AWS_REGION == "ap-northeast-1"
 
 
@@ -172,6 +175,7 @@ def test_attachments_settings_are_empty_without_env(load_deployed):
 
     assert settings.ATTACHMENTS_BUCKET == ""
     assert settings.ATTACHMENTS_STATE_MACHINE_ARN == ""
+    assert settings.AVATAR_FUNCTION_NAME == ""
     assert settings.AWS_REGION is None
 
 

@@ -1,9 +1,8 @@
-# プロフィールの画面
+# プロフィールの画面の設計
 
-- 状態：方式は決定、作業計画には未登録
-- 下調べの日付：2026-12-15
-- 作業の分け方：[issues.md](issues.md)
-- 前提：[IDと表示名](../../design/user-id.md)を先に作る
+作成日：2026-12-15
+
+自分のプロフィールの画面と、プロフィール画像の仕様です。[作業計画](../roadmap.md)の「5. 余力があればやること」に置いています。前提として、[IDと表示名](user-id.md)を先に作ります。
 
 ## 1. どんな機能か
 
@@ -27,7 +26,7 @@
 | 項目 | 決まり |
 |---|---|
 | 受けるContent-Type | `image/jpeg`、`image/png`、`image/gif`、`image/webp`（添付の画像と同じ） |
-| 大きさの上限 | 5 MB |
+| 大きさの上限 | 10 MB（添付の画像と同じ） |
 | 作る画像 | 向きをEXIFのとおりに直し、中央を正方形に切り、256×256 pxのWebP（品質80）にする。短い辺が256 pxより小さい画像は、正方形に切るだけで大きくしない。GIFとアニメーションのWebPは1コマ目 |
 | メタデータ | 作る画像には持ち越さない（添付の画像と同じ） |
 | 元のファイル | 利用者に渡さない。処理の後に消す |
@@ -39,15 +38,7 @@
 
 ### 3.1 Step Functionsを使わない理由
 
-添付ファイルはStep Functionsで処理しています（[ADR-0009](../../adr/0009-attachment-processing-step-functions.md)）。Step Functionsを選んだのは、種類ごとの分岐、15分かかりうる動画の圧縮、複数の添付の並列の処理、失敗のSlackへの通知が要るためです。
-
-プロフィール画像には、このどれも要りません。
-
-- 種類は画像だけで、分岐は検査の結果だけです。
-- 処理は1枚の画像を縮めるだけで、数秒で終わります。
-- 失敗は、画像を選んだ本人がその場で画面で見て、選び直せます。
-
-このため、APIがLambdaを直接呼び、結果をその場で受け取ります。
+APIがLambdaを直接、同期で呼び、結果をその場で受け取ります。添付ファイルのStep Functionsは使いません。理由は[ADR-0012](../adr/0012-avatar-without-step-functions.md)にあります。
 
 ### 3.2 マルウェアの検査
 
@@ -108,7 +99,7 @@ S3（avatar-uploads/）
 | 項目 | 決まり |
 |---|---|
 | 名前 | `rc-avatar-image-<env>` |
-| 置き場所 | `backend/ops/step-functions/avatar-image/` |
+| 置き場所 | `backend/ops/avatar/avatar-image/` |
 | 動く場所 | VPCの外 |
 | メモリ、時間の上限 | 1024 MB、30秒 |
 | 入力 | `{"key": "avatar-uploads/<利用者の主キー>/<画像の id>"}` |
@@ -117,7 +108,7 @@ S3（avatar-uploads/）
 | 元のファイル | 成功しても失敗しても、最後に消す |
 | 実行ロール | `avatar-uploads/`の読み取りと削除、`avatars/`への書き込み、ロググループへの書き込みだけ |
 
-- Step Functionsからは呼びませんが、`backend/ops/step-functions/`に置きます。Makefileの`STEP_FUNCTIONS`、CIの`step-functions`のジョブ、デプロイのワークフロー、Terraformの`ecr.step_functions`と`lambda`のモジュールが、このフォルダの下の関数をまとめて扱っているためです。
+- Step Functionsから呼ぶ関数（`backend/ops/step-functions/`）とは別のまとまり（`backend/ops/avatar/`）に置きます。Makefileの`*-avatar`の入口、CIの`avatar`のジョブ、デプロイのワークフロー（`deploy-avatar-stg.yml`、`deploy-avatar-prd.yml`）、Terraformの`ecr.avatar`が、このフォルダの下の関数を扱います。Lambdaの関数そのものは、Step Functionsから呼ぶ関数と同じ`lambda`のモジュールが作ります。
 - 画像を開いて向きを直す処理は、`compress-image/images.py`と同じ書き方にします。フォルダごとに依存とイメージを持つ決まりなので、コードは写します。
 - APIはLambdaを同期で呼びます（`InvocationType`は`RequestResponse`）。boto3の再試行は0回、読み取りの待ち時間は40秒にします。同じ画像を2回処理しないためです。
 
@@ -154,12 +145,12 @@ S3（avatar-uploads/）
 
 ### 4.1 自分の情報
 
-`GET /api/me/`と`PATCH /api/me/`（[IDと表示名](../../design/user-id.md)の7.2）の応答に、次の2つを足します。
+`GET /api/me/`と`PATCH /api/me/`（[IDと表示名](user-id.md)の7.2）の応答に、次の2つを足します。
 
 - `avatar_url`：今の画像の署名付きGETのURL。画像がなければ`null`
 - `avatar_enabled`：画像を変えられる環境なら`true`
 
-利用者の形（[IDと表示名](../../design/user-id.md)の7.1）にも`avatar_url`を足します。
+利用者の形（[IDと表示名](user-id.md)の7.1）にも`avatar_url`を足します。
 
 ### 4.2 画像の変更を始める
 
@@ -167,7 +158,7 @@ S3（avatar-uploads/）
 
 - 本文：`{"content_type": "image/png", "size": 12345}`
 - 2の決まりに合わなければ400。回数の上限を超えたら429。`avatar_enabled`がfalseなら503。
-- `Avatar`を`uploading`で作り、署名付きPOSTを返します。条件は、キー、`Content-Type`の一致、`content-length-range`（1から5 MB）、期限15分です。
+- `Avatar`を`uploading`で作り、署名付きPOSTを返します。条件は、キー、`Content-Type`の一致、`content-length-range`（1から10 MB）、期限15分です。
 
 ```json
 {"id": "<uuid>", "upload": {"url": "...", "fields": {...}}}
@@ -206,9 +197,13 @@ S3（avatar-uploads/）
 
 ## 5. 画面
 
-- パス：`/profile`。上の帯の、自分の`Avatar`と表示名をプロフィールへのリンクにします。
-- 画像：大きい`Avatar`（`lg`を足す）と、「画像を変える」「画像を外す」のボタンを出します。「画像を変える」はファイルを選ぶ欄を開きます。選んだ画像は、2の決まりを画面でも確かめます。
-- 画像を変えている間は、ボタンを押せなくし、読み込み中の印を出します。終わったら`GET /api/me/`を取り直します。`infected`と`failed`は、インラインの`Alert`で「画像を変えられませんでした。別の画像を選んでください」と出します。
+- 開き方：上の帯の、自分の`Avatar`と表示名をボタンにし、押すとプロフィールのダイアログ（題は「プロフィール」）を開きます。画面は移りません。ダイアログを開いている間は外側を暗くし、外側を押すかEscで閉じます。閉じるとフォーカスを開いたボタンに戻します。部品は`frontend/src/components/ui/Dialog.tsx`の`Dialog`と`DialogTrigger`です。
+- パス：プロフィールのパスはありません。`/profile`を開かれたら`/`に移します（履歴は置き換えます）。
+- 並び：幅640px以上では、ダイアログの幅を広げ（`Dialog`の`size="lg"`）、2列にします。左の列に画像と画像のボタンと決まりの説明、右の列に表示名の欄と保存のボタン、その下にIDの欄を置きます。幅640px未満では1列にし、余白と画像の大きさを詰めます。
+- 大きさ：1280×720、768×1024、390×844のビューポートで、ダイアログの中身がスクロールせずに収まるようにします（`Dialog`の`max-h-[85dvh]`の中）。画像の変更に失敗したときの`Alert`や、表示名の誤りが出たときは、スクロールしてもかまいません。E2Eのテストで、3つのビューポートのそれぞれでダイアログの`scrollHeight`が`clientHeight`以下であることを確かめます。
+- 画像：大きい`Avatar`（`lg`）と、「画像を変える」「画像を外す」のボタンを出します。「画像を変える」はファイルを選ぶ欄を開きます。選んだ画像は、2の決まりを画面でも確かめます。
+- 画像の背景：`Avatar`で画像を出すときは、背景を白にします。透明な部分のある画像でも、IDから決まる色は見えません。画像がないときと、画像を読み込めなかったときは、頭文字とIDから決まる色の丸を出します。
+- 画像を変えている間は、ボタンを押せなくし、読み込み中の印を出します。終わったら`GET /api/me/`を取り直します。途中でダイアログを閉じても処理は続け、終わったら同じく取り直します。開き直すと、変えている途中なら読み込み中の印と押せないボタンを、終わっていれば結果を出します。`infected`と`failed`は、インラインの`Alert`で「画像を変えられませんでした。別の画像を選んでください」と出します。
 - 表示名：今の表示名を入れた入力欄と、保存のボタンを出します。誤りは欄の下に出します。
 - ID：IDを等幅の文字で出し、横にコピーのボタンを置きます。押すと`navigator.clipboard.writeText`でコピーし、「コピーしました」と2秒出します。コピーできなかったときは「コピーできませんでした。IDを選んでコピーしてください」と出します。
 - `avatar_enabled`がfalseの環境（手元でS3がないとき）は、画像のボタンを出しません。
@@ -239,4 +234,4 @@ S3（avatar-uploads/）
 
 ## 9. 作業計画での置き場所
 
-[IDと表示名](../../design/user-id.md)のStepの次に、新しいStepとして足すことを勧めます。Step 6のS3、GuardDuty、scan-resultのLambdaを使います。
+[作業計画](../roadmap.md)の「5. 余力があればやること」に置き、Stepには入れません。Step 6のS3、GuardDuty、scan-resultのLambdaを使います。[IDと表示名](user-id.md)の後に作ります。

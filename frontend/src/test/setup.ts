@@ -8,8 +8,23 @@ beforeAll(() => {
   server.listen({ onUnhandledFrame: "error" });
 });
 
+// jsdom には matchMedia がない。テストの画面はどのメディアクエリにも当たらない狭い画面として扱う
+function notMatchingMediaQuery(query: string): MediaQueryList {
+  return {
+    matches: false,
+    media: query,
+    onchange: null,
+    addEventListener: () => undefined,
+    removeEventListener: () => undefined,
+    addListener: () => undefined,
+    removeListener: () => undefined,
+    dispatchEvent: () => false,
+  };
+}
+
 beforeEach(() => {
   installFakeWebSocket();
+  vi.stubGlobal("matchMedia", notMatchingMediaQuery);
 });
 
 afterEach(() => {

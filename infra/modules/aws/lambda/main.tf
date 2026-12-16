@@ -2,7 +2,7 @@ data "aws_caller_identity" "current" {}
 data "aws_region" "current" {}
 
 locals {
-  # キーは backend/ops/step-functions/ のフォルダの名前。関数の名前は rc-<キー>-<env>
+  # キーは backend/ops/step-functions/ と backend/ops/avatar/ のフォルダの名前。関数の名前は rc-<キー>-<env>
   # ephemeral_storage は /tmp の大きさ（MB）
   processing_functions = {
     compress-image = {
@@ -28,7 +28,15 @@ locals {
       timeout           = 900
       ephemeral_storage = 2048
     }
+    # プロフィール画像を作る。API が同期で呼び、Step Functions からは呼ばない
+    avatar-image = {
+      role_arn          = var.avatar_image_role_arn
+      memory_size       = 1024
+      timeout           = 30
+      ephemeral_storage = 512
+    }
   }
+  avatar_image_function  = "avatar-image"
   notify_result_function = "notify-result"
   scan_result_function   = "scan-result"
   function_keys = concat(
@@ -45,7 +53,7 @@ locals {
 }
 
 # 関数を作るときだけ、ECR にある最も新しいイメージを使う。
-# その後のイメージの更新は、デプロイのワークフロー（.github/workflows/deploy-step-functions-stg.yml）が
+# その後のイメージの更新は、デプロイのワークフロー（.github/workflows/deploy-step-functions-stg.yml、deploy-avatar-stg.yml）が
 # update-function-code で行うので、関数の image_uri の変化は無視する
 data "aws_ecr_image" "initial" {
   for_each        = local.function_names
@@ -74,7 +82,7 @@ resource "aws_ecr_repository_policy" "lambda_pull" {
 }
 
 /************************************************************
-サムネイルと表示用のファイルを作る関数（VPC の外）
+添付のサムネイルと表示用のファイル、プロフィール画像を作る関数（VPC の外）
 ************************************************************/
 resource "aws_lambda_function" "processing" {
   for_each      = local.processing_functions
@@ -174,7 +182,7 @@ resource "aws_lambda_function" "scan_result" {
 # GuardDuty は、保護の計画の対象のバケットの検査の結果を、既定のイベントバスに出す
 resource "aws_cloudwatch_event_rule" "scan_result" {
   name        = local.function_names[local.scan_result_function]
-  description = "GuardDuty Malware Protection scan results of attachment originals"
+  description = "GuardDuty Malware Protection scan results of attachment and profile image originals"
   event_pattern = jsonencode({
     source        = ["aws.guardduty"]
     "detail-type" = ["GuardDuty Malware Protection Object Scan Result"]

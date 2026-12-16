@@ -62,6 +62,103 @@ paths:
               schema:
                 $ref: '#/components/schemas/DisplayNameError'
           description: 表示名が決まりに合わない
+  /api/me/avatar/:
+    post:
+      operationId: me_avatar_create
+      description: プロフィール画像の変更を始める。返す署名付き POST で S3 に画像を上げ、完了の API を呼ぶ。
+      tags:
+      - me
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AvatarStartRequest'
+        required: true
+      security:
+      - cookieAuth: []
+      responses:
+        '201':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AvatarUpload'
+          description: ''
+        '400':
+          description: Content-Type か大きさが決まりに合わない
+        '429':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Detail'
+          description: 1時間に始められる回数を超えた
+        '503':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Detail'
+          description: この環境ではプロフィール画像を変えられない
+    delete:
+      operationId: me_avatar_destroy
+      description: プロフィール画像を外す。画像がなくても 204 を返す。
+      tags:
+      - me
+      security:
+      - cookieAuth: []
+      responses:
+        '204':
+          description: No response body
+  /api/me/avatar/{avatar_id}/complete/:
+    post:
+      operationId: me_avatar_complete_create
+      description: |-
+        S3 へのアップロードの成否を知らせ、画像の処理を進める。終わるまで繰り返し呼ぶ。
+
+        何回呼んでも同じ結果になる。画像を作るのは、検査の結果が NO_THREATS_FOUND の画像を
+        processing にした1回の呼び出しだけ。
+      parameters:
+      - in: path
+        name: avatar_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - me
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AvatarCompleteRequest'
+        required: true
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AvatarCompleteResult'
+          description: 処理が終わった（ready、infected、failed）。ready なら me も返す
+        '202':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AvatarCompleteResult'
+          description: 検査か処理の途中（scanning、processing）。2秒ほど後に呼び直す
+        '400':
+          description: 本文が不正
+        '404':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Detail'
+          description: 自分の画像でない
+        '503':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Detail'
+          description: この環境ではプロフィール画像を変えられない
   /api/rooms/:
     get:
       operationId: rooms_list
@@ -326,6 +423,89 @@ components:
             type: string
             format: uuid
           maxItems: 4
+    AvatarCompleteRequest:
+      type: object
+      properties:
+        uploaded:
+          type: boolean
+      required:
+      - uploaded
+    AvatarCompleteResult:
+      type: object
+      properties:
+        status:
+          allOf:
+          - $ref: '#/components/schemas/AvatarStatusEnum'
+          readOnly: true
+        me:
+          $ref: '#/components/schemas/Me'
+      required:
+      - status
+    AvatarContentTypeEnum:
+      enum:
+      - image/jpeg
+      - image/png
+      - image/gif
+      - image/webp
+      type: string
+      description: |-
+        * `image/jpeg` - image/jpeg
+        * `image/png` - image/png
+        * `image/gif` - image/gif
+        * `image/webp` - image/webp
+    AvatarStartRequest:
+      type: object
+      properties:
+        content_type:
+          $ref: '#/components/schemas/AvatarContentTypeEnum'
+        size:
+          type: integer
+          maximum: 10485760
+          minimum: 1
+      required:
+      - content_type
+      - size
+    AvatarStatusEnum:
+      enum:
+      - uploading
+      - scanning
+      - processing
+      - ready
+      - infected
+      - failed
+      type: string
+      description: |-
+        * `uploading` - アップロード中
+        * `scanning` - 検査中
+        * `processing` - 処理中
+        * `ready` - 完了
+        * `infected` - 危険
+        * `failed` - 失敗
+    AvatarUpload:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+          readOnly: true
+        upload:
+          type: object
+          description: S3 への署名付き POST。fields をフォームの項目にし、最後に file を足して url に送る
+          properties:
+            url:
+              type: string
+              format: uri
+            fields:
+              type: object
+              additionalProperties:
+                type: string
+          required:
+          - url
+          - fields
+          readOnly: true
+      required:
+      - id
+      - upload
     ContentTypeEnum:
       enum:
       - image/jpeg
@@ -435,8 +615,17 @@ components:
         attachments_enabled:
           type: boolean
           readOnly: true
+        avatar_url:
+          type: string
+          nullable: true
+          readOnly: true
+        avatar_enabled:
+          type: boolean
+          readOnly: true
       required:
       - attachments_enabled
+      - avatar_enabled
+      - avatar_url
       - display_name
       - id
       - public_id
@@ -652,7 +841,12 @@ components:
         display_name:
           type: string
           readOnly: true
+        avatar_url:
+          type: string
+          nullable: true
+          readOnly: true
       required:
+      - avatar_url
       - display_name
       - id
       - public_id

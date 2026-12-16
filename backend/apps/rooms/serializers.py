@@ -5,7 +5,7 @@ from drf_spectacular.utils import extend_schema_field, extend_schema_serializer
 from rest_framework import serializers
 
 from apps.accounts.models import User
-from apps.accounts.serializers import UserSerializer
+from apps.accounts.serializers import UPLOAD_SCHEMA, UserSerializer
 from apps.rooms import attachments
 from apps.rooms.models import (
     ATTACHMENT_FILENAME_MAX_LENGTH,
@@ -69,18 +69,6 @@ PUBLIC_ATTACHMENT_STATUS_CHOICES = (
     *AttachmentStatus.choices,
     (attachments.EXPIRED_STATUS, "保存期間を過ぎた"),
 )
-
-UPLOAD_SCHEMA = {
-    "type": "object",
-    "description": (
-        "S3 への署名付き POST。fields をフォームの項目にし、最後に file を足して url に送る"
-    ),
-    "properties": {
-        "url": {"type": "string", "format": "uri"},
-        "fields": {"type": "object", "additionalProperties": {"type": "string"}},
-    },
-    "required": ["url", "fields"],
-}
 
 
 class AttachmentSerializer(serializers.ModelSerializer):

@@ -212,6 +212,7 @@ def test_posted_message_is_delivered_only_to_same_room(alice, bob):
         "id": alice.id,
         "public_id": "alice",
         "display_name": "Alice",
+        "avatar_url": None,
     }
 
 

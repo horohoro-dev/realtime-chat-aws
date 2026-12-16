@@ -151,8 +151,9 @@ resource "aws_s3_bucket_lifecycle_configuration" "attachments" {
   }
 }
 
-# 元のファイルは利用者に渡さず、Step Functions が検査の結果を確かめた後に、処理の Lambda、
-# 動画の圧縮の ECS のタスク、PDF の写しだけが読む。
+# 元のファイルは利用者に渡さない。添付の元のファイルは、Step Functions が検査の結果を確かめた後に、処理の Lambda、
+# 動画の圧縮の ECS のタスク、PDF の写しだけが読む。プロフィール画像の元のファイルは、API が検査の結果を確かめた後に、
+# avatar-image の Lambda だけが読む。
 # 送った本人は、署名付き POST の期限の間なら、検査の後でも同じキーのファイルを差し替えられる。
 # 差し替えたファイルは GuardDuty が検査し直してタグを付け直すので、タグ GuardDutyMalwareScanStatus が
 # NO_THREATS_FOUND でない元のファイルは、だれにも読ませない。

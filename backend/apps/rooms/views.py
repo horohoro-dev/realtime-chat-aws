@@ -14,6 +14,7 @@ from rest_framework.request import Request
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+from apps.accounts import avatars
 from apps.accounts.permissions import HasDisplayName
 from apps.accounts.serializers import DetailSerializer
 from apps.rooms import attachments
@@ -253,6 +254,7 @@ class AttachmentScanResultsView(APIView):
 
     認証は AttachmentResultsView と同じ。添付がないキーと、検査の結果がすでにある添付は、
     ログに残して何もしない。アップロードの完了が済んだ添付は、コミットの後に処理を始める。
+    キーが avatar-uploads/ で始まるものはプロフィール画像の検査の結果で、記録だけする。
     """
 
     authentication_classes = ()
@@ -263,7 +265,11 @@ class AttachmentScanResultsView(APIView):
         _check_internal_token(request)
         serializer = AttachmentScanResultSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
-        found = attachments.find_by_original_key(serializer.validated_data["key"])
+        key = serializer.validated_data["key"]
+        if avatars.is_upload_key(key):
+            avatars.record_scan_result(key, serializer.validated_data["scan_status"])
+            return Response(status=status.HTTP_204_NO_CONTENT)
+        found = attachments.find_by_original_key(key)
         if found is None:
             return Response(status=status.HTTP_204_NO_CONTENT)
         message_id, attachment_id = found

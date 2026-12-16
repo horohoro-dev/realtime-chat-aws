@@ -1,6 +1,15 @@
-# main への push で、stg の添付の処理の Lambda の関数（rc-<フォルダ名>-stg）が動かしているイメージを、
+# main への push で、Step Functions から呼ぶ Lambda の関数（backend/ops/step-functions/ の、Dockerfile のあるフォルダ）のうち、
+# 更新が要る関数について、stg の関数（rc-<フォルダ名>-stg）が動かしているイメージを、
 # 同じダイジェストのまま prd の ECR（rc-<フォルダ名>-prd）に写し、prd の関数（rc-<フォルダ名>-prd）を更新する。
 # prd でイメージを作り直さない。
+# 更新が要るかは、prd の関数が今動かしているイメージのタグ deployed-<commit> の commit と、今の commit とを比べて、
+# .github/scripts/changed-functions.sh で決める。次のどれかに当たる関数を更新する。更新する関数がなければ、何もせずに成功で終える。
+# - Run workflow（workflow_dispatch）で動かした
+# - 関数がない、動いているイメージのタグが deployed- で始まらない、その commit が git にないか今の commit の祖先でない
+# - 動いている commit から今の commit までに、関数のフォルダかこのファイルが変わった
+# 動いている版と比べるので、写せなかった関数や、取り消された run で配置されなかった関数も、次の run で更新する。
+# 関数ごとに stg で動いているイメージを写すので、prd で動いているイメージのタグの commit は関数によって違う。
+# ECR のリポジトリは infra/prd/variables.tf の ecr.step_functions の名前で作るので、フォルダを足したらそこにも足す。
 #
 # 関数ごとに、次を確かめてから写す。確かめられない関数があれば、その関数は写さず、最後にジョブを失敗にする
 # - stg の関数のイメージのタグが deployed-<commit の SHA の先頭12文字>（deploy-step-functions-stg が付けるタグ）
@@ -34,8 +43,7 @@ permissions:
 
 env:
   AWS_REGION: ap-northeast-1
-  # infra/prd/variables.tf の ecr.step_functions と合わせる
-  FUNCTIONS: compress-image thumbnail-pdf notify-result compress-video scan-result
+  FUNCTIONS_DIR: backend/ops/step-functions
 
 jobs:
   deploy:
@@ -48,7 +56,7 @@ jobs:
       contents: read
       id-token: write
     steps:
-      # stg のイメージの commit と main との差分を見るので、履歴をすべて取る
+      # prd と stg のイメージの commit と main との差分を見るので、履歴をすべて取る
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -56,21 +64,70 @@ jobs:
 
       - uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
         with:
-          role-to-assume: ${{ secrets.AWS_IMAGE_SOURCE_ROLE_ARN_STG }}
+          role-to-assume: ${{ secrets.AWS_DEPLOY_ROLE_ARN_PRD }}
           aws-region: ${{ env.AWS_REGION }}
           # 公開リポジトリの Actions のログに、AWS のアカウント ID を出さない
           mask-aws-account-id: true
 
+      # 関数がないときは、commit を空にして更新の対象に入れる。後の手順はイメージを写すだけにする
+      - name: prd の関数が動かしているイメージの commit を調べる
+        run: |
+          running="$RUNNER_TEMP/running.tsv"
+          error_file="$RUNNER_TEMP/get-function-error.txt"
+          : > "$running"
+          for dockerfile in "$FUNCTIONS_DIR"/*/Dockerfile; do
+            function_dir=${dockerfile%/Dockerfile}
+            function=${function_dir##*/}
+            commit=""
+            if image_uri=$(aws lambda get-function --function-name "rc-${function}-prd" \
+                --query Code.ImageUri --output text 2> "$error_file"); then
+              tag=${image_uri##*:}
+              echo "${function}: 動いているイメージのタグ ${tag}"
+              if [[ "$tag" == deployed-* ]]; then
+                commit=${tag#deployed-}
+              fi
+            elif grep -q ResourceNotFoundException "$error_file"; then
+              echo "${function}: 関数 rc-${function}-prd がありません"
+            else
+              cat "$error_file"
+              exit 1
+            fi
+            printf '%s\t%s\n' "$function" "$commit" >> "$running"
+          done
+
+      - name: 更新する関数を決める
+        id: functions
+        env:
+          UPDATE_ALL: ${{ github.event_name == 'workflow_dispatch' }}
+        run: |
+          functions=$(.github/scripts/changed-functions.sh "$FUNCTIONS_DIR" "$GITHUB_SHA" \
+            .github/workflows/deploy-step-functions-prd.yml "$UPDATE_ALL" < "$RUNNER_TEMP/running.tsv")
+          if [ "$functions" = "[]" ]; then
+            echo "更新する関数はありません"
+          else
+            echo "更新する関数: ${functions}"
+          fi
+          echo "functions=${functions}" >> "$GITHUB_OUTPUT"
+
+      - if: steps.functions.outputs.functions != '[]'
+        uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
+        with:
+          role-to-assume: ${{ secrets.AWS_IMAGE_SOURCE_ROLE_ARN_STG }}
+          aws-region: ${{ env.AWS_REGION }}
+          mask-aws-account-id: true
+
       - name: stg の関数が動かしているイメージを決める
+        if: steps.functions.outputs.functions != '[]'
         env:
           REGISTRY_AUTH_FILE: ${{ runner.temp }}/containers-auth.json
+          FUNCTIONS: ${{ steps.functions.outputs.functions }}
         run: |
           sources="$RUNNER_TEMP/sources.tsv"
           problems="$RUNNER_TEMP/problems.txt"
           : > "$sources"
           : > "$problems"
           registry=""
-          for function in $FUNCTIONS; do
+          for function in $(jq -r '.[]' <<< "$FUNCTIONS"); do
             code=$(aws lambda get-function --function-name "rc-${function}-stg" --query Code --output json)
             image_uri=$(jq -r .ImageUri <<< "$code")
             digest=$(jq -r .ResolvedImageUri <<< "$code")
@@ -87,8 +144,8 @@ jobs:
               echo "${function}: stg のイメージの commit ${commit} が見つかりません" >> "$problems"
             elif ! git merge-base --is-ancestor "$commit" HEAD; then
               echo "${function}: stg のイメージの commit ${commit} は、main に入っていません。その commit を含む develop を main にマージしてから Run workflow してください" >> "$problems"
-            elif ! git diff --quiet "$commit" HEAD -- "backend/ops/step-functions/${function}"; then
-              echo "${function}: stg のイメージ（${commit}）から main までに、backend/ops/step-functions/${function} が変わっています。deploy-step-functions-stg がこの変更を stg に配置し終えてから Run workflow してください" >> "$problems"
+            elif ! git diff --quiet "$commit" HEAD -- "${FUNCTIONS_DIR}/${function}"; then
+              echo "${function}: stg のイメージ（${commit}）から main までに、${FUNCTIONS_DIR}/${function} が変わっています。deploy-step-functions-stg がこの変更を stg に配置し終えてから Run workflow してください" >> "$problems"
             else
               printf '%s\t%s\t%s\n' "$function" "$tag" "${image_uri%:*}@${digest}" >> "$sources"
             fi
@@ -97,7 +154,8 @@ jobs:
             aws ecr get-login-password | skopeo login --username AWS --password-stdin "$registry"
           fi
 
-      - uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
+      - if: steps.functions.outputs.functions != '[]'
+        uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
         with:
           role-to-assume: ${{ secrets.AWS_DEPLOY_ROLE_ARN_PRD }}
           aws-region: ${{ env.AWS_REGION }}
@@ -106,6 +164,7 @@ jobs:
       # --preserve-digests は、ダイジェストが変わる写し方（圧縮のし直しなど）になるときに失敗する。
       # タグは書き換えられない（immutable）ので、同じタグがあれば写さず、ダイジェストだけを確かめる
       - name: イメージを prd の ECR に写し、関数を更新する
+        if: steps.functions.outputs.functions != '[]'
         env:
           REGISTRY_AUTH_FILE: ${{ runner.temp }}/containers-auth.json
         run: |
@@ -142,6 +201,7 @@ jobs:
           done < "$RUNNER_TEMP/sources.tsv"
 
       - name: 写せなかった関数を確かめる
+        if: steps.functions.outputs.functions != '[]'
         run: |
           if [ -s "$RUNNER_TEMP/problems.txt" ]; then
             while read -r line; do echo "::error::$line"; done < "$RUNNER_TEMP/problems.txt"

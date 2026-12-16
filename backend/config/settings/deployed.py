@@ -24,7 +24,9 @@
 - ATTACHMENTS_BUCKET、ATTACHMENTS_STATE_MACHINE_ARN：添付ファイルを置く S3 のバケットの名前と、
   添付ファイルを処理する Step Functions のステートマシンの ARN。どちらかがないか空のときは、
   添付ファイルを受け付けない
-- AWS_REGION：S3 と Step Functions を呼ぶリージョン（例：ap-northeast-1）
+- AVATAR_FUNCTION_NAME：プロフィール画像を処理する Lambda の関数の名前。
+  ATTACHMENTS_BUCKET とこの値のどちらかがないか空のときは、プロフィール画像を変えられない
+- AWS_REGION：S3、Step Functions、Lambda を呼ぶリージョン（例：ap-northeast-1）
 - INTERNAL_API_TOKEN：添付の処理の結果と検査の結果を送る Lambda が、ヘッダー X-Internal-Token に
   付ける値。ないか空のときは、結果を受ける内部の API（/api/internal/attachments/results/、
   /api/internal/attachments/scan-results/）が 404 を返す
@@ -113,6 +115,7 @@ CHANNEL_LAYERS = _channel_layers()
 
 ATTACHMENTS_BUCKET = os.environ.get("ATTACHMENTS_BUCKET", "").strip()
 ATTACHMENTS_STATE_MACHINE_ARN = os.environ.get("ATTACHMENTS_STATE_MACHINE_ARN", "").strip()
+AVATAR_FUNCTION_NAME = os.environ.get("AVATAR_FUNCTION_NAME", "").strip()
 AWS_REGION = os.environ.get("AWS_REGION", "").strip() or None
 INTERNAL_API_TOKEN = os.environ.get("INTERNAL_API_TOKEN", "").strip()
 
