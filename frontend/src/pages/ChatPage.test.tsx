@@ -1155,6 +1155,17 @@ describe("メンバー", () => {
     );
   });
 
+  it("メンバーの一覧を読み込めないときも、どの幅でもボタンに人のアイコンを出す", async () => {
+    server.use(http.get("/api/rooms/3/members/", () => new HttpResponse(null, { status: 500 })));
+
+    renderRoute("/rooms/3");
+    const button = await screen.findByRole("button", { name: "メンバー" });
+
+    const icon = button.querySelector("svg");
+    expect(icon).not.toBeNull();
+    expect(icon).not.toHaveClass("sm:hidden");
+  });
+
   it("招待が 404 で、ルームも 404 になったら、「ルームが見つかりません」を出す", async () => {
     const receiveRoomGet = serveRoomRemovedAfterFirstGet();
     server.use(http.post("/api/rooms/3/members/", notFound));

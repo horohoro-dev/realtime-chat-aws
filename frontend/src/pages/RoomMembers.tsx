@@ -102,7 +102,8 @@ export function MembersButton({ roomId }: { roomId: number }) {
         <span className="hidden sm:contents">
           <AvatarStack roomId={roomId} />
         </span>
-        <Users aria-hidden="true" className="size-4 sm:hidden" />
+        {/* 一覧を読み込むまでと読み込めなかったときは、重なったアイコンが出ないので、どの幅でも人のアイコンを出す */}
+        <Users aria-hidden="true" className={count === undefined ? "size-4" : "size-4 sm:hidden"} />
         {count === undefined ? null : <span className="tabular-nums">{count}</span>}
       </Button>
       <Dialog title="メンバー">
