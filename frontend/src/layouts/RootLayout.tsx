@@ -178,11 +178,10 @@ function Workspace() {
 
 function SignedInBar({ roomDrawer }: { roomDrawer: RoomDrawer }) {
   const me = useMe();
-  const hasDisplayName = me.data !== undefined && me.data !== null && me.data.display_name !== null;
   return (
     <>
       <AppBar me={me.data} roomDrawer={roomDrawer} />
-      {roomDrawer.isOpen && hasDisplayName ? (
+      {roomDrawer.isOpen ? (
         <RoomSidebarDrawer id={roomDrawer.id} onClose={roomDrawer.close} />
       ) : null}
     </>
@@ -193,7 +192,11 @@ function SignedInBar({ roomDrawer }: { roomDrawer: RoomDrawer }) {
 function useRoomDrawer(): RoomDrawer {
   const id = useId();
   const toggleId = useId();
-  const [isOpen, setOpen] = useState(false);
+  const me = useMe();
+  const [wantsOpen, setOpen] = useState(false);
+  // 表示名のある利用者にだけ引き出しを出す。ログインが切れたら、開いたままでも閉じた扱いにする
+  const isOpen =
+    wantsOpen && me.data !== undefined && me.data !== null && me.data.display_name !== null;
   const shouldFocusToggle = useRef(false);
   // 閉じたら、引き出しの中にあったフォーカスを、開いたボタンに戻す。
   // 引き出しの中から開いたダイアログを閉じるのと同時に閉じると、そのダイアログが消えるまで

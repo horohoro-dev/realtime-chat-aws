@@ -173,6 +173,20 @@ describe("上のバーから引き出すルームの一覧", () => {
     });
   });
 
+  it("開いたままログインが切れると、引き出しを消し、下の欄を操作できるように戻す", async () => {
+    const { queryClient } = renderRoute("/rooms/3");
+    await openDrawer();
+
+    server.use(
+      http.get("/api/me/", () => HttpResponse.json({ detail: "forbidden" }, { status: 403 })),
+    );
+    await act(() => queryClient.invalidateQueries({ queryKey: ["me"] }));
+
+    expect(await screen.findByRole("link", { name: "ログインする" })).toBeInTheDocument();
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(screen.getByRole("main")).not.toHaveAttribute("inert");
+  });
+
   it("Esc を押すと閉じる", async () => {
     renderRoute("/rooms/3");
 
