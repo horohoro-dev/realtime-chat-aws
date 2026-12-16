@@ -7,9 +7,12 @@ import { LinkRouterProvider } from "../components/LinkRouterProvider.tsx";
 import { Alert } from "../components/ui/Alert.tsx";
 import { Avatar } from "../components/ui/Avatar.tsx";
 import { Button } from "../components/ui/Button.tsx";
+import { DialogTrigger } from "../components/ui/Dialog.tsx";
 import { Link } from "../components/ui/Link.tsx";
 import { RoomMark } from "../components/ui/RoomMark.tsx";
+import { useAvatarMutations } from "../hooks/useAvatarMutations.ts";
 import { DisplayNamePage } from "../pages/DisplayNamePage.tsx";
+import { ProfileDialog } from "../pages/ProfileDialog.tsx";
 
 type Me = components["schemas"]["Me"];
 
@@ -82,6 +85,7 @@ function LogoutButton() {
 // me が undefined なら読み込み中か失敗、null なら未ログイン。display_name が null なら表示名を決める前
 function AppBar({ me }: { me: Me | null | undefined }) {
   const displayName = me?.display_name ?? null;
+  const avatarMutations = useAvatarMutations();
   return (
     <div className="bg-kachi flex h-12 shrink-0 items-center justify-between gap-4 px-4 py-2 text-white">
       <h1 className="text-[0.9375rem] font-bold tracking-wide">
@@ -93,21 +97,27 @@ function AppBar({ me }: { me: Me | null | undefined }) {
       {me === undefined || me === null ? null : (
         <div className="flex min-w-0 items-center gap-3">
           {displayName === null ? null : (
-            <Link
-              variant="account"
-              href="/profile"
-              aria-label={`プロフィール（${displayName} でログイン中）`}
-            >
-              <Avatar
-                displayName={displayName}
-                publicId={me.public_id}
-                avatarUrl={me.avatar_url}
-                size="sm"
+            <DialogTrigger>
+              <Button
+                variant="account"
+                size="account"
+                aria-label={`プロフィール（${displayName} でログイン中）`}
+              >
+                <Avatar
+                  displayName={displayName}
+                  publicId={me.public_id}
+                  avatarUrl={me.avatar_url}
+                  size="sm"
+                />
+                <span className="sr-only min-w-0 sm:not-sr-only">
+                  <span className="block truncate">{displayName} でログイン中</span>
+                </span>
+              </Button>
+              <ProfileDialog
+                me={{ ...me, display_name: displayName }}
+                avatarMutations={avatarMutations}
               />
-              <span className="sr-only min-w-0 sm:not-sr-only">
-                <span className="block truncate">{displayName} でログイン中</span>
-              </span>
-            </Link>
+            </DialogTrigger>
           )}
           <LogoutButton />
         </div>

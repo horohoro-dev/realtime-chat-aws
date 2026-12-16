@@ -6,7 +6,7 @@ export async function fillIn(field: Locator, value: string) {
   await field.fill(value);
 }
 
-// ログインして、上のバーにプロフィールへのリンクが出るまで待つ。表示名は確かめない
+// ログインして、上のバーにプロフィールを開くボタンが出るまで待つ。表示名は確かめない
 export async function logIn(context: BrowserContext, username: string): Promise<Page> {
   const page = await context.newPage();
   await page.goto("/");
@@ -15,7 +15,7 @@ export async function logIn(context: BrowserContext, username: string): Promise<
   await fillIn(page.getByLabel("ユーザー名"), username);
   await fillIn(page.getByLabel("パスワード"), E2E_PUBLIC_TEST_PASSWORD);
   await page.getByRole("button", { name: "Log in" }).click();
-  await expect(page.getByRole("link", { name: /^プロフィール（/ })).toBeVisible();
+  await expect(page.getByRole("button", { name: /^プロフィール（/ })).toBeVisible();
   return page;
 }
 
