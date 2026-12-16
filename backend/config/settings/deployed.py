@@ -24,7 +24,8 @@
 - ATTACHMENTS_BUCKET、ATTACHMENTS_STATE_MACHINE_ARN：添付ファイルを置く S3 のバケットの名前と、
   添付ファイルを処理する Step Functions のステートマシンの ARN。どちらかがないか空のときは、
   添付ファイルを受け付けない
-- AVATAR_FUNCTION_NAME：プロフィール画像を処理する Lambda の関数の名前。
+- AVATAR_FUNCTION_NAME：プロフィール画像を処理する Lambda の関数の名前。別名を付けて渡す
+  （例：rc-avatar-image-stg:current）。
   ATTACHMENTS_BUCKET とこの値のどちらかがないか空のときは、プロフィール画像を変えられない
 - AWS_REGION：S3、Step Functions、Lambda を呼ぶリージョン（例：ap-northeast-1）
 - INTERNAL_API_TOKEN：添付の処理の結果と検査の結果を送る Lambda が、ヘッダー X-Internal-Token に

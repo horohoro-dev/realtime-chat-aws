@@ -65,7 +65,7 @@
         },
         {
           "name": "AVATAR_FUNCTION_NAME",
-          "value": "rc-avatar-image-prd"
+          "value": "rc-avatar-image-prd:current"
         }
       ],
       "essential": true,

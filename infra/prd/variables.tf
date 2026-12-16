@@ -34,7 +34,7 @@ locals {
     avatar = ["avatar-image"]
   }
 
-  # 添付の処理とプロフィール画像の Lambda の関数の名前。ロググループの名前に使うので、modules/aws/lambda が作る関数の名前（rc-<フォルダの名前>-<env>）と合わせる
+  # 添付の処理とプロフィール画像の Lambda の関数の名前。ロググループの名前に使うので、lambroll が作る関数の名前（rc-<フォルダの名前>-<env>。backend/ops/<まとまり>/<関数>/lambroll/<env>/function.json）と合わせる
   lambda_function_names = {
     for name in concat(local.ecr.step_functions, local.ecr.avatar) : name => "rc-${name}-${local.env}"
   }

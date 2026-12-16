@@ -126,7 +126,7 @@ variable "ecs" {
     api_avatars = optional(object({
       # 画像を置く S3 のバケット
       bucket_arn = string
-      # API が同期で呼ぶ、プロフィール画像を作る Lambda の関数
+      # API が同期で呼ぶ、プロフィール画像を作る Lambda の関数の、別名を付けた ARN（AVATAR_FUNCTION_NAME で呼ぶもの）
       function_arn = string
     }))
   })
@@ -162,7 +162,7 @@ variable "attachments_state_machine" {
   type = object({
     # 添付ファイルを置く S3 のバケット。ステートマシンは attachments/ を読んで消し、PDF の写しを display/ に置く
     bucket_arn = string
-    # ステートマシンが呼ぶ Lambda の関数（版を付けない ARN）
+    # ステートマシンが呼ぶ Lambda の関数の、別名を付けた ARN（定義が呼ぶ ARN と同じもの）
     lambda_function_arns = list(string)
   })
   default = null

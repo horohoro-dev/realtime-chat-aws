@@ -485,13 +485,10 @@ resource "aws_iam_role_policy" "attachments_state_machine" {
     Version = "2012-10-17"
     Statement = [
       {
-        # 定義は関数を :$LATEST を付けた ARN で呼ぶ
-        Sid    = "InvokeFunctions"
-        Effect = "Allow"
-        Action = "lambda:InvokeFunction"
-        Resource = flatten([
-          for arn in var.attachments_state_machine.lambda_function_arns : [arn, "${arn}:$LATEST"]
-        ])
+        Sid      = "InvokeFunctions"
+        Effect   = "Allow"
+        Action   = "lambda:InvokeFunction"
+        Resource = var.attachments_state_machine.lambda_function_arns
       },
       {
         # GetObject は、元の PDF を display/ に写すときに要る

@@ -108,7 +108,7 @@ S3（avatar-uploads/）
 | 元のファイル | 成功しても失敗しても、最後に消す |
 | 実行ロール | `avatar-uploads/`の読み取りと削除、`avatars/`への書き込み、ロググループへの書き込みだけ |
 
-- Step Functionsから呼ぶ関数（`backend/ops/step-functions/`）とは別のまとまり（`backend/ops/avatar/`）に置きます。Makefileの`*-avatar`の入口、CIの`avatar`のジョブ、デプロイのワークフロー（`deploy-avatar-stg.yml`、`deploy-avatar-prd.yml`）、Terraformの`ecr.avatar`が、このフォルダの下の関数を扱います。Lambdaの関数そのものは、Step Functionsから呼ぶ関数と同じ`lambda`のモジュールが作ります。
+- Step Functionsから呼ぶ関数（`backend/ops/step-functions/`）とは別のまとまり（`backend/ops/avatar/`）に置きます。Makefileの`*-avatar`の入口、CIの`avatar`のジョブ、デプロイのワークフロー（`deploy-avatar-stg.yml`、`deploy-avatar-prd.yml`）、Terraformの`ecr.avatar`が、このフォルダの下の関数を扱います。Lambdaの関数は、Step Functionsから呼ぶ関数と同じく、デプロイのワークフローがlambrollで作ります（[ADR-0013](../adr/0013-lambda-functions-with-lambroll.md)）。
 - 画像を開いて向きを直す処理は、`compress-image/images.py`と同じ書き方にします。フォルダごとに依存とイメージを持つ決まりなので、コードは写します。
 - APIはLambdaを同期で呼びます（`InvocationType`は`RequestResponse`）。boto3の再試行は0回、読み取りの待ち時間は40秒にします。同じ画像を2回処理しないためです。
 
@@ -137,9 +137,9 @@ S3（avatar-uploads/）
 | `s3:ListBucket`（接頭辞`avatar-uploads/*`） | バケット | アップロードの確かめ（検査の前は`HeadObject`を拒まれるので、添付と同じく`ListObjectsV2`を使う） |
 | `s3:GetObject` | `avatars/*` | 署名付きGET |
 | `s3:DeleteObject` | `avatars/*` | 古い画像を消す |
-| `lambda:InvokeFunction` | `rc-avatar-image-<env>` | 画像の処理 |
+| `lambda:InvokeFunction` | `rc-avatar-image-<env>:current` | 画像の処理 |
 
-タスク定義（`backend/ecspresso/api/<env>/ecs-task-def.json`）に、関数の名前を環境変数`AVATAR_FUNCTION_NAME`で渡します。`ATTACHMENTS_BUCKET`と`AVATAR_FUNCTION_NAME`の両方があるときだけ、画像を変えられます。
+タスク定義（`backend/ecspresso/api/<env>/ecs-task-def.json`）に、関数の名前を、別名を付けて（`rc-avatar-image-<env>:current`）環境変数`AVATAR_FUNCTION_NAME`で渡します。`ATTACHMENTS_BUCKET`と`AVATAR_FUNCTION_NAME`の両方があるときだけ、画像を変えられます。
 
 ## 4. API
 

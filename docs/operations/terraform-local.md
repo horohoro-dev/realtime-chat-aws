@@ -1,7 +1,7 @@
 # Terraformを手元から動かす手順
 
 作成日：2026-12-10
-更新日：2026-12-10
+更新日：2026-12-16
 
 stgとprdのplanとapplyは手元から動かします（[ADR-0010](../adr/0010-terraform-local-s3-backend.md)）。stateはそれぞれの環境のアカウントのS3のバケットに置きます。
 
@@ -10,7 +10,7 @@ stgとprdのplanとapplyは手元から動かします（[ADR-0010](../adr/0010-
 | stg | `infra/stg` | `rc-tfstate-stg` | `stg/terraform.tfstate` |
 | prd | `infra/prd` | `rc-tfstate-prd` | `prd/terraform.tfstate` |
 
-2章と3章はHCP Terraformから移したときにstgとprdで1回ずつ行った手順です（2026-12-10、#275）。stateを失って取り込み直すときにも使います。普段の変更は4章の手順で行います。
+2章と3章はHCP Terraformから移したときにstgとprdで1回ずつ行った手順です（2026-12-10、#275）。stateを失って取り込み直すときにも使います。普段の変更は4章、新しい環境を作るときは5章の手順で行います。
 
 ## 1. 準備
 
@@ -235,3 +235,11 @@ terraform force-unlock <ロックの ID>
 ### 4.4 stateを前の版に戻す
 
 バケットはバージョニングを有効にしています。applyがstateを壊したときは、S3のコンソールで`<環境>/terraform.tfstate`の「バージョン」から前の版をダウンロードして上げ直します。戻した後は`terraform plan`でstateと実物のずれを確かめます。古い版は90日で消えます。
+
+## 5. 新しい環境を作るとき
+
+Lambdaの関数はTerraformでは作らず、デプロイのワークフローがlambrollで作ります（[ADR-0013](../adr/0013-lambda-functions-with-lambroll.md)）。EventBridgeがscan-resultの関数を呼ぶ許可（`module.lambda.aws_lambda_permission.scan_result_from_eventbridge`）は、関数の別名`current`に付けるので、関数ができるまで作れません。新しい環境では、次の順で作ります。
+
+1. 4.2の手順でapplyします。許可の作成だけが、関数か別名がないというエラーで失敗し、ほかのリソースはできます。
+2. Actionsの画面で、Lambdaのデプロイのワークフローを動かします（Run workflow）。stgは`deploy-step-functions-stg.yml`と`deploy-avatar-stg.yml`をdevelopで、prdは`deploy-step-functions-prd.yml`と`deploy-avatar-prd.yml`をmainで動かします。関数と別名`current`ができます。prdはstgの関数のイメージを写すので、stgを先に済ませます。
+3. もう一度4.2の手順でapplyします。planは許可の作成だけになります。
