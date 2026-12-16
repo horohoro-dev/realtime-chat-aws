@@ -115,9 +115,4 @@ resource "aws_lambda_permission" "scan_result_from_eventbridge" {
   qualifier     = local.alias
   principal     = "events.amazonaws.com"
   source_arn    = aws_cloudwatch_event_rule.scan_result.arn
-
-  # 別名の許可は関数の許可とは別のポリシーに入るので、作り直すときは新しい許可を先に作る
-  lifecycle {
-    create_before_destroy = true
-  }
 }
