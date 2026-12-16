@@ -268,73 +268,91 @@ resource "aws_iam_role_policy" "github_deploy" {
         ]
         Resource = var.github_deploy.lambda_ecr_repository_arns
       },
-      ], [for statement in [
-        # lambroll deploy は、関数がなければ作り、設定とコードを更新して版を発行し、別名 current をその版に付け替え、
-        # 残す数を超えた古い版を消す。lambroll diff と lambroll versions は、関数と版と別名とタグを読む
-        {
-          Sid    = "LambrollDeploy"
-          Effect = "Allow"
-          Action = [
-            "lambda:CreateAlias",
-            "lambda:CreateFunction",
-            "lambda:GetAlias",
-            "lambda:GetFunction",
-            "lambda:GetFunctionConfiguration",
-            "lambda:ListAliases",
-            "lambda:ListTags",
-            "lambda:ListVersionsByFunction",
-            "lambda:PublishVersion",
-            "lambda:UpdateAlias",
-            "lambda:UpdateFunctionCode",
-            "lambda:UpdateFunctionConfiguration",
-          ]
-          Resource = flatten([
-            for name in var.github_deploy.lambda_function_names : [
-              "${format(local.github_deploy_arn_prefix, "lambda")}:function:${name}",
-              "${format(local.github_deploy_arn_prefix, "lambda")}:function:${name}:*",
-            ]
-          ])
-        },
-        # 版を付けた ARN だけに許し、関数そのものは消せないようにする
-        {
-          Sid    = "LambrollDeleteVersions"
-          Effect = "Allow"
-          Action = "lambda:DeleteFunction"
-          Resource = [
-            for name in var.github_deploy.lambda_function_names :
-            "${format(local.github_deploy_arn_prefix, "lambda")}:function:${name}:*"
-          ]
-        },
-        # VPC の中に置く関数の作成と設定の更新では、Lambda が呼び出し元の権限でサブネットと SG と VPC を読む
-        {
-          Sid      = "LambdaVpcRead"
-          Effect   = "Allow"
-          Action   = ["ec2:DescribeSecurityGroups", "ec2:DescribeSubnets", "ec2:DescribeVpcs"]
-          Resource = "*"
-        },
-        {
-          Sid    = "PassLambdaRoles"
-          Effect = "Allow"
-          Action = "iam:PassRole"
-          Resource = concat(
-            aws_iam_role.attachments_processing[*].arn,
-            aws_iam_role.attachments_notify_result[*].arn,
-            aws_iam_role.attachments_scan_result[*].arn,
-            aws_iam_role.compress_video[*].arn,
-            aws_iam_role.avatar_image[*].arn,
-          )
-          Condition = {
-            StringEquals = { "iam:PassedToService" = "lambda.amazonaws.com" }
-          }
-        },
-        {
-          Sid      = "LambrollParameters"
-          Effect   = "Allow"
-          Action   = ["ssm:GetParameter", "ssm:GetParameters"]
-          Resource = "${format(local.github_deploy_arn_prefix, "ssm")}:parameter${var.github_deploy.lambroll_parameter_prefix}/*"
-        },
-    ] : statement if length(var.github_deploy.lambda_function_names) > 0])
+    ])
   })
+}
+
+# lambroll が関数を作って更新する権限。インラインのポリシーはロールの合計で 10,240 文字までなので、
+# 関数の ARN が多いこの部分は管理ポリシーに分ける
+resource "aws_iam_policy" "github_deploy_lambda" {
+  count       = local.github_deploy_enabled && length(var.github_deploy.lambda_function_names) > 0 ? 1 : 0
+  name        = "github-deploy-lambda-${var.env}"
+  description = "Deploys the Lambda functions with lambroll from GitHub Actions"
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [
+      # lambroll deploy は、関数がなければ作り、設定とコードを更新して版を発行し、別名 current をその版に付け替え、
+      # 残す数を超えた古い版を消す。lambroll diff と lambroll versions は、関数と版と別名とタグを読む
+      {
+        Sid    = "LambrollDeploy"
+        Effect = "Allow"
+        Action = [
+          "lambda:CreateAlias",
+          "lambda:CreateFunction",
+          "lambda:GetAlias",
+          "lambda:GetFunction",
+          "lambda:GetFunctionConfiguration",
+          "lambda:ListAliases",
+          "lambda:ListTags",
+          "lambda:ListVersionsByFunction",
+          "lambda:PublishVersion",
+          "lambda:UpdateAlias",
+          "lambda:UpdateFunctionCode",
+          "lambda:UpdateFunctionConfiguration",
+        ]
+        Resource = flatten([
+          for name in var.github_deploy.lambda_function_names : [
+            "${format(local.github_deploy_arn_prefix, "lambda")}:function:${name}",
+            "${format(local.github_deploy_arn_prefix, "lambda")}:function:${name}:*",
+          ]
+        ])
+      },
+      # 版を付けた ARN だけに許し、関数そのものは消せないようにする
+      {
+        Sid    = "LambrollDeleteVersions"
+        Effect = "Allow"
+        Action = "lambda:DeleteFunction"
+        Resource = [
+          for name in var.github_deploy.lambda_function_names :
+          "${format(local.github_deploy_arn_prefix, "lambda")}:function:${name}:*"
+        ]
+      },
+      # VPC の中に置く関数の作成と設定の更新では、Lambda が呼び出し元の権限でサブネットと SG と VPC を読む
+      {
+        Sid      = "LambdaVpcRead"
+        Effect   = "Allow"
+        Action   = ["ec2:DescribeSecurityGroups", "ec2:DescribeSubnets", "ec2:DescribeVpcs"]
+        Resource = "*"
+      },
+      {
+        Sid    = "PassLambdaRoles"
+        Effect = "Allow"
+        Action = "iam:PassRole"
+        Resource = concat(
+          aws_iam_role.attachments_processing[*].arn,
+          aws_iam_role.attachments_notify_result[*].arn,
+          aws_iam_role.attachments_scan_result[*].arn,
+          aws_iam_role.compress_video[*].arn,
+          aws_iam_role.avatar_image[*].arn,
+        )
+        Condition = {
+          StringEquals = { "iam:PassedToService" = "lambda.amazonaws.com" }
+        }
+      },
+      {
+        Sid      = "LambrollParameters"
+        Effect   = "Allow"
+        Action   = ["ssm:GetParameter", "ssm:GetParameters"]
+        Resource = "${format(local.github_deploy_arn_prefix, "ssm")}:parameter${var.github_deploy.lambroll_parameter_prefix}/*"
+      },
+    ]
+  })
+}
+
+resource "aws_iam_role_policy_attachment" "github_deploy_lambda" {
+  count      = length(aws_iam_policy.github_deploy_lambda)
+  role       = aws_iam_role.github_deploy[0].name
+  policy_arn = aws_iam_policy.github_deploy_lambda[0].arn
 }
 
 /************************************************************

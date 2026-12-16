@@ -75,7 +75,9 @@ resource "aws_ecr_repository_policy" "lambda_pull" {
         Principal = { Service = "lambda.amazonaws.com" }
         Action    = ["ecr:BatchGetImage", "ecr:GetDownloadUrlForLayer"]
         Condition = {
-          StringLike = { "aws:sourceArn" = "${local.function_arn_prefix}${each.value}" }
+          StringLike = {
+            "aws:sourceArn" = ["${local.function_arn_prefix}${each.value}", "${local.function_arn_prefix}${each.value}:*"]
+          }
         }
       }
     ]
