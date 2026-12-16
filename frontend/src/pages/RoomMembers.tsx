@@ -1,5 +1,5 @@
 import { UserPlus, Users } from "lucide-react";
-import { type FormEvent, useId, useState } from "react";
+import { type FormEvent, useState } from "react";
 import { useInviteMember, useMembers } from "../api/queries/members.ts";
 import type { components } from "../api/schema.d.ts";
 import { Alert } from "../components/ui/Alert.tsx";
@@ -70,31 +70,6 @@ function MemberList({ roomId }: { roomId: number }) {
   );
 }
 
-function MemberCount({ roomId }: { roomId: number }) {
-  const members = useMembers(roomId);
-  if (members.data === undefined) {
-    return null;
-  }
-  return <span className="text-nezumi font-normal">{members.data.length}人</span>;
-}
-
-export function MembersPanel({ roomId }: { roomId: number }) {
-  const headingId = useId();
-  return (
-    <aside
-      aria-labelledby={headingId}
-      className="border-rule bg-paper hidden w-64 shrink-0 flex-col border-l xl:flex"
-    >
-      <h3 id={headingId} className="text-kachi flex h-12 items-center gap-2 px-4 text-sm font-bold">
-        メンバー <MemberCount roomId={roomId} />
-      </h3>
-      <div className="min-h-0 flex-1 overflow-y-auto px-2 pb-4">
-        <MemberList roomId={roomId} />
-      </div>
-    </aside>
-  );
-}
-
 function AvatarStack({ roomId }: { roomId: number }) {
   const members = useMembers(roomId);
   const shown = (members.data ?? []).slice(0, 3);
@@ -114,29 +89,27 @@ function AvatarStack({ roomId }: { roomId: number }) {
   );
 }
 
-// 広い画面では右の欄に一覧を出すので、このボタンは狭い画面でだけ出す
 export function MembersButton({ roomId }: { roomId: number }) {
   const members = useMembers(roomId);
   const count = members.data?.length;
   return (
-    <span className="xl:hidden">
-      <DialogTrigger>
-        <Button
-          variant="onDark"
-          size="sm"
-          aria-label={count === undefined ? "メンバー" : `メンバー（${count}人）`}
-        >
-          <span className="hidden sm:contents">
-            <AvatarStack roomId={roomId} />
-          </span>
-          <Users aria-hidden="true" className="size-4 sm:hidden" />
-          {count === undefined ? null : <span className="tabular-nums">{count}</span>}
-        </Button>
-        <Dialog title="メンバー">
-          <MemberList roomId={roomId} />
-        </Dialog>
-      </DialogTrigger>
-    </span>
+    <DialogTrigger>
+      <Button
+        variant="onDark"
+        size="sm"
+        aria-label={count === undefined ? "メンバー" : `メンバー（${count}人）`}
+      >
+        <span className="hidden sm:contents">
+          <AvatarStack roomId={roomId} />
+        </span>
+        {/* 一覧を読み込むまでと読み込めなかったときは、重なったアイコンが出ないので、どの幅でも人のアイコンを出す */}
+        <Users aria-hidden="true" className={count === undefined ? "size-4" : "size-4 sm:hidden"} />
+        {count === undefined ? null : <span className="tabular-nums">{count}</span>}
+      </Button>
+      <Dialog title="メンバー">
+        <MemberList roomId={roomId} />
+      </Dialog>
+    </DialogTrigger>
   );
 }
 
