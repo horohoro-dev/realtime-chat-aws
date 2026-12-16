@@ -147,6 +147,6 @@ HCP Terraformはやめ、stateをS3に置いてplanとapplyを手元から動か
 ## 5. 余力があればやること
 
 - IDと表示名（サーバーが振るIDと、変えられる表示名に分け、招待をIDで行う。#308、#309。設計は[design/user-id.md](design/user-id.md)）
-- プロフィールの画面とアイコン画像（Step 6のS3とGuardDutyを使う。設計は[design/profile.md](design/profile.md)）
+- プロフィールの画面とアイコン画像（Step 6のS3とGuardDutyを使う。#315〜#318、#339。2026-12-16にstgとprdで確かめた（#319）。設計は[design/profile.md](design/profile.md)）
 
 作業計画にまだ入れていない機能の案は、[ideas/](ideas/README.md)にあります。
