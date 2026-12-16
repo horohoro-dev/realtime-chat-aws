@@ -13,7 +13,7 @@ const AVATAR_CONTENT_TYPES: readonly AvatarContentType[] = [
 export const ACCEPTED_AVATAR_TYPES: readonly string[] = AVATAR_CONTENT_TYPES;
 
 // バックエンドの apps/accounts/avatars.py の MAX_SIZE と同じ
-const AVATAR_MAX_BYTES = 5 * 1024 * 1024;
+const AVATAR_MAX_BYTES = 10 * 1024 * 1024;
 
 export type AvatarFileCheck =
   | { ok: true; contentType: AvatarContentType }
@@ -36,7 +36,7 @@ export function checkAvatarFile(file: File): AvatarFileCheck {
   if (file.size > AVATAR_MAX_BYTES) {
     return {
       ok: false,
-      reason: `画像は5 MBまでです（このファイルは${formatFileSize(file.size)}）。`,
+      reason: `画像は10 MBまでです（このファイルは${formatFileSize(file.size)}）。`,
     };
   }
   return { ok: true, contentType: file.type };

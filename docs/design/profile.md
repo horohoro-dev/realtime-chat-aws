@@ -26,7 +26,7 @@
 | 項目 | 決まり |
 |---|---|
 | 受けるContent-Type | `image/jpeg`、`image/png`、`image/gif`、`image/webp`（添付の画像と同じ） |
-| 大きさの上限 | 5 MB |
+| 大きさの上限 | 10 MB（添付の画像と同じ） |
 | 作る画像 | 向きをEXIFのとおりに直し、中央を正方形に切り、256×256 pxのWebP（品質80）にする。短い辺が256 pxより小さい画像は、正方形に切るだけで大きくしない。GIFとアニメーションのWebPは1コマ目 |
 | メタデータ | 作る画像には持ち越さない（添付の画像と同じ） |
 | 元のファイル | 利用者に渡さない。処理の後に消す |
@@ -158,7 +158,7 @@ S3（avatar-uploads/）
 
 - 本文：`{"content_type": "image/png", "size": 12345}`
 - 2の決まりに合わなければ400。回数の上限を超えたら429。`avatar_enabled`がfalseなら503。
-- `Avatar`を`uploading`で作り、署名付きPOSTを返します。条件は、キー、`Content-Type`の一致、`content-length-range`（1から5 MB）、期限15分です。
+- `Avatar`を`uploading`で作り、署名付きPOSTを返します。条件は、キー、`Content-Type`の一致、`content-length-range`（1から10 MB）、期限15分です。
 
 ```json
 {"id": "<uuid>", "upload": {"url": "...", "fields": {...}}}

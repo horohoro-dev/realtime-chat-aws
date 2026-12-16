@@ -431,9 +431,9 @@ describe("画像", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent("この種類のファイルは使えません");
 
     fireEvent.change(fileInput(), {
-      target: { files: [fakeFile("big.png", "image/png", 5 * MB + 1)] },
+      target: { files: [fakeFile("big.png", "image/png", 10 * MB + 1)] },
     });
-    expect(await screen.findByRole("alert")).toHaveTextContent("画像は5 MBまでです");
+    expect(await screen.findByRole("alert")).toHaveTextContent("画像は10 MBまでです");
     expect(received.start).not.toHaveBeenCalled();
   });
 

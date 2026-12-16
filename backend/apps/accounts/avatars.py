@@ -36,7 +36,7 @@ logger = logging.getLogger(__name__)
 
 CONTENT_TYPES = ("image/jpeg", "image/png", "image/gif", "image/webp")
 
-MAX_SIZE = 5 * MB
+MAX_SIZE = 10 * MB
 
 # 1人が START_LIMIT_PERIOD の間に始められる画像の変更の数。DB の Avatar の行の数で数える
 START_LIMIT = 10
