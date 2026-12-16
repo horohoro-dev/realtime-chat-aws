@@ -2,8 +2,17 @@ import { expect, test as it, type Page, type WebSocket } from "@playwright/test"
 import { fillIn, openLoggedInPage } from "./session.ts";
 import { e2eUsers } from "./users.ts";
 
-function waitForRoomSocket(page: Page): Promise<WebSocket> {
-  return page.waitForEvent("websocket", (socket) => /\/ws\/rooms\/\d+\/$/.test(socket.url()));
+function waitForRoomSocket(page: Page, roomId = "\\d+"): Promise<WebSocket> {
+  const pattern = new RegExp(`/ws/rooms/${roomId}/$`);
+  return page.waitForEvent("websocket", (socket) => pattern.test(socket.url()));
+}
+
+function roomIdOf(page: Page): string {
+  const roomId = /\/rooms\/(\d+)$/.exec(new URL(page.url()).pathname)?.[1];
+  if (roomId === undefined) {
+    throw new Error(`ルームの URL ではありません: ${page.url()}`);
+  }
+  return roomId;
 }
 
 const PING_INTERVAL_MS = 30_000;
@@ -82,9 +91,15 @@ it("2人の利用者が同じルームでメッセージを送り合える", asy
     await expect(membersDialog.getByRole("list", { name: "メンバー" })).toContainText(e2eUsers.bob);
     await membersDialog.getByRole("button", { name: "閉じる" }).click();
 
+    // / は bob が最後に開いたルームか一覧の先頭のルームに移るので、サイドバーからルームを選ぶ。
+    // 移った先がこのルームなら、そこで WebSocket がつながる
+    const bobSocketCreated = waitForRoomSocket(bob, roomIdOf(alice));
     await bob.goto("/");
-    const bobSocketCreated = waitForRoomSocket(bob);
-    await bob.getByRole("link", { name: roomName }).click();
+    await expect(bob).toHaveURL(/\/rooms\/\d+$/);
+    await bob
+      .getByRole("navigation", { name: "ルーム" })
+      .getByRole("link", { name: roomName })
+      .click();
     await expect(bob.getByRole("heading", { name: roomName })).toBeVisible();
     const bobSocket = await bobSocketCreated;
     await expectRoomSocketOpen(bob, bobSocket);

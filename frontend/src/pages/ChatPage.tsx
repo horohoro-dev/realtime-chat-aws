@@ -1,5 +1,5 @@
-import { ChevronLeft, FileText, Film, Image, Paperclip, SendHorizontal, X } from "lucide-react";
-import { type FormEvent, type ReactNode, useState } from "react";
+import { FileText, Film, Image, Paperclip, SendHorizontal, X } from "lucide-react";
+import { type FormEvent, type ReactNode, useEffect, useState } from "react";
 import { useParams } from "react-router";
 import {
   ACCEPTED_CONTENT_TYPES,
@@ -18,6 +18,7 @@ import { MessageField } from "../components/ui/MessageField.tsx";
 import { Noren } from "../components/ui/Noren.tsx";
 import { useSignedInUser } from "../hooks/useSignedInUser.ts";
 import { useSubmitLock } from "../hooks/useSubmitLock.ts";
+import { saveLastRoomId } from "../lastRoom.ts";
 import { ChatMessages } from "./ChatMessages.tsx";
 import { InviteButton, MembersButton } from "./RoomMembers.tsx";
 import { RoomSidebar } from "./RoomSidebar.tsx";
@@ -237,6 +238,14 @@ function MessageForm({ roomId, roomName }: { roomId: number; roomName: string })
 
 function ChatRoom({ roomId }: { roomId: number }) {
   const room = useRoom(roomId);
+  const publicId = useSignedInUser().public_id;
+  const roomFound = room.data !== undefined && room.data !== null;
+
+  useEffect(() => {
+    if (roomFound) {
+      saveLastRoomId(publicId, roomId);
+    }
+  }, [publicId, roomId, roomFound]);
 
   if (room.isPending) {
     return (
@@ -263,11 +272,6 @@ function ChatRoom({ roomId }: { roomId: number }) {
   return (
     <section aria-label={room.data.name} className="flex min-w-0 flex-1 flex-col">
       <Noren>
-        <span className="lg:hidden">
-          <Link variant="onDark" href="/" aria-label="ルームの一覧">
-            <ChevronLeft aria-hidden="true" className="size-5" />
-          </Link>
-        </span>
         <h2 className="min-w-0 flex-1 truncate text-lg font-bold tracking-wide">
           {room.data.name}
         </h2>
