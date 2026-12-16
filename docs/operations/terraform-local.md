@@ -194,7 +194,7 @@ terraform plan
 
 - **APIのデプロイのワークフローを動かし直すまで、ログインできません。** APIのタスクは、クライアントIDをデプロイのときに、シークレットを起動のときに読むためです。stgはdeploy-stgをdevelopで、prdはdeploy-prdをmainで動かします。
 - `SECRET_KEY`が変わると、ログインしている利用者のセッションが切れます。もう一度ログインすれば使えます。
-- 結果を知らせるLambda（`rc-notify-result-stg`、`rc-scan-result-stg`）は、実行環境が続く間、前のトークンを使い続けます（`backend/ops/step-functions/*/handler.py`）。deploy-step-functions-stgをdevelopで動かし直すと、新しい実行環境に切り替わります。このワークフローはmainにないので、GitHubの画面に「Run workflow」が出ません。`gh workflow run deploy-step-functions-stg.yml --ref develop`で動かします。
+- 結果を知らせるLambda（`rc-notify-result-stg`、`rc-scan-result-stg`）は、実行環境が続く間、前のトークンを使い続けます（`backend/ops/step-functions/*/handler.py`）。呼び出し側は別名`current`の版を呼び、Lambdaはコードと設定が前の版と同じなら新しい版を作りません。そのため、deploy-step-functions-stgを同じcommitで動かし直しても、実行環境は切り替わりません。Lambdaが実行環境を入れ替えるまで、結果の送信は403で失敗します。
 
 ## 4. 普段のplanとapply
 
