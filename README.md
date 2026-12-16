@@ -36,6 +36,8 @@
 | 添付ファイルの処理は、添付ごとに1回のStep Functionsの実行で行う。分岐と再試行と失敗の扱いをコードでなく定義に書ける | [0009](docs/adr/0009-attachment-processing-step-functions.md) |
 | TerraformのstateはS3に置き、planとapplyは手元から動かす | [0010](docs/adr/0010-terraform-local-s3-backend.md) |
 
+サービスや道具ごとに、取り入れた理由と引き換えにしたことをまとめた文書も[docs/design/choices/](docs/design/choices/README.md)にあります。ECS、ElastiCache、Cognito、CloudFront、ecspressoとlambrollなどを1つのファイルずつで説明しています。
+
 ADRは決定を変えても書き換えず、新しいADRで置き換えます。Terraformの動かし方はGitHub Actions（0002）からHCP Terraform（0003）に移り、HashiCorpのCIの侵害とHCP Terraformの停止（2026-12）を受けて、今の手元からのapply（0010）になりました。この経緯は3つのADRに残っています。
 
 ## CI/CDとセキュリティ
